@@ -55,6 +55,12 @@ static class AfterBuildEvent {
         public long SizeBytes { get; set; }
         public string LastWriteTimeUtc { get; set; } = "";
         public string Sha256 { get; set; } = "";
+        public string ContentSha256 { get; set; } = "";
+    }
+
+    private sealed class LocalPublishState {
+        public string Name { get; set; } = "";
+        public string ContentSha256 { get; set; } = "";
     }
 
     private sealed class PublishTarget {
@@ -93,7 +99,7 @@ static class AfterBuildEvent {
         bool automationMode = args.Length > 0;
         Console.WriteLine("本项目需要依赖于其他所有项目，且其他项目输出类型需要设定为类库");
         Console.WriteLine(automationMode ? "自动模式：使用命令行参数选择执行模式" : "输入要执行的命令（直接回车表示1）：");
-        Console.WriteLine("1表示更新所有mod到R2，打包mod，通知qqbot并上传FE压缩包；交互模式可继续选择是否启动游戏");
+        Console.WriteLine("1表示更新mod到R2、打包并通知qqbot；可追加项目名仅更新指定mod；交互模式可继续选择是否启动游戏");
         Console.WriteLine("2表示更新部分需要的dll类库");
         Console.WriteLine("3表示生成计算器 JSON + 图标 + 同步所需图标");
         Console.WriteLine("4表示仅重建计算器所需图标资源（排障用，游戏内提取）");
@@ -119,6 +125,7 @@ static class AfterBuildEvent {
     private static void UpdateModsThenStart(bool automationMode = false, string[] args = null) {
         using CmdProcess cmd = new();
         List<GeneratedPackageInfo> generatedPackages = [];
+        HashSet<string> selectedProjects = ParseSelectedPublishProjects(args);
         //强制终止游戏进程
         Console.WriteLine("终止游戏进程...");
         cmd.Exec(KillDSP);
@@ -135,6 +142,9 @@ static class AfterBuildEvent {
             }
             string projectName = xmlDocument.SelectSingleNode("/Project/PropertyGroup/PackageId")?.InnerText;
             if (projectName == null) {
+                continue;
+            }
+            if (selectedProjects.Count > 0 && !selectedProjects.Contains(projectName)) {
                 continue;
             }
             //要打包的所有文件，也是要复制到R2_BepInEx的文件
@@ -226,9 +236,10 @@ static class AfterBuildEvent {
             }
             string zipFile = $@".\ModZips\{projectName}{version}.zip";
             DeleteExistingVersionModZip(zipFile);
+            string contentSha256 = CalculatePackageContentSha256(fileList);
             ZipMod(fileList, zipFile);
             Console.WriteLine($"创建 {zipFile}");
-            generatedPackages.Add(BuildGeneratedPackageInfo(projectName, zipFile));
+            generatedPackages.Add(BuildGeneratedPackageInfo(projectName, zipFile, contentSha256));
             //所有文件复制到R2，注意R2是否禁用了mod
             //mdb也要复制到R2（pdb不需要）
             fileList.Add(projectModMdbFile);
@@ -259,21 +270,28 @@ static class AfterBuildEvent {
             }
         }
 
+        string[] missingProjects = selectedProjects.Except(generatedPackages.Select(package => package.ProjectName),
+            StringComparer.OrdinalIgnoreCase).ToArray();
+        if (missingProjects.Length > 0) {
+            throw new InvalidOperationException($"未生成指定项目的发布包：{string.Join(", ", missingProjects)}");
+        }
+
         //将R2的winhttp.dll、doorstop_config.ini复制到游戏目录
         PrepareR2Doorstop();
         bool publishSucceeded = TryPublishGeneratedPackagesToQqbot(generatedPackages);
         if (automationMode) {
             if (publishSucceeded) {
-                Console.WriteLine("自动模式完成：已上传生成的 zip 到 QQ 群，不打开 ModZips 文件夹，不启动游戏");
+                Console.WriteLine("自动模式完成：已完成配置包投递或跳过未变化内容，不打开 ModZips 文件夹，不启动游戏");
                 return;
             }
+            Environment.ExitCode = 1;
             Process.Start("explorer", @".\ModZips");
             Console.WriteLine("自动模式完成：自动上传失败，已打开 ModZips 文件夹，不启动游戏");
             return;
         }
 
         if (publishSucceeded) {
-            Console.WriteLine("手动模式：已上传生成的 zip 到 QQ 群");
+            Console.WriteLine("手动模式：已完成配置包投递或跳过未变化内容");
         } else {
             Process.Start("explorer", @".\ModZips");
             Console.WriteLine("手动模式：自动上传失败，已打开 ModZips 文件夹；继续保留是否启动游戏的手动选择");
@@ -303,7 +321,7 @@ static class AfterBuildEvent {
         Console.WriteLine($"复制 {source} -> {targetPath}");
     }
 
-    private static GeneratedPackageInfo BuildGeneratedPackageInfo(string projectName, string zipFile) {
+    private static GeneratedPackageInfo BuildGeneratedPackageInfo(string projectName, string zipFile, string contentSha256) {
         string fullPath = Path.GetFullPath(zipFile);
         FileInfo fileInfo = new(fullPath);
         return new() {
@@ -313,6 +331,7 @@ static class AfterBuildEvent {
             SizeBytes = fileInfo.Length,
             LastWriteTimeUtc = fileInfo.LastWriteTimeUtc.ToString("O"),
             Sha256 = CalculateSha256(fullPath),
+            ContentSha256 = contentSha256,
         };
     }
 
@@ -321,6 +340,136 @@ static class AfterBuildEvent {
         using FileStream stream = File.OpenRead(path);
         byte[] hash = sha256.ComputeHash(stream);
         return string.Concat(hash.Select(value => value.ToString("x2")));
+    }
+
+    private static HashSet<string> ParseSelectedPublishProjects(string[] args) {
+        HashSet<string> selectedProjects = new(StringComparer.OrdinalIgnoreCase);
+        if (args == null || args.Length <= 1) {
+            return selectedProjects;
+        }
+        foreach (string arg in args.Skip(1)) {
+            foreach (string projectName in arg.Split([',', ';'], StringSplitOptions.RemoveEmptyEntries)) {
+                string trimmed = projectName.Trim();
+                if (trimmed.Length > 0) {
+                    selectedProjects.Add(trimmed);
+                }
+            }
+        }
+        if (selectedProjects.Count > 0) {
+            Console.WriteLine($"仅处理指定项目：{string.Join(", ", selectedProjects.OrderBy(item => item, StringComparer.OrdinalIgnoreCase))}");
+        }
+        return selectedProjects;
+    }
+
+    private static string CalculatePackageContentSha256(IReadOnlyList<string> fileList) {
+        using SHA256 sha256 = SHA256.Create();
+        foreach (string file in fileList.OrderBy(file => Path.GetFileName(file), StringComparer.OrdinalIgnoreCase)) {
+            FileInfo fileInfo = new(file);
+            WriteHashText(sha256, Path.GetFileName(file));
+            WriteHashText(sha256, fileInfo.Length.ToString());
+            using FileStream stream = File.OpenRead(file);
+            byte[] buffer = new byte[4096];
+            int read;
+            while ((read = stream.Read(buffer, 0, buffer.Length)) > 0) {
+                sha256.TransformBlock(buffer, 0, read, null, 0);
+            }
+            sha256.TransformBlock([0], 0, 1, null, 0);
+        }
+        sha256.TransformFinalBlock([], 0, 0);
+        return string.Concat(sha256.Hash.Select(value => value.ToString("x2")));
+    }
+
+    private static void WriteHashText(HashAlgorithm hashAlgorithm, string text) {
+        byte[] bytes = Utf8NoBom.GetBytes(text ?? "");
+        hashAlgorithm.TransformBlock(bytes, 0, bytes.Length, null, 0);
+        hashAlgorithm.TransformBlock([0], 0, 1, null, 0);
+    }
+
+    private static List<GeneratedPackageInfo> GetLocallyChangedPublishPackages(
+        IReadOnlyList<GeneratedPackageInfo> generatedPackages, string folderId) {
+        List<GeneratedPackageInfo> publishablePackages = [];
+        foreach (GeneratedPackageInfo package in generatedPackages) {
+            PublishTarget target = PublishTargets.FirstOrDefault(item =>
+                string.Equals(item.ProjectName, package.ProjectName, StringComparison.OrdinalIgnoreCase));
+            if (target == null || target.GroupIds.Length == 0) {
+                continue;
+            }
+            LocalPublishState state = LoadLocalPublishState(package, folderId);
+            if (string.Equals(package.Name, state.Name, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(package.ContentSha256, state.ContentSha256, StringComparison.OrdinalIgnoreCase)) {
+                Console.WriteLine($"本地上传跳过：{package.Name} 内容未变化 ({package.ContentSha256})");
+                continue;
+            }
+            publishablePackages.Add(package);
+        }
+        return publishablePackages;
+    }
+
+    private static LocalPublishState LoadLocalPublishState(GeneratedPackageInfo package, string folderId) {
+        string path = GetLocalPublishStatePath(package, folderId);
+        if (!File.Exists(path)) {
+            return new();
+        }
+        try {
+            JObject payload = JObject.Parse(File.ReadAllText(path));
+            return new() {
+                Name = payload.Value<string>("name") ?? "",
+                ContentSha256 = payload.Value<string>("content_sha256")?.Trim().ToLowerInvariant() ?? "",
+            };
+        }
+        catch {
+            return new();
+        }
+    }
+
+    private static void SaveLocalPublishState(GeneratedPackageInfo package, string folderId) {
+        string path = GetLocalPublishStatePath(package, folderId);
+        Directory.CreateDirectory(Path.GetDirectoryName(path) ?? @".\ModZips");
+        JObject payload = new() {
+            ["name"] = package.Name,
+            ["folder_id"] = folderId,
+            ["content_sha256"] = package.ContentSha256,
+            ["sha256"] = package.Sha256,
+            ["updated_at_utc"] = DateTime.UtcNow.ToString("O"),
+        };
+        File.WriteAllText(path, payload.ToString(), Utf8NoBom);
+    }
+
+    /// <summary>按接收群集合、目录和包隔离成功缓存；原固定群的根目录沿用旧路径。</summary>
+    private static string GetLocalPublishStatePath(GeneratedPackageInfo package, string folderId) {
+        string safeName = string.Join("_", package.Name.Split(Path.GetInvalidFileNameChars()));
+        string directory = Path.Combine(@".\ModZips", "publish-content-sha256");
+        int[] groups = PublishTargets.Single(target =>
+                string.Equals(target.ProjectName, package.ProjectName, StringComparison.OrdinalIgnoreCase)).GroupIds
+            .Distinct().OrderBy(group => group).ToArray();
+        if (folderId.Length > 0 || groups.Length != 1 || groups[0] != AutoUploadGroupId) {
+            using SHA256 hash = SHA256.Create();
+            string identity = string.Join(",", groups) + "\0" + folderId;
+            string targetKey = BitConverter.ToString(hash.ComputeHash(Utf8NoBom.GetBytes(identity)))
+                .Replace("-", "").ToLowerInvariant();
+            directory = Path.Combine(directory, "targets", targetKey);
+        }
+        return Path.Combine(directory, $"{safeName}.json");
+    }
+
+    /// <summary>只有群、目录、包名和内容哈希均得到确认，才能保存成功缓存。</summary>
+    private static void ValidateQqbotPublishReceipt(JObject response, JArray files) {
+        if (response["uploaded"] is not JArray uploaded ||
+            response["deleted"] is not JArray ||
+            response["skipped"] is not JArray skipped) {
+            throw new InvalidDataException("qqbot 回执缺少上传、删除或跳过数组。");
+        }
+        JToken[] confirmations = uploaded.Concat(skipped).ToArray();
+        foreach (JToken file in files) {
+            foreach (int group in file["targets"].Values<int>()) {
+                if (!confirmations.Any(entry => (int?)entry["group_id"] == group
+                    && ((string)entry["folder_id"] ?? "") == (string)file["folder_id"]
+                    && (string)entry["name"] == (string)file["name"]
+                    && (string)entry["content_sha256"] == (string)file["content_sha256"])) {
+                    throw new InvalidDataException($"qqbot 未确认群 {group} 目标目录中的 {file["name"]}，未写成功缓存。");
+                }
+            }
+        }
     }
 
     private static string TryGetGitOutput(string arguments) {
@@ -347,13 +496,14 @@ static class AfterBuildEvent {
     }
 
     private static bool TryPublishGeneratedPackagesToQqbot(IReadOnlyList<GeneratedPackageInfo> generatedPackages) {
-        JArray files = BuildQqbotPublishFiles(generatedPackages);
-        if (files.Count == 0) {
-            Console.WriteLine("自动上传跳过：本次没有配置需要推送到 QQ 群的 zip");
-            return false;
-        }
-
         try {
+            string folderId = QqFolderId;
+            List<GeneratedPackageInfo> publishablePackages = GetLocallyChangedPublishPackages(generatedPackages, folderId);
+            JArray files = BuildQqbotPublishFiles(publishablePackages, folderId);
+            if (files.Count == 0) {
+                Console.WriteLine("自动上传跳过：本次没有内容变化的配置 zip，无需通知 qqbot");
+                return true;
+            }
             JObject payload = new() {
                 ["timestamp"] = DateTime.UtcNow.ToString("O"),
                 ["project_id"] = AutoUploadProjectId,
@@ -376,7 +526,13 @@ static class AfterBuildEvent {
             using HttpWebResponse response = (HttpWebResponse)request.GetResponse();
             bool ok = (int)response.StatusCode >= 200 && (int)response.StatusCode < 300;
             if (ok) {
-                Console.WriteLine($"自动上传成功：已推送 {files.Count} 个 zip 给 qqbot");
+                using StreamReader reader = new(response.GetResponseStream(), Encoding.UTF8);
+                JObject receipt = JObject.Parse(reader.ReadToEnd());
+                ValidateQqbotPublishReceipt(receipt, files);
+                foreach (GeneratedPackageInfo package in publishablePackages) {
+                    SaveLocalPublishState(package, folderId);
+                }
+                Console.WriteLine($"自动上传完成：上传 {((JArray)receipt["uploaded"]).Count} 个 zip，跳过 {((JArray)receipt["skipped"]).Count} 个未变化 zip，删除旧文件 {((JArray)receipt["deleted"]).Count} 个");
             } else {
                 Console.WriteLine($"自动上传失败：qqbot 返回 HTTP {(int)response.StatusCode}");
             }
@@ -397,7 +553,7 @@ static class AfterBuildEvent {
         }
     }
 
-    private static JArray BuildQqbotPublishFiles(IReadOnlyList<GeneratedPackageInfo> generatedPackages) {
+    private static JArray BuildQqbotPublishFiles(IReadOnlyList<GeneratedPackageInfo> generatedPackages, string folderId) {
         JArray files = [];
         foreach (GeneratedPackageInfo package in generatedPackages) {
             PublishTarget target = PublishTargets.FirstOrDefault(item =>
@@ -409,7 +565,9 @@ static class AfterBuildEvent {
                 ["path"] = package.Path,
                 ["name"] = package.Name,
                 ["sha256"] = package.Sha256,
+                ["content_sha256"] = package.ContentSha256,
                 ["targets"] = new JArray(target.GroupIds),
+                ["folder_id"] = folderId,
             });
         }
         return files;

@@ -17,7 +17,7 @@ Console app. Run from IDE as post-build event or standalone. The tool is now spl
 
 | Option | Method | What it does |
 |---|---|---|
-| `1` | `UpdateModsThenStart()` | Kill DSP → copy DLLs to R2 → zip packages → launch game |
+| `1 [项目名]` | `UpdateModsThenStart()` | Kill DSP → copy selected DLLs to R2 → zip packages → validate qqbot delivery; game launch prompt only in interactive mode |
 | `2` | `UpdateLibDll()` | Publicize + decompile game DLLs → scan/decompile R2 mod DLLs |
 | `3` | `GetAllCalcJson()` | Enumerate all mod combos → launch game per combo → collect JSON export |
 | `4` | `ExportCalcIcons()` | Rebuild calculator icons from current raw data |
@@ -35,10 +35,11 @@ behavior.
 
 Interactive usage reads the mode from stdin. An empty stdin is treated as option `1`. When a user manually chooses option `1`, the tool must still call the local qqbot admin API and dispatch the configured zip files before asking whether to launch Dyson Sphere Program.
 
-Required publish usage passes mode `1` as argv. The latest commit body is the publish message source; Codex must commit the verified code with a body that explains why this build exists, what changed, how it was changed, and which verification commands passed. This automated publish flow applies to manual/local agent work and qqbot/Codex automation work; do not use the old no-argument interactive mode as publish completion.
+Required publish usage passes mode `1` as argv. The latest commit body is the publish message source. Follow the global `git-workflow` standard for concise change descriptions; do not add build logs or a separate release report to the commit body. This automated publish flow applies to manual/local agent work and qqbot/Codex automation work; do not use the old no-argument interactive mode as publish completion.
 
 ```bash
 ./AfterBuildEvent.exe 1
+./AfterBuildEvent.exe 1 FractionateEverything
 ```
 
 Agent publish order is mandatory:
@@ -57,10 +58,13 @@ In automation mode, option `1` keeps the packaging/R2 sync behavior but changes 
 - build a JSON request in memory and post it to qqbot's localhost-only `/admin/api/artifacts/publish-local`
 - include `timestamp`, `project_id`, current `branch`, current `commit_hash`, current `commit_subject`, current `commit_detail`, and a `files` array
 - publish only zip files explicitly listed by `PublishTargets`; qqbot must not hard-code which MLJ_DSPmods packages are publishable
-- each file entry includes path, upload name, SHA256, and target QQ groups
-- qqbot deletes only bot-uploaded files with the exact same name in the target group before uploading the new file
-- if upload succeeds, do not open Explorer
-- if qqbot is unavailable or upload fails, open Explorer at `ModZips` so the package is still visible, report the real failure, and do not claim the package was delivered
+- each file entry includes path, upload name, SHA256, content SHA256, target QQ groups, and `folder_id`
+- `DefaultPath.props` 中的 `QqFolderId` 指定已有 QQ 文件夹；省略、空白或 `/` 表示最外层，无效目录不得降级
+- 客户端按包内容哈希跳过未变化内容；成功缓存按群集合、目录及包名隔离，原固定群根目录缓存保持兼容；qqbot 仍独立计算 ZIP 内容哈希
+- HTTP 成功后必须核对回执中每个目标群、目录、包名和内容哈希，全部确认后才能写成功缓存；上传、删除和跳过计数不能代替确认
+- qqbot deletes only bot-uploaded files with the exact same name in the target group and folder before uploading the new file
+- if upload succeeds or content is unchanged, do not open Explorer
+- if qqbot is unavailable or upload fails, open Explorer at `ModZips` so the package is still visible, return a nonzero exit code in automation mode, report the real failure, and do not claim the package was delivered
 - do not ask whether to launch Dyson Sphere Program
 - do not launch Dyson Sphere Program
 

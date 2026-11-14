@@ -5,5 +5,7 @@
         <ProfileDir>C:\Users\MLJ\AppData\Roaming\r2modmanPlus-local\DysonSphereProgram\profiles\Default</ProfileDir>
         <DSPGameDir>D:\Steam\steamapps\common\Dyson Sphere Program</DSPGameDir>
         <NugetGameLibDir>C:\Users\MLJ\.nuget\packages\dysonsphereprogram.gamelibs</NugetGameLibDir>
+        <!-- QQ 群文件夹 ID；省略、空白或 / 表示最外层。填写已有文件夹 ID，不能使用文件夹名称。 -->
+        <QqFolderId></QqFolderId>
     </PropertyGroup>
 </Project>
