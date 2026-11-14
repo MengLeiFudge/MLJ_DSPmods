@@ -374,6 +374,7 @@ FodyWeavers.xsd
 gamedata/
 lib/tools/
 DefaultPath.props
+ExternalModReferences.generated.props
 .sisyphus/
 .codex/
 .claude/

@@ -1,11 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 
-<Project Sdk="Microsoft.NET.Sdk">
+<Project>
     <PropertyGroup Label="DefaultPath">
         <ProfileDir>C:\Users\MLJ\AppData\Roaming\r2modmanPlus-local\DysonSphereProgram\profiles\Default</ProfileDir>
+        <R2CacheDir>C:\Users\MLJ\AppData\Roaming\r2modmanPlus-local\DysonSphereProgram\cache</R2CacheDir>
         <DSPGameDir>D:\Steam\steamapps\common\Dyson Sphere Program</DSPGameDir>
         <NugetGameLibDir>C:\Users\MLJ\.nuget\packages\dysonsphereprogram.gamelibs</NugetGameLibDir>
-        <!-- QQ 群文件夹 ID；省略、空白或 / 表示最外层。填写已有文件夹 ID，不能使用文件夹名称。 -->
+        <ModSourcesRootDir>D:\project\dsp</ModSourcesRootDir>
+        <MoreMegaStructureSourceDir>D:\project\dsp\DSPmod_MoreMegaStructures</MoreMegaStructureSourceDir>
+        <TheyComeFromVoidSourceDir>D:\project\dsp\DSP_Battle</TheyComeFromVoidSourceDir>
+        <GenesisBookSourceDir>D:\project\dsp\ProjectGenesis</GenesisBookSourceDir>
+        <OrbitalRingSourceDir>D:\project\dsp\OrbitalRing-MOD</OrbitalRingSourceDir>
+        <FractionateEverythingSourceDir>D:\project\dsp\MLJ_DSPmods\FractionateEverything</FractionateEverythingSourceDir>
+        <!-- 可选：QQ 群文件夹 ID；留空或 / 为最外层，使用 get_group_root_files 返回的 folder_id。 -->
         <QqFolderId></QqFolderId>
     </PropertyGroup>
 </Project>

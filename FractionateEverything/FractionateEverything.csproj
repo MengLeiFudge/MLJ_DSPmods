@@ -2,12 +2,13 @@
 
 <Project Sdk="Microsoft.NET.Sdk">
     <Import Project="..\DefaultPath.props" Condition="Exists('..\DefaultPath.props')"/>
+    <Import Project="..\ExternalModReferences.generated.props" Condition="Exists('..\ExternalModReferences.generated.props')"/>
     <PropertyGroup>
         <TargetFramework>net472</TargetFramework>
         <BepInExPluginGuid>com.menglei.dsp.fe</BepInExPluginGuid>
         <Description>DSP MOD - FractionateEverything</Description>
         <OutputType>Library</OutputType>
-        <Version>2.2.12</Version>
+        <Version>2.2.13</Version>
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <LangVersion>latest</LangVersion>
         <PackageId>FractionateEverything</PackageId>
@@ -16,11 +17,11 @@
         <GenerateAssemblyInfo>false</GenerateAssemblyInfo>
         <ProfileDir Condition="'$(ProfileDir)' == '' and '$(USERPROFILE)' != ''">$(USERPROFILE)\AppData\Roaming\r2modmanPlus-local\DysonSphereProgram\profiles\Default</ProfileDir>
         <R2PluginsDir Condition="'$(ProfileDir)' != ''">$(ProfileDir)\BepInEx\plugins</R2PluginsDir>
-        <BuildBarToolHintPath Condition="Exists('$(R2PluginsDir)\jinxOAO-BuildBarTool\BuildBarTool.dll')">$(R2PluginsDir)\jinxOAO-BuildBarTool\BuildBarTool.dll</BuildBarToolHintPath>
+        <BuildBarToolHintPath Condition="'$(BuildBarToolHintPath)' == '' and Exists('$(R2PluginsDir)\jinxOAO-BuildBarTool\BuildBarTool.dll')">$(R2PluginsDir)\jinxOAO-BuildBarTool\BuildBarTool.dll</BuildBarToolHintPath>
         <BuildBarToolHintPath Condition="'$(BuildBarToolHintPath)' == '' and Exists('$(R2PluginsDir)\jinxOAO-BuildBarTool\BuildBarTool.dll.old')">$(R2PluginsDir)\jinxOAO-BuildBarTool\BuildBarTool.dll.old</BuildBarToolHintPath>
-        <TheyComeFromVoidHintPath Condition="Exists('$(R2PluginsDir)\ckcz123-TheyComeFromVoid\DSP_Battle.dll')">$(R2PluginsDir)\ckcz123-TheyComeFromVoid\DSP_Battle.dll</TheyComeFromVoidHintPath>
+        <TheyComeFromVoidHintPath Condition="'$(TheyComeFromVoidHintPath)' == '' and Exists('$(R2PluginsDir)\ckcz123-TheyComeFromVoid\DSP_Battle.dll')">$(R2PluginsDir)\ckcz123-TheyComeFromVoid\DSP_Battle.dll</TheyComeFromVoidHintPath>
         <TheyComeFromVoidHintPath Condition="'$(TheyComeFromVoidHintPath)' == '' and Exists('$(R2PluginsDir)\ckcz123-TheyComeFromVoid\DSP_Battle.dll.old')">$(R2PluginsDir)\ckcz123-TheyComeFromVoid\DSP_Battle.dll.old</TheyComeFromVoidHintPath>
-        <GenesisBookHintPath Condition="Exists('$(R2PluginsDir)\HiddenCirno-GenesisBook\ProjectGenesis.dll')">$(R2PluginsDir)\HiddenCirno-GenesisBook\ProjectGenesis.dll</GenesisBookHintPath>
+        <GenesisBookHintPath Condition="'$(GenesisBookHintPath)' == '' and Exists('$(R2PluginsDir)\HiddenCirno-GenesisBook\ProjectGenesis.dll')">$(R2PluginsDir)\HiddenCirno-GenesisBook\ProjectGenesis.dll</GenesisBookHintPath>
         <GenesisBookHintPath Condition="'$(GenesisBookHintPath)' == '' and Exists('$(R2PluginsDir)\HiddenCirno-GenesisBook\ProjectGenesis.dll.old')">$(R2PluginsDir)\HiddenCirno-GenesisBook\ProjectGenesis.dll.old</GenesisBookHintPath>
     </PropertyGroup>
     <PropertyGroup Condition=" '$(Configuration)' == 'Debug' ">

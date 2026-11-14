@@ -1,3 +1,11 @@
+- v2.2.13
+    + 修复 AutoSorter 自动整理被误判为双击上传的问题，只有真实手动双击玩家背包排序按钮才上传余量。
+    + 整理时先执行原版排序并回填锁定格，再从非锁定格补物流栏；锁定格不参与补物流或上传，箱子等其他仓储不会上传。
+    + 与 Delivery Slots Tweaks 共存时统一整理转移顺序，并保留其余功能。
+    + Fixed AutoSorter triggering uploads: only a real manual double-click on the player's inventory sort button uploads remaining items.
+    + Vanilla sorting refills locked slots before logistics transfers. Locked slots are excluded from transfers and uploads; chests and other storage never upload.
+    + Unified sorting transfers with Delivery Slots Tweaks while preserving its other features.
+
 - v2.2.12
     + 适配游戏 0.10.35 的地基接口调整，修复旧补丁目标不存在导致的加载失败。
     + 铺设地基时继续按既有设置检查和消耗背包、物流背包及分馏数据中心的物品。

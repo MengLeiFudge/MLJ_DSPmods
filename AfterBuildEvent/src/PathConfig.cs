@@ -10,7 +10,10 @@ public static class PathConfig {
 
     private static string _r2ProfileDir =
         $@"{UserDir}\AppData\Roaming\r2modmanPlus-local\DysonSphereProgram\profiles\Default";
+    private static string _r2CacheDir =
+        $@"{UserDir}\AppData\Roaming\r2modmanPlus-local\DysonSphereProgram\cache";
     public static string R2ProfileDir => _r2ProfileDir;
+    public static string R2CacheDir => _r2CacheDir;
     /// <summary>当前项目的 QQ 群文件夹 ID；省略、空白或 / 表示最外层，配置错误不得降级到根目录。</summary>
     public static string QqFolderId {
         get {
@@ -27,22 +30,20 @@ public static class PathConfig {
             return folder == "/" ? "" : folder;
         }
     }
+
     public static string ModsConfigPath => $@"{R2ProfileDir}\mods.yml";
     public static string R2PluginsDir => $@"{R2ProfileDir}\BepInEx\plugins";
+    public static string ExternalModReferencesGeneratedPropsPath =>
+        $@"{SolutionFullDir}\ExternalModReferences.generated.props";
     public static string CompatibilityDir => $@"{SolutionFullDir}\FractionateEverything\src\Compatibility";
     public static string CheckPluginsSourcePath => $@"{CompatibilityDir}\CheckPlugins.cs";
-    public static string DspCalcDir => @"D:\project\js\dsp-calc";
+    public static string DspCalcDir => @"D:\project\dsp\dsp-calc";
     public static string DspCalcGameDataPath => $@"{DspCalcDir}\src\engine\data\gameData.ts";
     public static string DspCalcRawDataDir => $@"{DspCalcDir}\src\engine\data\raw";
     public static string DspCalcIconAssetsDir => $@"{DspCalcDir}\src\ui\components\icons\assets";
     public static string DspCalcFullIconDir => $@"{SolutionFullDir}\gamedata\icons";
     public static string CalcJsonLocalDir => $@"{SolutionFullDir}\gamedata\calc json";
     public static string CalcIconWorkDir => $@"{SolutionFullDir}\gamedata\test";
-    public static string AssetStudioToolDir => $@"{SolutionFullDir}\lib\tools\AssetStudio-net8.0-win";
-    public static string AssetStudioZipPath => $@"{SolutionFullDir}\lib\tools\AssetStudio-net8.0-win.zip";
-    public static string AssetStudioCliPath => $@"{AssetStudioToolDir}\AssetStudio.CLI.exe";
-    public const string AssetStudioDownloadUrl =
-        "https://github.com/Razviar/assetstudio/releases/download/v2.4.1/AssetStudio-net8.0-win.zip";
     public static string IconExportRequestPath => $@"{SolutionFullDir}\gamedata\calc-icon-export-request.json";
     public static string IconExportMarkerPath => $@"{SolutionFullDir}\gamedata\calc-icon-export-done.json";
 
@@ -53,7 +54,7 @@ public static class PathConfig {
 
     private static string _nugetGameLibDir = $@"{UserDir}\.nuget\packages\dysonsphereprogram.gamelibs";
     public static string NugetGameLibNet45Dir;
-    private static string _modSourcesRootDir = @"D:\project\csharp\DSP MOD";
+    private static string _modSourcesRootDir = @"D:\project\dsp";
     private static string _moreMegaStructureSourceDir = "";
     private static string _theyComeFromVoidSourceDir = "";
     private static string _genesisBookSourceDir = "";
@@ -83,6 +84,7 @@ public static class PathConfig {
                 xmlDocument = new();
                 xmlDocument.Load(defaultPathFile);
                 _r2ProfileDir = ReadPathValue(xmlDocument, "ProfileDir", _r2ProfileDir);
+                _r2CacheDir = ReadPathValue(xmlDocument, "R2CacheDir", _r2CacheDir);
                 _dspGameDir = ReadPathValue(xmlDocument, "DSPGameDir", _dspGameDir);
                 _nugetGameLibDir = ReadPathValue(xmlDocument, "NugetGameLibDir", _nugetGameLibDir);
                 _modSourcesRootDir = ReadPathValue(xmlDocument, "ModSourcesRootDir", _modSourcesRootDir);
