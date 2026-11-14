@@ -41,6 +41,15 @@ public static class DeliverySlotsTweaks {
                 (ConfigEntry<bool>)AccessTools.Field(classType, "EnableArchitectMode").GetValue(null);
             UseLogisticSlotsEntry =
                 (ConfigEntry<bool>)AccessTools.Field(classType, "UseLogisticSlots").GetValue(null);
+            MethodInfo sortPrefix = AccessTools.Method(
+                assembly.GetType("DeliverySlotsTweaks.DeliveryPackagePatch"), "Sort_Prefix");
+            if (sortPrefix == null) {
+                CheckPlugins.LogWarning("无法接管 DeliverySlotsTweaks 的整理转移：未找到 Sort_Prefix 补丁。");
+            } else {
+                MethodInfo sort = AccessTools.Method(typeof(StorageComponent), nameof(StorageComponent.Sort));
+                new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.DeliverySlotsTweaks").Unpatch(sort, sortPrefix);
+                CheckPlugins.LogInfo("DeliverySlotsTweaks 的整理转移已由 FE 接管。");
+            }
         }
         catch (Exception ex) {
             CheckPlugins.LogWarning($"Failed to compat DeliverySlotsTweaks: {ex}");

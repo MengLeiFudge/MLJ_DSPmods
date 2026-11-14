@@ -118,6 +118,20 @@ Take a mission and complete it to get various rewards.
 
 Completing achievements will unlock the development log! Wait, are you writing a novel here?
 
+## 背包整理与上传 Inventory sorting and upload
+
+自动整理和单击背包排序按钮时，先执行原版整理，合并物品并补满中键锁定格，再从非锁定格补充左侧物流栏中已设置的同类物品槽。物流栏未解锁时跳过这一步。
+
+只有玩家在 400 毫秒内手动双击背包排序按钮，且已解锁物品交互科技时，才会在整理和补物流之后，将符合上传条件的剩余物品送入分馏数据中心。自动整理不会触发上传，也不参与双击计时；整理上传无需额外开关。锁定格不参与补物流或上传，箱子及其他仓储也不会向玩家物流栏或分馏数据中心转移物品。
+
+同时安装 Delivery Slots Tweaks 时，由万物分馏统一处理整理后的物流补充，保留该模组的其他功能。
+
+Automatic sorting and a single click on the inventory sort button run the vanilla sort first, merging stacks and refilling slots locked with the middle mouse button. Items from unlocked inventory slots then fill matching configured logistics slots, if logistics slots are unlocked.
+
+Only a manual double-click on the player's inventory sort button within 400 ms uploads eligible remaining items to the Fractionation Data Center, after sorting and logistics transfers, and only once Item Interaction technology is unlocked. Automatic sorting never uploads or contributes to double-click timing. No extra toggle is needed. Locked slots are excluded from logistics transfers and uploads; chests and other storage never transfer items to the player's logistics slots or the Data Center.
+
+When Delivery Slots Tweaks is installed, Fractionate Everything handles its sorting transfers while leaving its other features available.
+
 ## 安装方法 Installation
 
 打开mod管理器（如果你还没安装可以[**点此安装**](https://dsp.thunderstore.io/package/ebkr/r2modman/)），

@@ -9,6 +9,10 @@ using FE.Logic.Manager;
 using FE.UI.View.Setting;
 using HarmonyLib;
 using NebulaAPI;
+using UnityEngine;
+using UnityEngine.Events;
+using UnityEngine.EventSystems;
+using UnityEngine.UI;
 using static FE.Logic.Manager.ItemManager;
 
 namespace FE.Utils;
@@ -986,63 +990,107 @@ public static partial class Utils {
 
     #region 背包排序
 
-    private static DateTime lastSortTime = DateTime.MinValue;
+    private static DateTime lastManualSortTime = DateTime.MinValue;
+    private static Button lastManualSortButton;
+    private static int lastManualSortFrame = -1;
 
     /// <summary>
-    /// 单击玩家背包排序按钮时，背包内的物品会尽可能转移到物流背包；
-    /// 双击玩家背包排序按钮时，背包物品会全部转移到Mod背包。
+    /// 原版已完成锁定格回填；只从玩家背包非锁定格向物流栏转移物品。
     /// </summary>
-    [HarmonyPrefix]
+    [HarmonyPostfix]
     [HarmonyPatch(typeof(StorageComponent), nameof(StorageComponent.Sort))]
-    private static bool StorageComponent_Sort_Prefix(StorageComponent __instance) {
-        if (__instance != GameMain.mainPlayer?.package) {
-            return true;
+    private static void StorageComponent_Sort_Postfix(StorageComponent __instance, bool raiseNotify) {
+        Player player = GameMain.mainPlayer;
+        if (DSPGame.IsMenuDemo || player == null || __instance != player.package
+            || !player.deliveryPackage.unlocked) {
+            return;
         }
-        if (DSPGame.IsMenuDemo || GameMain.mainPlayer == null) {
-            return true;
+
+        bool changed = false;
+        // 从末尾取料，尽量保留原版整理后的前部堆叠。
+        for (int index = __instance.size - 1; index >= 0; index--) {
+            ref StorageComponent.GRID grid = ref __instance.grids[index];
+            if (grid.filter != 0 || grid.itemId <= 0 || grid.count <= 0) {
+                continue;
+            }
+            int count = player.deliveryPackage.AddItem(grid.itemId, grid.count, grid.inc, out int remainInc);
+            if (count <= 0) {
+                continue;
+            }
+            grid.count -= count;
+            grid.inc = remainInc;
+            if (grid.count == 0) {
+                grid.itemId = 0;
+                grid.stackSize = 0;
+            }
+            changed = true;
         }
-        bool isDoubleClick = (DateTime.Now - lastSortTime).TotalMilliseconds < 400 && TechItemInteractionUnlocked;
-        lastSortTime = DateTime.Now;
-        if (!isDoubleClick) {
-            //一次排序
-            if (!GameMain.mainPlayer.deliveryPackage.unlocked) {
-                return true;
-            }
-            StorageComponent package = GameMain.mainPlayer.package;
-            DeliveryPackage deliveryPackage = GameMain.mainPlayer.deliveryPackage;
-            for (int gridIndex = 99; gridIndex >= 0; gridIndex--) {
-                int itemId = deliveryPackage.grids[gridIndex].itemId;
-                for (int index = 0; index < package.size; index++) {
-                    if (package.grids[index].itemId == itemId) {
-                        int count = deliveryPackage.AddItem(itemId,
-                            package.grids[index].count, package.grids[index].inc, out int remainInc);
-                        package.grids[index].count -= count;
-                        package.grids[index].inc = remainInc;
-                    }
-                }
-            }
-        } else {
-            //二次排序
-            if (!TechItemInteractionUnlocked) {
-                return true;
-            }
-            StorageComponent package = GameMain.mainPlayer.package;
-            for (int index = 0; index < package.size; index++) {
-                // 忽略过滤格
-                if (package.grids[index].filter != 0) {
-                    continue;
-                }
-                if (itemValue[package.grids[index].itemId] >= maxValue) {
-                    continue;
-                }
-                AddItemToModData(package.grids[index].itemId, package.grids[index].count, package.grids[index].inc,
-                    true);
-                package.grids[index].itemId = 0;
-                package.grids[index].count = 0;
-                package.grids[index].inc = 0;
+        if (changed) {
+            __instance.ResetOptimizationFlags();
+            if (raiseNotify) {
+                __instance.NotifyStorageChange();
             }
         }
-        return true;
+    }
+
+    /// <summary>
+    /// 真实手动双击玩家背包排序按钮时，在整理及物流补充完成后上传余量。
+    /// </summary>
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(Button), nameof(Button.OnPointerClick))]
+    private static void Button_OnPointerClick_Postfix(Button __instance, PointerEventData eventData) {
+        Player player = GameMain.mainPlayer;
+        if (DSPGame.IsMenuDemo || player == null || eventData == null
+            || eventData.button != PointerEventData.InputButton.Left || !Input.GetMouseButtonUp(0)
+            || !__instance.IsActive() || !__instance.IsInteractable()
+            || lastManualSortFrame == Time.frameCount) {
+            return;
+        }
+
+        bool isPlayerSortButton = false;
+        for (int index = 0; index < __instance.onClick.GetPersistentEventCount(); index++) {
+            if (__instance.onClick.GetPersistentListenerState(index) != UnityEventCallState.Off
+                && __instance.onClick.GetPersistentMethodName(index) == nameof(UIStorageGrid.OnSort)
+                && __instance.onClick.GetPersistentTarget(index) is UIStorageGrid grid
+                && grid.storage == player.package
+                && (grid.storage.type == EStorageType.Default || grid.sortableFilter)) {
+                isPlayerSortButton = true;
+                break;
+            }
+        }
+        if (!isPlayerSortButton) {
+            return;
+        }
+
+        // OnSort 也可由自动整理模组直接调用，只有本次真实点击能更新双击状态。
+        DateTime now = DateTime.Now;
+        bool isDoubleClick = __instance == lastManualSortButton
+                             && (now - lastManualSortTime).TotalMilliseconds < 400;
+        lastManualSortTime = now;
+        lastManualSortButton = __instance;
+        lastManualSortFrame = Time.frameCount;
+        if (!isDoubleClick || !TechItemInteractionUnlocked) {
+            return;
+        }
+
+        StorageComponent package = player.package;
+        bool changed = false;
+        for (int index = 0; index < package.size; index++) {
+            ref StorageComponent.GRID grid = ref package.grids[index];
+            if (grid.filter != 0 || grid.itemId <= 0 || grid.count <= 0 || itemValue[grid.itemId] >= maxValue) {
+                continue;
+            }
+            AddItemToModData(grid.itemId, grid.count, grid.inc, true);
+            grid.itemId = 0;
+            grid.stackSize = 0;
+            grid.count = 0;
+            grid.inc = 0;
+            changed = true;
+        }
+        if (changed) {
+            package.ResetOptimizationFlags();
+            package.NotifyStorageChange();
+        }
     }
 
     #endregion
