@@ -1,3 +1,9 @@
+- v2.2.14
+    + 修复点击关闭窗口等会销毁按钮的操作后，背包整理补丁触发空引用的问题。
+    + 跳过已销毁或已解绑的排序控件，保留正常整理和双击上传行为。
+    + Fixed a null reference in the inventory sorting patch when a click destroys the button, such as when closing a window.
+    + Skip destroyed or unbound sorting controls while preserving normal sorting and double-click uploads.
+
 - v2.2.13
     + 修复 AutoSorter 自动整理被误判为双击上传的问题，只有真实手动双击玩家背包排序按钮才上传余量。
     + 整理时先执行原版排序并回填锁定格，再从非锁定格补物流栏；锁定格不参与补物流或上传，箱子等其他仓储不会上传。

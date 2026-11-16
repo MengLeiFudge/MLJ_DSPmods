@@ -108,5 +108,5 @@ FractionateEverything/src/
 ## FE 2.2 发布资源与版本
 
 - 本分支的 FE 资源仍为 `FractionateEverything/Assets/fe`；迁入 3.0 的 AfterBuildEvent 时，模式 1 打包、模式 3 计算器部署和模式 7 包校验均须保留它，不能清理或替换为 3.0 的资源 DLL。相关入口见 `Publishing/FeResourceDeployment.cs`、`CalcJson/CalcJsonExport.cs` 和 `Thunderstore/ThunderstorePackage.cs`。
-- 提升 FE 版本时同步 csproj、manifest 和 CHANGELOG 首条；文件/产品版本使用生成的 `PluginInfo.PLUGIN_VERSION`，程序集绑定版本保持原值。`Directory.Build.props` 保留 `IncludeSourceRevisionInInformationalVersion=false`，避免仅切换提交就改变无关包内容。
+- 面向 Thunderstore 的 FE 2.2 修复发布必须在已发布版本上增加补丁版本；同步 csproj、manifest 和 CHANGELOG 首条，并以模式 7 核对 DLL、插件与 ZIP 版本一致且远端不存在该版本，不能用同版本替换包作为商店可发布交付。文件/产品版本使用生成的 `PluginInfo.PLUGIN_VERSION`，程序集绑定版本保持原值。`Directory.Build.props` 保留 `IncludeSourceRevisionInInformationalVersion=false`，避免仅切换提交就改变无关包内容。
 - 模式 6 从 `mods.yml` 和 R2 cache 生成本地 `ExternalModReferences.generated.props`，项目优先采用这些路径，profile 的 `.dll/.dll.old` 仅作回退；生成文件不得提交。
