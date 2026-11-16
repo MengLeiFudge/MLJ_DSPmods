@@ -94,6 +94,8 @@ dotnet tool install tcli --version 0.2.4 --tool-path .codex/tools/tcli
 
 `--approve` 声明本次发布授权，不能由日常本地交付自动补上。上传前重新核对清单、哈希、分类和远端版本；五分钟超时后停止 CLI 进程树，不自动重传或增版。
 
+从 WSL 启动 Windows 上传工具且本机网络需要代理时，先核对 Windows 子进程实际收到的代理配置，不能只看 WSL 中的环境变量。需要显式传入现有代理时，仅对本次进程设置 `HTTP_PROXY`、`HTTPS_PROXY` 和适用的 `NO_PROXY`，并通过 `WSLENV` 的 `/w` 标志传递；不因此修改系统代理。SSL 上传失败后先确认回执和远端版本，只有网络输入已修正且确认该版本尚未创建时才重试；CLI 已返回发布成功时只补做远端只读确认，不再次上传。
+
 完成后查询精确版本的激活状态、DSP 社区及分类，并单独报告社区 `review_status`；脱敏回执保存在清单目录的 `receipt-*.json`。失败或超时先查回执和远端：
 
 ```text
