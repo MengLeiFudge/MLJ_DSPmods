@@ -20,13 +20,8 @@ public static class AdvancedRecipeCatalog {
     /// <summary>在LDB预注册阶段创建按塔型分行的配方；运行身份与原型身份相互独立。</summary>
     /// <param name="recipes">已经建立、尚不依赖物品估值的高级配方目录。</param>
     public static void RegisterProtos(IEnumerable<WorldviewRecipe> recipes) {
-        Dictionary<ERecipe, int> types = [];
         Dictionary<ERecipe, int> columns = [];
         foreach (WorldviewRecipe recipe in recipes.Where(recipe => recipe.IsAdvanced).OrderBy(recipe => recipe.PersistentId)) {
-            if (!types.TryGetValue(recipe.RecipeType, out int type)) {
-                type = AssemblerRecipeSystem.RegisterRecipeType($"{PluginInfo.PLUGIN_GUID}:{recipe.RecipeType}");
-                types.Add(recipe.RecipeType, type);
-            }
             int id = GetProtoId(recipe.PersistentId);
             if (id <= 0 || LDB.recipes.Exist(id) || PersistentIds.ContainsKey(id)) {
                 throw new InvalidOperationException($"FE advanced recipe proto ID conflict: {id}");
@@ -52,7 +47,7 @@ public static class AdvancedRecipeCatalog {
             // 原型保留整数比例；提示图的平均消耗、产出与概率由表现层读取运行配方。
             int scale = recipe.ProductArray.Any(output => output.Count != Math.Floor(output.Count)) ? 2 : 1;
 
-            RecipeProto proto = ProtoRegistry.RegisterRecipe(id, type, 60,
+            RecipeProto proto = ProtoRegistry.RegisterRecipe(id, ERecipeType.None, 60,
                 recipe.InputArray.Select(input => input.ItemId).ToArray(),
                 recipe.InputArray.Select(input => input.Count * scale).ToArray(),
                 recipe.ProductArray.Select(output => output.ItemId).ToArray(),
@@ -69,16 +64,14 @@ public static class AdvancedRecipeCatalog {
         }
     }
 
-    /// <summary>最终矩阵目录的展示配方走LDBTool后注册，沿用转化塔既有选择器类型。</summary>
+    /// <summary>最终矩阵目录确定后，通过 LDBTool 后注册丰碑展示配方。</summary>
     internal static void RegisterPostProto(WorldviewRecipe recipe, int id, int grid) {
         if (LDB.recipes.Exist(id) || PersistentIds.ContainsKey(id)) {
             throw new InvalidOperationException($"FE monument recipe proto ID conflict: {id}");
         }
-        RecipeProto template = LDB.recipes.Select(GetProtoId(30301));
-        if (template == null) { throw new InvalidOperationException("丰碑配方缺少高级转化选择器类型。"); }
         var proto = new RecipeProto {
             ID = id, Name = recipe.Name, Description = "FE.Monument.RecipeDescription",
-            Type = template.Type, TimeSpend = 60, Items = recipe.InputArray.Select(input => input.ItemId).ToArray(),
+            Type = ERecipeType.None, TimeSpend = 60, Items = recipe.InputArray.Select(input => input.ItemId).ToArray(),
             ItemCounts = recipe.InputArray.Select(input => input.Count).ToArray(),
             Results = recipe.ProductArray.Select(output => output.ItemId).ToArray(),
             ResultCounts = recipe.ProductArray.Select(output => (int)output.Count).ToArray(),

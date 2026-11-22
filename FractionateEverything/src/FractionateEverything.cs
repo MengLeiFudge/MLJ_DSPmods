@@ -38,7 +38,7 @@ namespace FE;
 [BepInDependency(TowerFactory.GUID)]
 [BepInDependency(AchievementsEnabler.GUID)]
 [CommonAPISubmoduleDependency(nameof(CustomKeyBindSystem), nameof(ProtoRegistry), nameof(TabSystem),
-    nameof(LocalizationModule), nameof(AssemblerRecipeSystem), nameof(PickerExtensionsSystem))]
+    nameof(LocalizationModule), nameof(PickerExtensionsSystem))]
 public class FractionateEverything : BaseUnityPlugin, IModCanSave, IMultiplayerModWithSettings {
     #region 字段
 

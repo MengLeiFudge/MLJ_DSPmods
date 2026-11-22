@@ -34,6 +34,7 @@ Fractionation/
 - 物理 Item/Model/Recipe ID、`WorldviewRecipe.StableId` / `PersistentId`、蓝图 magic/version 和存档块名不得因源码重命名改变。
 - 旧中文塔常量只能作为同 ID 兼容别名，不能注册旧塔或建立第二套目录。
 - 物品与配方注册遵循[仓库原型注册规定](../../../../AGENTS.md#物品与配方原型注册强制)。高级配方的完整名称词条在Awake注册，`WorldviewRecipe.Name` 保留原始键并传给 `ProtoRegistry.RegisterRecipe`；`DisplayName` 仅供显示。固定配方不使用名称刷新补丁。
+- FE 禁用自身对 CommonAPI `AssemblerRecipeSystem` 的依赖和调用。该模块会替换所有制造设备的选方入口，按单一配方类型过滤，导致星环等离子熔炉、粒子打印车间丢失兼容类型的配方。固定及丰碑展示配方统一使用 `ERecipeType.None`。塔型筛选只在 FE 高级塔窗口按运行配方的 `RecipeType` 执行，并遵守玩家的解锁状态。修改选方时须核对普通制造窗口仍沿原版或所属模组的入口打开。
 
 ## Runtime Rules
 
