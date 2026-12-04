@@ -133,22 +133,19 @@ public static class ItemCountRedirectPatch {
     private static IEnumerable<CodeInstruction> BuildBarTool_Transpiler(
         IEnumerable<CodeInstruction> instructions, MethodBase original) {
         try {
-            //移除以下代码：
-            //if (DeliverySlotsTweaksCompat.enabled)
-            //    itemCount += uiBuildMenu.player.deliveryPackage.GetItemCount(id);
-            var codeMatcher = new CodeMatcher(instructions)
-                .MatchForward(false,
-                    new CodeMatch(OpCodes.Ldsfld, AccessTools.Field(typeof(DeliverySlotsTweaksCompat), "enabled")),
-                    new CodeMatch(OpCodes.Stloc_S),
-                    new CodeMatch(OpCodes.Ldloc_S),
-                    new CodeMatch(OpCodes.Brfalse)
-                );
-            //查IL可知要将12行设置为Nop
-            if (codeMatcher.IsValid && codeMatcher.Length >= codeMatcher.Pos + 12) {
-                for (int i = 0; i <= 12; i++) {
-                    codeMatcher.SetAndAdvance(OpCodes.Nop, null);
-                }
-            } else {
+            // 禁用 BuildBarTool 对 deliveryPackage 的重复计数（统一由 GetItemCount 返回总库存）：
+            // 将 DeliverySlotsTweaksCompat.enabled 读取直接替换为常量 false(0)，不依赖编译器生成的指令条数。
+            var enabledField = AccessTools.Field(typeof(DeliverySlotsTweaksCompat), "enabled");
+            int disabledChecks = 0;
+            var codeMatcher = new CodeMatcher(instructions);
+            if (enabledField != null) {
+                codeMatcher.MatchForward(false, new CodeMatch(OpCodes.Ldsfld, enabledField))
+                    .Repeat(matcher => {
+                        disabledChecks++;
+                        matcher.SetAndAdvance(OpCodes.Ldc_I4_0, null);
+                    });
+            }
+            if (disabledChecks == 0) {
                 LogWarning($"MethodBase {original}, DeliverySlotsTweaksCompat.enabled not found");
             }
             // 替换 player.package.GetItemCount(int itemId) 调用

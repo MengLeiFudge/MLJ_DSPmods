@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Runtime.CompilerServices;
 
 using HarmonyLib;
 using UnityEngine;
@@ -14,9 +15,26 @@ namespace FE.Logic.DataCenter.Patches;
 /// 在原版整理后补充物流栏，并只对玩家手动双击执行最后的上传。
 /// </summary>
 public static class StorageSortPatch {
+    private sealed class CachedSortTarget(UIStorageGrid grid) {
+        public readonly UIStorageGrid Grid = grid;
+    }
+
+    private static readonly ConditionalWeakTable<Button, CachedSortTarget> SortButtonTargets = new();
     private static DateTime lastManualSortTime = DateTime.MinValue;
     private static Button lastManualSortButton;
     private static int lastManualSortFrame = -1;
+
+    private static UIStorageGrid ResolvePersistentSortGrid(Button button) {
+        int count = button.onClick.GetPersistentEventCount();
+        for (int index = 0; index < count; index++) {
+            if (button.onClick.GetPersistentListenerState(index) != UnityEventCallState.Off
+                && button.onClick.GetPersistentMethodName(index) == nameof(UIStorageGrid.OnSort)
+                && button.onClick.GetPersistentTarget(index) is UIStorageGrid grid) {
+                return grid;
+            }
+        }
+        return null;
+    }
 
     /// <summary>
     /// 原版已完成锁定格回填；只从非锁定格向物流栏转移物品。
@@ -76,18 +94,10 @@ public static class StorageSortPatch {
             return;
         }
 
-        bool isPlayerSortButton = false;
-        for (int index = 0; index < __instance.onClick.GetPersistentEventCount(); index++) {
-            if (__instance.onClick.GetPersistentListenerState(index) != UnityEventCallState.Off
-                && __instance.onClick.GetPersistentMethodName(index) == nameof(UIStorageGrid.OnSort)
-                && __instance.onClick.GetPersistentTarget(index) is UIStorageGrid grid
-                && grid != null && grid.storage != null && grid.storage == player.package
-                && (grid.storage.type == EStorageType.Default || grid.sortableFilter)) {
-                isPlayerSortButton = true;
-                break;
-            }
-        }
-        if (!isPlayerSortButton) {
+        UIStorageGrid sortGrid = SortButtonTargets.GetValue(
+            __instance, static btn => new CachedSortTarget(ResolvePersistentSortGrid(btn))).Grid;
+        if (sortGrid == null || sortGrid.storage == null || sortGrid.storage != player.package
+            || (sortGrid.storage.type != EStorageType.Default && !sortGrid.sortableFilter)) {
             return;
         }
 
