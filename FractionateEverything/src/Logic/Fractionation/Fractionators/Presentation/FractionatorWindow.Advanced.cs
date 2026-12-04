@@ -52,6 +52,7 @@ public static partial class FractionatorWindow {
     private static readonly Dictionary<int, int> previousProducts = [];
     private static readonly Dictionary<int, float> recentProducts = [];
     private static readonly Dictionary<int, int> basicProducts = [];
+    private static readonly HashSet<int> basicSideProducts = [];
     private static readonly Dictionary<int, int> basicFlow = [];
     private static readonly Color DigestionMaskColor = new(0f, 0f, 0f, 0.62f);
 
@@ -517,7 +518,7 @@ public static partial class FractionatorWindow {
         advancedFlow.ItemIds.AddRange(advancedInputs.ItemIds);
         UpdateCacheActivity(state.FlowOutputs, state.Products);
         // 缓存可在连续收发后数量不变，此时沿用原版成功/流回分支的运行指示。
-        if (fractionator.isWorking && (state.ProcessingRate > 0d || state.InputRates.Values.Any(rate => rate > 0d))) {
+        if (fractionator.isWorking && (state.ProcessingRate > 0d || AdvancedFractionatorRuntime.HasPositiveRate(state.InputRates))) {
             SetArrowGroup(fractionator.fractionSuccess ? advancedProductArrows : advancedFlowArrows,
                 true, modWindow.marqueeOnColor);
         }
@@ -695,14 +696,23 @@ public static partial class FractionatorWindow {
     private static void UpdateBasicUI(UIFractionatorWindow src, FractionatorComponent fractionator,
         BaseRecipe recipe, AnalysisOutcome analysis, float power, bool interactionMode) {
         basicProducts.Clear();
+        basicSideProducts.Clear();
         basicFlow.Clear();
-        List<ProductOutputInfo> products = fractionator.GetProducts(src.factory);
-        foreach (ProductOutputInfo product in products) {
-            if (product.count > 0 && !basicProducts.ContainsKey(product.itemId)) { basicProducts.Add(product.itemId, product.count); }
+        byte flags;
+        var extraState = fractionator.GetExtraState(src.factory);
+        lock (extraState) {
+            foreach (ProductOutputInfo product in extraState.Products) {
+                if (product.count > 0 && !basicProducts.ContainsKey(product.itemId)) {
+                    basicProducts.Add(product.itemId, product.count);
+                    if (!product.isMainOutput) {
+                        basicSideProducts.Add(product.itemId);
+                    }
+                }
+            }
+            flags = extraState.CurrentOutputFlags;
         }
         if (fractionator.fluidId > 0) { basicFlow[fractionator.fluidId] = fractionator.fluidOutputCount; }
         UpdateCacheActivity(basicFlow, basicProducts);
-        byte flags = fractionator.GetCurrentOutputFlags(src.factory);
         if (fractionator.isWorking && power >= 0.1f) {
             if ((flags & OutputFlagMain) != 0) { SetArrowGroup(advancedProductArrows, true, modWindow.marqueeOnColor); }
             if ((flags & OutputFlagFluid) != 0) { SetArrowGroup(advancedFlowArrows, true, modWindow.marqueeOnColor); }
@@ -734,9 +744,8 @@ public static partial class FractionatorWindow {
             advancedFlow.Rates[i].text = advancedFlow.Satisfaction[i].text = string.Empty;
             int productId = i < advancedProducts.ItemIds.Count ? advancedProducts.ItemIds[i] : 0;
             basicProducts.TryGetValue(productId, out int count);
-            ProductOutputInfo cached = products.Find(product => product.itemId == productId && product.count > 0);
             RenderAdvancedSlot(advancedProducts.Slots[i], productId, count, 0,
-                cached?.isMainOutput == false ? ProductSlotKind.Side : ProductSlotKind.Main);
+                basicSideProducts.Contains(productId) ? ProductSlotKind.Side : ProductSlotKind.Main);
             advancedProducts.Satisfaction[i].text = string.Empty;
             OutputInfo output = recipe?.OutputMain.FirstOrDefault(candidate => candidate.OutputID == productId);
             float outputPerSuccess = recipe is WorldviewRecipe { Kind: WorldviewRecipeKind.BasicMineral } mineral

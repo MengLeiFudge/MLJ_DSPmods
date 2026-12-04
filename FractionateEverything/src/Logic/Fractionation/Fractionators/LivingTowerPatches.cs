@@ -80,7 +80,7 @@ public static class LivingTowerPatches {
     }
 
     /// <summary>
-    /// 高级塔拆除时接管原版单输入返还，按真实多缓存向执行拆除的玩家返还。
+    /// 高级塔拆除时接管原版单输入返还；基础塔拆除前先返还扩展产物列表中的副产物与残留旧产物，再交由原版返还首产物和流体缓存。
     /// </summary>
     [HarmonyPrefix]
     [HarmonyPatch(typeof(FactorySystem), nameof(FactorySystem.TakeBackItems_Fractionator))]
@@ -90,12 +90,55 @@ public static class LivingTowerPatches {
             return true;
         }
         ref FractionatorComponent fractionator = ref __instance.fractionatorPool[fracId];
-        if (fractionator.id != fracId || !IsAdvancedTowerEntity(__instance.factory, fractionator.entityId)) {
+        if (fractionator.id != fracId) {
             return true;
         }
-        AdvancedFractionatorRuntime.ReturnAndRemoveState(__instance.factory, fracId,
-            returnContents: true, player: player);
-        return false;
+        if (IsAdvancedTowerEntity(__instance.factory, fractionator.entityId)) {
+            AdvancedFractionatorRuntime.ReturnAndRemoveState(__instance.factory, fracId,
+                returnContents: true, player: player);
+            return false;
+        }
+        if (IsBasicTowerEntity(__instance.factory, fractionator.entityId)) {
+            ReturnBasicTowerExtraProducts(ref fractionator, __instance.factory, player);
+        }
+        return true;
+    }
+
+    private static void ReturnBasicTowerExtraProducts(ref FractionatorComponent fractionator,
+        PlanetFactory factory, Player player) {
+        if (!FractionatorOutputState.TryGetExtraState(factory, fractionator.entityId, out var extraState)) {
+            return;
+        }
+        Player targetPlayer = player ?? GameMain.mainPlayer;
+        System.Collections.Generic.List<(int ItemId, int Count)> extraReturns = null;
+        lock (extraState) {
+            bool matchedPrimary = false;
+            foreach (var product in extraState.Products) {
+                if (product.itemId <= 0 || product.count <= 0) {
+                    continue;
+                }
+                if (!matchedPrimary && product.itemId == fractionator.productId) {
+                    matchedPrimary = true;
+                    fractionator.productOutputCount = product.count;
+                    continue;
+                }
+                extraReturns ??= [];
+                extraReturns.Add((product.itemId, product.count));
+            }
+            extraState.Products.Clear();
+            extraState.InvalidateFullProductCache();
+            extraState.ClearRuntimeSchema();
+        }
+        FractionatorOutputState.ClearExtraState(factory, fractionator.entityId);
+        if (targetPlayer == null || extraReturns == null) {
+            return;
+        }
+        foreach (var (itemId, count) in extraReturns) {
+            int returned = targetPlayer.TryAddItemToPackage(itemId, count, 0, throwTrash: true);
+            if (returned > 0 && ReferenceEquals(targetPlayer, GameMain.mainPlayer)) {
+                UIItemup.Up(itemId, returned);
+            }
+        }
     }
 
     /// <summary>
@@ -123,5 +166,13 @@ public static class LivingTowerPatches {
         }
         ref EntityData entity = ref factory.entityPool[entityId];
         return entity.id == entityId && FractionatorTowerCatalog.IsAdvancedTower(entity.protoId);
+    }
+
+    private static bool IsBasicTowerEntity(PlanetFactory factory, int entityId) {
+        if (factory == null || entityId <= 0 || entityId >= factory.entityPool.Length) {
+            return false;
+        }
+        ref EntityData entity = ref factory.entityPool[entityId];
+        return entity.id == entityId && FractionatorTowerCatalog.IsBasicTower(entity.protoId);
     }
 }

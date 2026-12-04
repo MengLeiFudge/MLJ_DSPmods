@@ -99,11 +99,16 @@ public static partial class ProcessManager {
         MethodInfo replacementUpdateMethod =
             AccessTools.Method(typeof(ProcessManager), nameof(InternalUpdateWithModDispatch));
         List<CodeInstruction> codes = instructions.ToList();
+        int updateReplacements = 0;
         foreach (CodeInstruction instruction in codes) {
             if (instruction.Calls(targetUpdateMethod)) {
                 instruction.opcode = OpCodes.Call;
                 instruction.operand = replacementUpdateMethod;
+                updateReplacements++;
             }
+        }
+        if (updateReplacements == 0) {
+            LogError($"TranspileFractionatorUpdate: InternalUpdate call not found in {original.DeclaringType?.Name}.{original.Name}");
         }
 
         CodeMatcher matcher = new(codes);
@@ -114,6 +119,7 @@ public static partial class ProcessManager {
         FieldInfo factoryField = AccessTools.Field(typeof(FactorySystem), "factory");
         FieldInfo entityPoolField = AccessTools.Field(typeof(PlanetFactory), "entityPool");
 
+        int pcStateReplacements = 0;
         matcher.MatchForward(false, new CodeMatch(i => i.Calls(targetSetPCStateMethod)))
             .Repeat(m => {
                 if (original.DeclaringType == typeof(FactorySystem)) {
@@ -122,24 +128,47 @@ public static partial class ProcessManager {
                     m.InsertAndAdvance(new CodeInstruction(OpCodes.Ldfld, entityPoolField));// EntityData[]
                 } else {
                     // GameLogic._fractionator_parallel: planetFactory 是局部变量，通过方法体局部变量列表定位
-                    var locals = original.GetMethodBody()!.LocalVariables;
-                    var planetFactoryLocal = locals.First(v => v.LocalType == typeof(PlanetFactory));
-                    m.InsertAndAdvance(new CodeInstruction(OpCodes.Ldloc_S,
-                        (byte)planetFactoryLocal.LocalIndex));// PlanetFactory（局部变量）
+                    var locals = original.GetMethodBody()?.LocalVariables;
+                    var planetFactoryLocal = locals?.FirstOrDefault(v => v.LocalType == typeof(PlanetFactory));
+                    if (planetFactoryLocal == null) {
+                        LogError($"TranspileFractionatorUpdate: PlanetFactory local not found in {original.Name}");
+                        m.Advance(1);
+                        return;
+                    }
+                    m.InsertAndAdvance(LoadLocalInstruction(planetFactoryLocal.LocalIndex));// PlanetFactory（局部变量）
                     m.InsertAndAdvance(new CodeInstruction(OpCodes.Ldfld, entityPoolField));// EntityData[]
                 }
                 m.SetInstruction(new CodeInstruction(OpCodes.Call, replacementSetPCStateMethod));
+                pcStateReplacements++;
             });
+        if (pcStateReplacements == 0) {
+            LogError($"TranspileFractionatorUpdate: SetPCState call not found in {original.DeclaringType?.Name}.{original.Name}");
+        }
 
         return matcher.InstructionEnumeration();
     }
 
+    private static CodeInstruction LoadLocalInstruction(int localIndex) => localIndex switch {
+        0 => new CodeInstruction(OpCodes.Ldloc_0),
+        1 => new CodeInstruction(OpCodes.Ldloc_1),
+        2 => new CodeInstruction(OpCodes.Ldloc_2),
+        3 => new CodeInstruction(OpCodes.Ldloc_3),
+        <= byte.MaxValue => new CodeInstruction(OpCodes.Ldloc_S, (byte)localIndex),
+        _ => new CodeInstruction(OpCodes.Ldloc, (short)localIndex),
+    };
+
     /// <summary>
-    /// 使用实体池为分馏塔设置电力消费者状态。
+    /// 使用实体池为分馏塔设置电力消费者状态（高级生命塔不耗电，跳过 pcPool[0] 写入以消除多核伪共享）。
     /// </summary>
     public static void SetPCStateWithEntityPool(ref FractionatorComponent fractionator, PowerConsumerComponent[] pcPool,
         EntityData[] entityPool) {
+        if (fractionator.pcId <= 0) {
+            return;
+        }
         int buildingID = entityPool[fractionator.entityId].protoId;
+        if (FractionatorTowerCatalog.IsAdvancedTower(buildingID)) {
+            return;
+        }
         if (FractionatorTowerCatalog.IsActiveFractionator(buildingID)) {
             fractionator.SetPCState(pcPool, buildingID);
         } else {
@@ -152,6 +181,9 @@ public static partial class ProcessManager {
     /// </summary>
     public static void SetPCState(this ref FractionatorComponent fractionator,
         PowerConsumerComponent[] pcPool, int buildingID) {
+        if (fractionator.pcId <= 0 || FractionatorTowerCatalog.IsAdvancedTower(buildingID)) {
+            return;
+        }
         double extraThroughput = Math.Max(0d, GetBasicProcessingRate(fractionator) - MaxBeltSpeed);
         double powerRatio = Cargo.powerTableRatio[fractionator.incLevel] * GetFractionatorEnergyRatio(buildingID);
         ref PowerConsumerComponent pc = ref pcPool[fractionator.pcId];
@@ -221,7 +253,10 @@ public static partial class ProcessManager {
         PlanetFactory factory) {
 
         if (factory == null) return 0;
-        return fractionator.GetExtraState(factory).CurrentOutputFlags;
+        var extraState = fractionator.GetExtraState(factory);
+        lock (extraState) {
+            return extraState.CurrentOutputFlags;
+        }
     }
 
     private static void SetCurrentOutputFlags(PlanetFactory factory,
@@ -314,224 +349,232 @@ public static partial class ProcessManager {
         PlanetFactory factory, float power, SignData[] signPool, int[] productRegister, int[] consumeRegister,
         ERecipe recipeType) {
         int entityId = fractionator.entityId;
-        //所有产物输出
+        // 所有产物输出与临时缓冲均在 extraState 实例锁内访问，避免与 UI 线程枚举冲突；
+        // 正面上传调用 DataCenter 时先释放 extraState 锁，严格保持单向锁序。
         FractionatorOutputState.FractionatorExtraState extraState = fractionator.GetExtraState(factory);
-        List<ProductOutputInfo> products = extraState.Products;
-        ProductOutputBuffer outputBuffer = extraState.ScratchOutputs;
-        int fluidId = fractionator.fluidId;
-        BaseRecipe recipe = extraState.GetRecipe(recipeType, fluidId);
-        //检测products和recipe的输出是否一致
-        ProductOutputInfo product0 = null;
-        if (recipe == null) {
-            int firstProductId = products.Count > 0 ? products[0].itemId : fluidId;
-            bool needResetProducts = !extraState.TryGetRuntimeSchema(recipeType, fluidId, null, firstProductId,
-                                         out product0)
-                                     || fractionator.productId != firstProductId;
-            if (needResetProducts) {
-                ResetProductsForRecipe(ref fractionator, extraState, null, signPool);
-                product0 = products.Count > 0 ? products[0] : null;
-                extraState.MarkRuntimeSchema(recipeType, fluidId, null, fractionator.productId, product0);
-            }
-        } else if (!extraState.TryGetRuntimeSchema(recipeType, fluidId, recipe, fractionator.productId,
-                       out product0)) {
-            int firstProductId = recipe.OutputMain.Count > 0 ? recipe.OutputMain[0].OutputID : recipe.InputID;
-            bool needResetProducts = fractionator.productId != firstProductId
-                                     || !MatchesRecipeOutputs(products, recipe);
-            if (needResetProducts) {
-                ResetProductsForRecipe(ref fractionator, extraState, recipe, signPool);
-            }
-            int productId = fractionator.productId;
-            product0 = products.Count > 0 && products[0].itemId == productId
-                ? products[0]
-                : FindProduct(products, productId);
-            extraState.MarkRuntimeSchema(recipeType, fluidId, recipe, productId, product0);
-        }
-        // 原版首产物镜像可对应当前目录或尚未排出的既有实体。
-        int product0Id = fractionator.productId;
-        //如果通过面板取了物品，需要同步数目到products
-        if (product0 != null && product0.count != fractionator.productOutputCount) {
-            product0.count = fractionator.productOutputCount;
-            extraState.InvalidateFullProductCache();
-        }
-        if (power < 0.1) {
-            return 0;
-        }
-        float fluidInputCountPerCargo = 1.0f;
-        if (fractionator.fluidInputCount == 0)
-            fractionator.fluidInputCargoCount = 0f;
-        else
-            fluidInputCountPerCargo = fractionator.fluidInputCargoCount > 0.0001
-                ? fractionator.fluidInputCount / fractionator.fluidInputCargoCount
-                : 4f;
+        CargoTraffic cargoTraffic = factory.cargoTraffic;
         int maxStack = globalMaxStack;
         int fluidInputCargoMax = BufferCapacity;
         int productOutputMax = OutputCapacity;
         int fluidOutputMax = OutputCapacity;
-        bool canProcessRecipe = recipe != null && RecipeAvailabilityStore.IsAvailable(recipe);
-        bool moveDirectly = !canProcessRecipe;
-        bool producedMainThisTick = false;
-        bool producedFluidThisTick = false;
-        bool hasFullProduct = extraState.HasFullProduct(productOutputMax);
+        float fluidInputCountPerCargo = 1.0f;
+        bool moveDirectly;
+        bool hasFullProduct;
         bool needRecheckFullProduct = false;
-        int consumedInputThisTick = 0;
-        List<ProductOutputInfo> productRegisterDeltas = null;
-        if (fractionator.fluidInputCount > 0
-            && fractionator.fluidOutputCount < fluidOutputMax) {
-            //分馏塔正常运转时，计算进度，10000点进度可以处理一次
-            fractionator.progress += (int)(power * (10000d / 60d) * GetBasicProcessingRate(fractionator) + 0.75);
-            if (fractionator.progress > 300000) {
-                fractionator.progress = 300000;
+        bool canUploadFromFront = false;
+
+        lock (extraState) {
+            List<ProductOutputInfo> products = extraState.Products;
+            ProductOutputBuffer outputBuffer = extraState.ScratchOutputs;
+            int fluidId = fractionator.fluidId;
+            BaseRecipe recipe = extraState.GetRecipe(recipeType, fluidId);
+            // 检测 products 和 recipe 的输出是否一致
+            ProductOutputInfo product0 = null;
+            if (recipe == null) {
+                int firstProductId = products.Count > 0 ? products[0].itemId : fluidId;
+                bool needResetProducts = !extraState.TryGetRuntimeSchema(recipeType, fluidId, null, firstProductId,
+                                             out product0)
+                                         || fractionator.productId != firstProductId;
+                if (needResetProducts) {
+                    ResetProductsForRecipe(ref fractionator, extraState, null, signPool);
+                    product0 = products.Count > 0 ? products[0] : null;
+                    extraState.MarkRuntimeSchema(recipeType, fluidId, null, fractionator.productId, product0);
+                }
+            } else if (!extraState.TryGetRuntimeSchema(recipeType, fluidId, recipe, fractionator.productId,
+                           out product0)) {
+                int firstProductId = recipe.OutputMain.Count > 0 ? recipe.OutputMain[0].OutputID : recipe.InputID;
+                bool needResetProducts = fractionator.productId != firstProductId
+                                         || !MatchesRecipeOutputs(products, recipe);
+                if (needResetProducts) {
+                    ResetProductsForRecipe(ref fractionator, extraState, recipe, signPool);
+                }
+                int productId = fractionator.productId;
+                product0 = products.Count > 0 && products[0].itemId == productId
+                    ? products[0]
+                    : FindProduct(products, productId);
+                extraState.MarkRuntimeSchema(recipeType, fluidId, recipe, productId, product0);
             }
-            int batchCount = Math.Min(fractionator.progress / 10000, fractionator.fluidInputCount);
-            if (batchCount > 0) {
-                fractionator.progress -= batchCount * 10000;
-                int fluidInputIncAvg = fractionator.fluidInputInc <= 0 || fractionator.fluidInputCount <= 0
-                    ? 0
-                    : fractionator.fluidInputInc / fractionator.fluidInputCount;
-                if (!fractionator.incUsed)
-                    fractionator.incUsed = fluidInputIncAvg > 0;
+            // 原版首产物镜像可对应当前目录或尚未排出的既有实体。
+            int product0Id = fractionator.productId;
+            // 如果通过面板取了物品，需要同步数目到 products
+            if (product0 != null && product0.count != fractionator.productOutputCount) {
+                product0.count = fractionator.productOutputCount;
+                extraState.InvalidateFullProductCache();
+            }
+            if (power < 0.1) {
+                return 0;
+            }
+            if (fractionator.fluidInputCount == 0) {
+                fractionator.fluidInputCargoCount = 0f;
+            } else {
+                fluidInputCountPerCargo = fractionator.fluidInputCargoCount > 0.0001
+                    ? fractionator.fluidInputCount / fractionator.fluidInputCargoCount
+                    : 4f;
+            }
+            bool canProcessRecipe = recipe != null && RecipeAvailabilityStore.IsAvailable(recipe);
+            moveDirectly = !canProcessRecipe;
+            bool producedMainThisTick = false;
+            bool producedFluidThisTick = false;
+            hasFullProduct = extraState.HasFullProduct(productOutputMax);
+            int consumedInputThisTick = 0;
+            int returnedProductCount = 0;
+            bool hasManufacturedOutputs = false;
 
-                // 产物达到阈值后停止反应，完整本批输入保留增产点侧流。
-                bool isForcedPassthrough = moveDirectly || hasFullProduct;
-                FractionationBatchResult batchResult;
-                if (isForcedPassthrough) {
-                    outputBuffer.Clear();
-                    batchResult = new FractionationBatchResult {
-                        InputRemoveCount = batchCount,
-                        ConsumedRegisterCount = 0,
-                        SuccessCount = 0,
-                        PassThroughCount = batchCount,
-                        PassThroughInc = fluidInputIncAvg * batchCount,
-                    };
-                    fractionator.fluidInputInc -= fluidInputIncAvg * batchCount;
-                    if (fractionator.fluidInputInc < 0) fractionator.fluidInputInc = 0;
-                } else {
-                    float pointsBonus = (float)MaxTableMilli(fluidInputIncAvg);
-                    // 两座基础塔只使用配方自身概率与增产剂加成，不再叠加额外成功率。
-                    float successBoost = 0f;
-                    batchResult = recipe.GetOutputsBatchFast(ref fractionator.seed, pointsBonus, successBoost,
-                        batchCount, fluidInputIncAvg, ref fractionator.fluidInputInc, outputBuffer);
+            if (fractionator.fluidInputCount > 0
+                && fractionator.fluidOutputCount < fluidOutputMax) {
+                // 分馏塔正常运转时，计算进度，10000 点进度可以处理一次
+                fractionator.progress += (int)(power * (10000d / 60d) * GetBasicProcessingRate(fractionator) + 0.75);
+                if (fractionator.progress > 300000) {
+                    fractionator.progress = 300000;
                 }
+                int batchCount = Math.Min(fractionator.progress / 10000, fractionator.fluidInputCount);
+                if (batchCount > 0) {
+                    fractionator.progress -= batchCount * 10000;
+                    int fluidInputIncAvg = fractionator.fluidInputInc <= 0 || fractionator.fluidInputCount <= 0
+                        ? 0
+                        : fractionator.fluidInputInc / fractionator.fluidInputCount;
+                    if (!fractionator.incUsed) {
+                        fractionator.incUsed = fluidInputIncAvg > 0;
+                    }
 
-                fractionator.fractionSuccess = batchResult.HasOutput;
+                    // 产物达到阈值后停止反应，完整本批输入保留增产点侧流。
+                    bool isForcedPassthrough = moveDirectly || hasFullProduct;
+                    FractionationBatchResult batchResult;
+                    if (isForcedPassthrough) {
+                        outputBuffer.Clear();
+                        batchResult = new FractionationBatchResult {
+                            InputRemoveCount = batchCount,
+                            ConsumedRegisterCount = 0,
+                            SuccessCount = 0,
+                            PassThroughCount = batchCount,
+                            PassThroughInc = fluidInputIncAvg * batchCount,
+                        };
+                        fractionator.fluidInputInc -= fluidInputIncAvg * batchCount;
+                        if (fractionator.fluidInputInc < 0) fractionator.fluidInputInc = 0;
+                    } else {
+                        float pointsBonus = (float)MaxTableMilli(fluidInputIncAvg);
+                        // 两座基础塔只使用配方自身概率与增产剂加成，不再叠加额外成功率。
+                        float successBoost = 0f;
+                        batchResult = recipe.GetOutputsBatchFast(ref fractionator.seed, pointsBonus, successBoost,
+                            batchCount, fluidInputIncAvg, ref fractionator.fluidInputInc, outputBuffer);
+                    }
 
-                if (batchResult.InputRemoveCount > 0) {
-                    fractionator.fluidInputCount -= batchResult.InputRemoveCount;
-                    if (fractionator.fluidInputCount < 0) fractionator.fluidInputCount = 0;
-                    if (fractionator.fluidInputCount == 0) fractionator.fluidInputInc = 0;
-                    fractionator.fluidInputCargoCount -= batchResult.InputRemoveCount / fluidInputCountPerCargo;
-                    if (fractionator.fluidInputCargoCount < 0f) fractionator.fluidInputCargoCount = 0f;
-                }
+                    fractionator.fractionSuccess = batchResult.HasOutput;
 
-                if (batchResult.PassThroughCount > 0) {
-                    fractionator.fluidOutputCount += batchResult.PassThroughCount;
-                    fractionator.fluidOutputTotal += batchResult.PassThroughCount;
-                    fractionator.fluidOutputInc += batchResult.PassThroughInc;
-                    producedFluidThisTick = true;
-                }
+                    if (batchResult.InputRemoveCount > 0) {
+                        fractionator.fluidInputCount -= batchResult.InputRemoveCount;
+                        if (fractionator.fluidInputCount < 0) fractionator.fluidInputCount = 0;
+                        if (fractionator.fluidInputCount == 0) fractionator.fluidInputInc = 0;
+                        fractionator.fluidInputCargoCount -= batchResult.InputRemoveCount / fluidInputCountPerCargo;
+                        if (fractionator.fluidInputCargoCount < 0f) fractionator.fluidInputCargoCount = 0f;
+                    }
 
-                if (batchResult.SuccessCount > 0) {
-                    // 虚拟成果点亮正面方向，原样本返还不计新制造，实体仍正常进入缓存。
-                    producedMainThisTick = true;
-                    fractionator.productOutputTotal += batchResult.SuccessCount;
-                    for (int i = 0; i < outputBuffer.Count; i++) {
-                        ProductOutputInfo p = outputBuffer[i];
-                        int itemID = p.itemId;
-                        int itemCount = p.count;
-                        int manufacturedCount = itemCount - (itemID == fluidId ? batchResult.ReturnedProductCount : 0);
-                        AddProductRegisterDelta(ref productRegisterDeltas, itemID, manufacturedCount);
-                        if (itemID == product0Id) {
-                            product0.count += itemCount;
-                            fractionator.productOutputCount = product0.count;
-                            NotifyProductCountIncreased(extraState, product0.count, productOutputMax,
-                                ref hasFullProduct);
-                        } else {
-                            ProductOutputInfo target = FindProduct(products, itemID);
-                            if (target != null) {
-                                target.count += itemCount;
-                                NotifyProductCountIncreased(extraState, target.count, productOutputMax,
+                    if (batchResult.PassThroughCount > 0) {
+                        fractionator.fluidOutputCount += batchResult.PassThroughCount;
+                        fractionator.fluidOutputTotal += batchResult.PassThroughCount;
+                        fractionator.fluidOutputInc += batchResult.PassThroughInc;
+                        producedFluidThisTick = true;
+                    }
+
+                    if (batchResult.SuccessCount > 0) {
+                        // 虚拟成果点亮正面方向，原样本返还不计新制造，实体仍正常进入缓存。
+                        producedMainThisTick = true;
+                        fractionator.productOutputTotal += batchResult.SuccessCount;
+                        returnedProductCount = batchResult.ReturnedProductCount;
+                        hasManufacturedOutputs = outputBuffer.Count > 0;
+                        for (int i = 0; i < outputBuffer.Count; i++) {
+                            ProductOutputInfo p = outputBuffer[i];
+                            int itemID = p.itemId;
+                            int itemCount = p.count;
+                            if (itemID == product0Id && product0 != null) {
+                                product0.count += itemCount;
+                                fractionator.productOutputCount = product0.count;
+                                NotifyProductCountIncreased(extraState, product0.count, productOutputMax,
                                     ref hasFullProduct);
                             } else {
-                                products.Add(new ProductOutputInfo(p.isMainOutput, itemID, itemCount));
-                                NotifyProductCountIncreased(extraState, itemCount, productOutputMax,
-                                    ref hasFullProduct);
-                            }
-                        }
-                    }
-                }
-
-                consumedInputThisTick += batchResult.ConsumedRegisterCount;
-            }
-        } else {
-            fractionator.fractionSuccess = false;
-        }
-
-        FlushProcessingDeltas(fluidId, consumedInputThisTick, productRegisterDeltas, productRegister, consumeRegister);
-
-        SetCurrentOutputFlags(factory,
-            extraState,
-            producedMainThisTick, producedFluidThisTick);
-
-        CargoTraffic cargoTraffic = factory.cargoTraffic;
-        HandleBasicSidePort(ref fractionator, fractionator.belt1, fractionator.isOutput1);
-        HandleBasicSidePort(ref fractionator, fractionator.belt2, fractionator.isOutput2);
-        bool interactionMode = false;
-        bool interactionTransferred = false;
-        if (fractionator.belt0 > 0) {
-            if (fractionator.isOutput0) {
-                if (products.Count > 0) {
-                    // 获取分馏塔产物输出堆叠。
-                    int productStack = maxStack;
-                    ProductOutputInfo product = SelectProductForBeltOutput(products);
-                    //输出产物
-                    if (product != null && product.count > 0) {
-                        if (product.count >= productStack) {
-                            //产物达到最大堆叠数目，直接尝试输出
-                            if (cargoTraffic.TryInsertItemAtHead(fractionator.belt0, product.itemId, (byte)productStack,
-                                    0)) {
-                                product.count -= productStack;
-                                extraState.InvalidateFullProductCache();
-                                needRecheckFullProduct = needRecheckFullProduct
-                                                         || hasFullProduct && product.count < productOutputMax;
-                                if (ReferenceEquals(product, product0)) {
-                                    fractionator.productOutputCount = product.count;
-                                }
-                            }
-                        } else if (product.count > 0 && fractionator.fluidInputCount == 0) {
-                            // 输入排空后释放不足整堆的尾料。
-                            if (cargoTraffic.TryInsertItemAtHead(fractionator.belt0, product.itemId, (byte)product.count,
-                                    0)) {
-                                product.count = 0;
-                                extraState.InvalidateFullProductCache();
-                                needRecheckFullProduct = needRecheckFullProduct || hasFullProduct;
-                                if (ReferenceEquals(product, product0)) {
-                                    fractionator.productOutputCount = product.count;
+                                ProductOutputInfo target = FindProduct(products, itemID);
+                                if (target != null) {
+                                    target.count += itemCount;
+                                    NotifyProductCountIncreased(extraState, target.count, productOutputMax,
+                                        ref hasFullProduct);
+                                } else {
+                                    products.Add(new ProductOutputInfo(p.isMainOutput, itemID, itemCount));
+                                    NotifyProductCountIncreased(extraState, itemCount, productOutputMax,
+                                        ref hasFullProduct);
                                 }
                             }
                         }
                     }
+
+                    consumedInputThisTick += batchResult.ConsumedRegisterCount;
                 }
-            } else if (fractionator.belt1 <= 0
-                       && fractionator.belt2 <= 0
-                       && AreAllProductsEmpty(products)) {
-                // 基础塔正面反向输入且两侧未连接时整堆上传；超额物料由亚空间按价值折算扩容。
-                interactionMode = true;
-                int interactionItemId = DataCenterUploadRouter.UploadRearStack(cargoTraffic, fractionator.belt0);
-                interactionTransferred = interactionItemId > 0;
-                if (interactionTransferred) {
-                    fractionator.fluidId = interactionItemId;
-                    fractionator.productId = interactionItemId;
-                    fractionator.produceProb = 0.01f;
-                    signPool[entityId].iconId0 = (uint)fractionator.fluidId;
-                    signPool[entityId].iconType = 1U;
+            } else {
+                fractionator.fractionSuccess = false;
+            }
+
+            FlushProcessingDeltas(fluidId, consumedInputThisTick, returnedProductCount,
+                hasManufacturedOutputs ? outputBuffer : null, productRegister, consumeRegister);
+
+            SetCurrentOutputFlags(factory, extraState, producedMainThisTick, producedFluidThisTick);
+
+            HandleBasicSidePort(ref fractionator, fractionator.belt1, fractionator.isOutput1);
+            HandleBasicSidePort(ref fractionator, fractionator.belt2, fractionator.isOutput2);
+
+            if (fractionator.belt0 > 0) {
+                if (fractionator.isOutput0) {
+                    if (products.Count > 0) {
+                        int productStack = maxStack;
+                        ProductOutputInfo product = SelectProductForBeltOutput(products);
+                        if (product != null && product.count > 0) {
+                            if (product.count >= productStack) {
+                                if (cargoTraffic.TryInsertItemAtHead(fractionator.belt0, product.itemId,
+                                        (byte)productStack, 0)) {
+                                    product.count -= productStack;
+                                    extraState.InvalidateFullProductCache();
+                                    needRecheckFullProduct = needRecheckFullProduct
+                                                             || hasFullProduct && product.count < productOutputMax;
+                                    if (ReferenceEquals(product, product0)) {
+                                        fractionator.productOutputCount = product.count;
+                                    }
+                                }
+                            } else if (product.count > 0 && fractionator.fluidInputCount == 0) {
+                                if (cargoTraffic.TryInsertItemAtHead(fractionator.belt0, product.itemId,
+                                        (byte)product.count, 0)) {
+                                    product.count = 0;
+                                    extraState.InvalidateFullProductCache();
+                                    needRecheckFullProduct = needRecheckFullProduct || hasFullProduct;
+                                    if (ReferenceEquals(product, product0)) {
+                                        fractionator.productOutputCount = product.count;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else if (fractionator.belt1 <= 0
+                           && fractionator.belt2 <= 0
+                           && AreAllProductsEmpty(products)) {
+                    canUploadFromFront = true;
                 }
             }
         }
 
-        if (interactionMode) {
+        if (canUploadFromFront) {
+            // 基础塔正面反向输入且两侧未连接时整堆上传；超额物料由亚空间按价值折算扩容。
+            int interactionItemId = DataCenterUploadRouter.UploadRearStack(cargoTraffic, fractionator.belt0);
+            bool interactionTransferred = interactionItemId > 0;
+            if (interactionTransferred) {
+                fractionator.fluidId = interactionItemId;
+                fractionator.productId = interactionItemId;
+                fractionator.produceProb = 0.01f;
+                signPool[entityId].iconId0 = (uint)fractionator.fluidId;
+                signPool[entityId].iconType = 1U;
+            }
             fractionator.isWorking = interactionTransferred;
-        } else {
-            // 如果缓存区全部清空，重置全部
+            return fractionator.isWorking ? 1U : 0U;
+        }
+
+        lock (extraState) {
+            List<ProductOutputInfo> products = extraState.Products;
             if (fractionator.fluidInputCount == 0
                 && fractionator.fluidOutputCount == 0
                 && AreAllProductsEmpty(products)) {
@@ -600,29 +643,45 @@ public static partial class ProcessManager {
         return cargoTraffic.container.cargoPool[cargoId].stack;
     }
 
-    private static void AddProductRegisterDelta(ref List<ProductOutputInfo> deltas, int itemId, int count) {
-        if (count <= 0) {
-            return;
-        }
-        deltas ??= [];
-        ProductOutputInfo delta = FindProduct(deltas, itemId);
-        if (delta == null) {
-            deltas.Add(new ProductOutputInfo(false, itemId, count));
-            return;
-        }
-        delta.count += count;
-    }
-
     private static void FlushProcessingDeltas(int fluidId, int consumedInputCount,
-        List<ProductOutputInfo> productRegisterDeltas,
+        int returnedProductCount, ProductOutputBuffer outputBuffer,
         int[] productRegister, int[] consumeRegister) {
         if (consumedInputCount > 0) {
             lock (consumeRegister) { consumeRegister[fluidId] += consumedInputCount; }
         }
-        if (productRegisterDeltas != null) {
-            lock (productRegister) {
-                foreach (ProductOutputInfo delta in productRegisterDeltas) {
-                    productRegister[delta.itemId] += delta.count;
+        if (outputBuffer == null || outputBuffer.Count == 0) {
+            return;
+        }
+        int remainingReturned = Math.Max(0, returnedProductCount);
+        bool hasManufactured = false;
+        for (int i = 0; i < outputBuffer.Count; i++) {
+            ProductOutputInfo p = outputBuffer[i];
+            int count = p.count;
+            if (p.itemId == fluidId && remainingReturned > 0) {
+                int deduct = Math.Min(count, remainingReturned);
+                count -= deduct;
+                remainingReturned -= deduct;
+            }
+            if (count > 0) {
+                hasManufactured = true;
+                break;
+            }
+        }
+        if (!hasManufactured) {
+            return;
+        }
+        remainingReturned = Math.Max(0, returnedProductCount);
+        lock (productRegister) {
+            for (int i = 0; i < outputBuffer.Count; i++) {
+                ProductOutputInfo p = outputBuffer[i];
+                int count = p.count;
+                if (p.itemId == fluidId && remainingReturned > 0) {
+                    int deduct = Math.Min(count, remainingReturned);
+                    count -= deduct;
+                    remainingReturned -= deduct;
+                }
+                if (count > 0) {
+                    productRegister[p.itemId] += count;
                 }
             }
         }

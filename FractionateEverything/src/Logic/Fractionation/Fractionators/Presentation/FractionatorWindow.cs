@@ -602,39 +602,45 @@ public static partial class FractionatorWindow {
         // 原版会把“非第一主产物”错误走到流体输出分支，导致错取和无限取。
         // 自定义槽位需要额外带上槽位身份，避免主路目标只靠 itemId 反查到错误缓存。
         Player player = __instance.player;
-        List<ProductOutputInfo> products = fractionator.GetProducts(__instance.factory);
-        int currentCount = GetModSlotCount(fractionator, products, itemId, slot);
-        bool isFluidSlot = IsFluidSlot(fractionator, slot, itemId);
-
         if (player.inhandItemId > 0 && player.inhandItemCount == 0) {
             player.SetHandItems(0, 0);
             return false;
         }
 
+        var extraState = fractionator.GetExtraState(__instance.factory);
+        bool isFluidSlot = IsFluidSlot(fractionator, slot, itemId);
+
         if (player.inhandItemId > 0 && player.inhandItemCount > 0) {
             if (player.inhandItemId != itemId) {
                 return false;
             }
-            // 缓存上限随全局堆叠变化，读当前值而不是已放置塔的旧字段。
-            int canAdd = BufferCapacity - currentCount;
-            if (canAdd < 0) {
-                canAdd = 0;
+            int add;
+            int takeInc;
+            lock (extraState) {
+                List<ProductOutputInfo> products = extraState.Products;
+                int currentCount = GetModSlotCount(fractionator, products, itemId, slot);
+                // 缓存上限随全局堆叠变化，读当前值而不是已放置塔的旧字段。
+                int canAdd = Math.Max(0, BufferCapacity - currentCount);
+                add = Math.Min(player.inhandItemCount, canAdd);
+                takeInc = 0;
+                if (add > 0) {
+                    int handCount = player.inhandItemCount;
+                    int handInc = player.inhandItemInc;
+                    takeInc = isFluidSlot ? split_inc(ref handCount, ref handInc, add) : 0;
+                    SetModSlotCount(ref fractionator, products, itemId, currentCount + add, slot);
+                    extraState.InvalidateFullProductCache();
+                    if (isFluidSlot) {
+                        fractionator.fluidOutputInc += takeInc;
+                    }
+                }
             }
-            int add = Math.Min(player.inhandItemCount, canAdd);
             if (add <= 0) {
                 UIRealtimeTip.Popup("栏位已满".Translate());
                 return false;
             }
-            int handCount = player.inhandItemCount;
-            int handInc = player.inhandItemInc;
-            int takeInc = isFluidSlot ? split_inc(ref handCount, ref handInc, add) : 0;
-
-            SetModSlotCount(ref fractionator, products, itemId, currentCount + add, slot);
-            fractionator.GetExtraState(__instance.factory).InvalidateFullProductCache();
             player.AddHandItemCount_Unsafe(-add);
             if (isFluidSlot) {
                 player.SetHandItemInc_Unsafe(player.inhandItemInc - takeInc);
-                fractionator.fluidOutputInc += takeInc;
             }
             if (player.inhandItemCount <= 0) {
                 player.SetHandItemId_Unsafe(0);
@@ -644,25 +650,32 @@ public static partial class FractionatorWindow {
             return false;
         }
 
-        if (player.inhandItemId != 0 || player.inhandItemCount != 0 || currentCount == 0) {
+        if (player.inhandItemId != 0 || player.inhandItemCount != 0) {
             return false;
         }
 
-        int currentInc = isFluidSlot ? fractionator.fluidOutputInc : 0;
-        int removedCount = currentCount;
-        int removedInc = currentInc;
+        int removedCount;
+        int removedInc;
+        lock (extraState) {
+            List<ProductOutputInfo> products = extraState.Products;
+            removedCount = GetModSlotCount(fractionator, products, itemId, slot);
+            if (removedCount <= 0) {
+                return false;
+            }
+            removedInc = isFluidSlot ? fractionator.fluidOutputInc : 0;
+            SetModSlotCount(ref fractionator, products, itemId, 0, slot);
+            extraState.InvalidateFullProductCache();
+            if (isFluidSlot) {
+                fractionator.fluidOutputInc = Math.Max(0, fractionator.fluidOutputInc - removedInc);
+            }
+        }
+
         bool quickMove = VFInput.control || VFInput.shift;
         if (!quickMove) {
             player.SetHandItemId_Unsafe(itemId);
-            player.SetHandItemCount_Unsafe(currentCount);
-            player.SetHandItemInc_Unsafe(currentInc);
-        }
-        SetModSlotCount(ref fractionator, products, itemId, 0, slot);
-        fractionator.GetExtraState(__instance.factory).InvalidateFullProductCache();
-        if (isFluidSlot) {
-            fractionator.fluidOutputInc = Math.Max(0, fractionator.fluidOutputInc - removedInc);
-        }
-        if (quickMove) {
+            player.SetHandItemCount_Unsafe(removedCount);
+            player.SetHandItemInc_Unsafe(removedInc);
+        } else {
             int addedToPackage = player.TryAddItemToPackage(
                 itemId, removedCount, removedInc, throwTrash: true);
             if (addedToPackage > 0) {
@@ -773,12 +786,23 @@ public static partial class FractionatorWindow {
             ? AdvancedFractionatorRuntime.GetOrCreateState(src.factory, src.fractionatorId)
             : null;
         // 与基础塔正面上传的运行条件一致；状态文字和整个输出区域共用此结果。
-        bool interactionMode = FractionatorTowerCatalog.IsBasicTower(buildingID)
-                               && fractionator.belt0 > 0
-                               && !fractionator.isOutput0
-                               && fractionator.belt1 <= 0
-                               && fractionator.belt2 <= 0
-                               && fractionator.GetProducts(src.factory).All(product => product.count <= 0);
+        bool interactionMode = false;
+        if (FractionatorTowerCatalog.IsBasicTower(buildingID)
+            && fractionator.belt0 > 0
+            && !fractionator.isOutput0
+            && fractionator.belt1 <= 0
+            && fractionator.belt2 <= 0) {
+            var extraState = fractionator.GetExtraState(src.factory);
+            lock (extraState) {
+                interactionMode = true;
+                foreach (ProductOutputInfo product in extraState.Products) {
+                    if (product.count > 0) {
+                        interactionMode = false;
+                        break;
+                    }
+                }
+            }
+        }
 
         modWindow.titleText.text = building.name;
         UpdateAdvancedControls(src, buildingID, advancedState);
@@ -816,7 +840,6 @@ public static partial class FractionatorWindow {
 
         int fluidOutputMax = building.FluidOutputMax();
         int productOutputMax = building.ProductOutputMax();
-        List<ProductOutputInfo> products = fractionator.GetProducts(src.factory);
         if (interactionMode) {
             int rearItemId = src.factory.cargoTraffic.GetItemIdAtRear(fractionator.belt0);
             int rearStack = GetRearCargoStack(src.factory.cargoTraffic, fractionator.belt0);
@@ -849,7 +872,7 @@ public static partial class FractionatorWindow {
             } else if (fractionator.fluidOutputCount >= fluidOutputMax) {
                 modWindow.stateText.text = "原料堆积".Translate();
                 modWindow.stateText.color = modWindow.workStoppedColor;
-            } else if (products.Any(p => p.count >= productOutputMax)) {
+            } else if (HasBasicProductAtLeast(fractionator, src.factory, productOutputMax)) {
                 modWindow.stateText.text = "产物堆积".Translate();
                 modWindow.stateText.color = modWindow.workStoppedColor;
             } else if (fractionator.fluidInputCount == 0) {
@@ -863,6 +886,13 @@ public static partial class FractionatorWindow {
         if (building.ID == IFE基础解析塔 && fractionator.fluidId > 0) {
             modWindow.stateText.text = analysis.ModeKey.Translate()
                 + " · " + modWindow.stateText.text;
+        }
+    }
+
+    private static bool HasBasicProductAtLeast(FractionatorComponent fractionator, PlanetFactory factory, int threshold) {
+        var extraState = fractionator.GetExtraState(factory);
+        lock (extraState) {
+            return extraState.HasFullProduct(threshold);
         }
     }
 

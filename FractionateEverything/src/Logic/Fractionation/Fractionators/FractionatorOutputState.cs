@@ -2,6 +2,7 @@
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using HarmonyLib;
 using FE.Logic.Fractionation.Recipes;
@@ -281,12 +282,29 @@ public static class FractionatorOutputState {
     }
 
     /// <summary>
-    /// 写入分馏塔扩展输出状态。
+    /// 写入分馏塔扩展输出状态（仅序列化仍有非空产物的分馏塔，并在实例锁内获取一致快照）。
     /// </summary>
     public static void OutputExtendExport(BinaryWriter w) {
-        w.WriteList(outputDic.ToArray(), (item, pair) => item.WriteBlocks(
-            ("Identity", field => { field.Write(pair.Key.Item1); field.Write(pair.Key.Item2); }),
-            ("Products", field => field.WriteList(pair.Value.Products, (product, output) => product.WriteBlocks(
+        List<((int Planet, int Entity) Key, List<ProductOutputInfo> Products)> nonEmpty = [];
+        foreach (var pair in outputDic.OrderBy(pair => pair.Key.Item1).ThenBy(pair => pair.Key.Item2)) {
+            List<ProductOutputInfo> snapshot = null;
+            lock (pair.Value) {
+                foreach (ProductOutputInfo output in pair.Value.Products) {
+                    if (output.count <= 0) {
+                        continue;
+                    }
+                    snapshot ??= [];
+                    snapshot.Add(new ProductOutputInfo(output.isMainOutput, output.itemId, output.count));
+                }
+            }
+            if (snapshot is { Count: > 0 }) {
+                nonEmpty.Add((pair.Key, snapshot));
+            }
+        }
+
+        w.WriteList(nonEmpty, (item, entry) => item.WriteBlocks(
+            ("Identity", field => { field.Write(entry.Key.Planet); field.Write(entry.Key.Entity); }),
+            ("Products", field => field.WriteList(entry.Products, (product, output) => product.WriteBlocks(
                 ("Main", value => value.Write(output.isMainOutput)),
                 ("Item", value => value.Write(output.itemId)),
                 ("Count", value => value.Write(output.count))
@@ -319,27 +337,37 @@ public static class FractionatorOutputState {
     }
 
     /// <summary>
-    /// 读取或创建指定分馏塔的扩展运行状态。
+    /// 尝试读取已存在的分馏塔扩展运行状态（不创建新实例）。
+    /// </summary>
+    public static bool TryGetExtraState(PlanetFactory factory, int entityId, out FractionatorExtraState state) {
+        state = null;
+        if (factory == null || entityId <= 0) {
+            return false;
+        }
+        return outputDic.TryGetValue((factory.planetId, entityId), out state) && state != null;
+    }
+
+    /// <summary>
+    /// 读取或创建指定分馏塔的扩展运行状态（保证字典与行星数组指向同一原子单实例）。
     /// </summary>
     public static FractionatorExtraState GetExtraState(this FractionatorComponent fractionator,
         PlanetFactory factory) {
         int planetId = factory.planetId;
         int entityId = fractionator.entityId;
         FractionatorExtraState[] states = EnsureOutputStateArray(planetId, entityId, factory);
-        FractionatorExtraState state = states[entityId];
+        FractionatorExtraState state = Volatile.Read(ref states[entityId]);
         if (state != null) {
             return state;
         }
 
-        var key = (planetId, entityId);
-        if (outputDic.TryGetValue(key, out state)) {
-            states[entityId] = state;
-            return state;
+        state = outputDic.GetOrAdd((planetId, entityId), static _ => new FractionatorExtraState());
+        if (outputStateArraysByPlanet.TryGetValue(planetId, out FractionatorExtraStateArray stateArray)) {
+            lock (stateArray.SyncRoot) {
+                if (entityId < stateArray.States.Length) {
+                    stateArray.States[entityId] = state;
+                }
+            }
         }
-
-        state = new FractionatorExtraState();
-        states[entityId] = state;
-        outputDic[key] = state;
         return state;
     }
 
