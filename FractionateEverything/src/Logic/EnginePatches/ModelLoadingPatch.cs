@@ -1,8 +1,11 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
+using System.Reflection;
 using System.Reflection.Emit;
 using FE.Compatibility.Mods;
 using HarmonyLib;
+using static FE.Utils.Utils;
 
 namespace FE.Logic.EnginePatches;
 
@@ -10,35 +13,44 @@ namespace FE.Logic.EnginePatches;
 /// 模型加载阶段的原型数组容量修正补丁。
 /// </summary>
 public static class ModelLoadingPatch {
+    private static readonly MethodInfo EnsureMinPrefabArraySizeMethod =
+        AccessTools.Method(typeof(ModelLoadingPatch), nameof(EnsureMinPrefabArraySize));
+
+    public static int EnsureMinPrefabArraySize(int currentSize) => Math.Max(currentSize, 1024);
+
     [HarmonyTranspiler]
     [HarmonyPatch(typeof(SpaceSector), nameof(SpaceSector.InitPrefabDescArray))]
     public static IEnumerable<CodeInstruction> SpaceSector_InitPrefabDescArray_Transpiler(
         IEnumerable<CodeInstruction> instructions) {
-        return ResizePrefabDescArray(instructions);
+        return ResizePrefabDescArray(instructions, nameof(SpaceSector.InitPrefabDescArray));
     }
 
     [HarmonyTranspiler]
     [HarmonyPatch(typeof(PlanetFactory), nameof(PlanetFactory.InitPrefabDescArray))]
     public static IEnumerable<CodeInstruction> PlanetFactory_InitPrefabDescArray_Transpiler(
         IEnumerable<CodeInstruction> instructions) {
-        return ResizePrefabDescArray(instructions);
+        return ResizePrefabDescArray(instructions, nameof(PlanetFactory.InitPrefabDescArray));
     }
 
     [HarmonyTranspiler]
     [HarmonyPatch(typeof(ModelProtoSet), nameof(ModelProtoSet.OnAfterDeserialize))]
     public static IEnumerable<CodeInstruction> ModelProtoSet_OnAfterDeserialize_Transpiler(
         IEnumerable<CodeInstruction> instructions) {
-        return ResizePrefabDescArray(instructions);
+        return ResizePrefabDescArray(instructions, nameof(ModelProtoSet.OnAfterDeserialize));
     }
 
     private static IEnumerable<CodeInstruction> ResizePrefabDescArray(
-        IEnumerable<CodeInstruction> instructions) {
+        IEnumerable<CodeInstruction> instructions, string methodName) {
         if (GenesisBook.Enable || TheyComeFromVoid.Enable) {
             return instructions;
         }
         var matcher = new CodeMatcher(instructions);
         matcher.MatchForward(false, new CodeMatch(OpCodes.Newarr));
-        matcher.InsertAndAdvance(new CodeInstruction(OpCodes.Pop), new CodeInstruction(OpCodes.Ldc_I4, 1024));
+        if (!matcher.IsValid) {
+            LogWarning($"ModelLoadingPatch: Newarr not found in {methodName}");
+            return instructions;
+        }
+        matcher.InsertAndAdvance(new CodeInstruction(OpCodes.Call, EnsureMinPrefabArraySizeMethod));
         return matcher.InstructionEnumeration();
     }
 
@@ -49,12 +61,17 @@ public static class ModelLoadingPatch {
         if (GenesisBook.Enable || TheyComeFromVoid.Enable) {
             return instructions;
         }
-        var matcher = new CodeMatcher(instructions);
-        matcher.MatchForward(false, new CodeMatch(OpCodes.Newarr));
-        do {
-            matcher.InsertAndAdvance(new CodeInstruction(OpCodes.Pop), new CodeInstruction(OpCodes.Ldc_I4, 1024));
-            matcher.Advance(1).MatchForward(false, new CodeMatch(OpCodes.Newarr));
-        } while (matcher.IsValid);
+        int matched = 0;
+        var matcher = new CodeMatcher(instructions)
+            .MatchForward(false, new CodeMatch(OpCodes.Newarr))
+            .Repeat(m => {
+                matched++;
+                m.InsertAndAdvance(new CodeInstruction(OpCodes.Call, EnsureMinPrefabArraySizeMethod));
+                m.Advance(1);
+            });
+        if (matched == 0) {
+            LogWarning("ModelLoadingPatch: Newarr not found in SkillSystem..ctor");
+        }
         return matcher.InstructionEnumeration();
     }
 
