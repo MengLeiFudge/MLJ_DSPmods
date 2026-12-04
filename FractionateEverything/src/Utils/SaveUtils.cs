@@ -44,6 +44,23 @@ public static partial class Utils {
     /// <param name="tag">块标识符</param>
     /// <param name="writeAction">实际写入逻辑</param>
     private static void WriteBlock(this BinaryWriter w, string tag, Action<BinaryWriter> writeAction) {
+        if (w.BaseStream is { CanSeek: true, CanWrite: true } stream) {
+            w.Write(tag);
+            long lengthPos = stream.Position;
+            w.Write(0);
+            long startPos = stream.Position;
+            writeAction(w);
+            long endPos = stream.Position;
+            long length = endPos - startPos;
+            if (length < 0 || length > int.MaxValue) {
+                throw new InvalidDataException($"存档块 [{tag}] 写入长度越界：{length}。");
+            }
+            stream.Position = lengthPos;
+            w.Write((int)length);
+            stream.Position = endPos;
+            return;
+        }
+
         using var ms = new MemoryStream();
         using (var bw = new BinaryWriter(ms, Encoding.UTF8, true)) {
             writeAction(bw);
