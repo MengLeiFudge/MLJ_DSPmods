@@ -48,7 +48,7 @@ internal static class ComparisonReporter {
             sb.AppendLine();
             sb.AppendLine($"### {Escape(scenario.Name)}");
             sb.AppendLine();
-            sb.AppendLine($"堆叠{scenario.Stack}；食物{data.Name(scenario.FoodItemId)}，增产点{scenario.FoodInc}；特质{scenario.TraitLevel}级；源点经过{N(scenario.MemoryPassesPerSecond)}件/秒。高级塔食物能量{N(energy)}/件，速度倍率{N(speed)}，待机食物期望{N(90 / energy)}件/分钟。高级塔自身电耗为0，食物仍须由工厂生产。");
+            sb.AppendLine($"堆叠{scenario.Stack}；食物{data.Name(scenario.FoodItemId)}，增产点{scenario.FoodInc}；特质{scenario.TraitLevel}级；源点经过{N(scenario.MemoryPassesPerSecond)}件/秒。高级塔食物能量{N(energy)}/件，品质成功率倍率{N(speed)}，待机食物期望{N(90 / energy)}件/分钟。高级塔自身电耗为0，食物仍须由工厂生产。");
             sb.AppendLine();
             sb.AppendLine("下表为整段工况累计件数；方括号中的成功次数是按实际批次和当分钟概率累加的期望。食物点燃包括末尾尚未耗尽的一件；净物料估值不含食物，不能作为通关速度或经济收益评级。");
             sb.AppendLine();

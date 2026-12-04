@@ -25,10 +25,14 @@ internal static class FeRules {
         return ((float)(0.03 / q), (float)Math.Min(0.15, 0.04 + 0.02 * q));
     }
 
-    internal static float[] InputProbabilities(FeRecipe recipe, FeScenarioConfig scenario) => recipe.ConsumeProbabilities
-        .Select(p => recipe.TowerId == 8125 && p < 0.9999f ? p * (1 - scenario.TraitLevel * 0.1f) : p).ToArray();
+    internal static float[] InputProbabilities(FeRecipe recipe, FeScenarioConfig scenario) =>
+        [.. recipe.ConsumeProbabilities];
 
     internal static float[] OutputCounts(FeRecipe recipe, FeScenarioConfig scenario) {
+        if (recipe.TowerId == 8125) {
+            float mineralMultiplier = 1f + 0.25f * scenario.TraitLevel;
+            return recipe.OutputCounts.Select(count => count * mineralMultiplier).ToArray();
+        }
         if (recipe.Id.StartsWith("interaction-breed:", StringComparison.Ordinal)) {
             return [1.5f + 0.25f * scenario.TraitLevel];
         }

@@ -16,7 +16,7 @@ internal static class FeProductionSimulator {
         float[] outputs = FeRules.OutputCounts(recipe, scenario);
         ConversionSpec conversion = ConversionSpec.CreateAll().FirstOrDefault(spec => spec.Key == recipe.Id);
         int maxMainCount = recipe.InputCounts.Where((_, i) => recipe.ConsumeProbabilities[i] >= 0.9999f).Max();
-        float rate = (float)(30d * scenario.Stack / maxMainCount * speed);
+        float rate = (float)(30d * scenario.Stack / maxMainCount);
         int availableRounds = (recipe.RequiresFood ? 40 : 20) * scenario.Stack / maxMainCount;
         int[] stocks = recipe.InputCounts.Select((count, i) => recipe.ConsumeProbabilities[i] < 0.1f
             ? Math.Max(5, count) : (recipe.RequiresFood ? 40 : 20) * scenario.Stack).ToArray();
@@ -42,7 +42,7 @@ internal static class FeProductionSimulator {
             if (rounds == 0) { continue; }
             progress -= rounds * 10000;
             float boost = recipe.RequiresFood ? offerings[tick / 3600].AppliedBoost : 0;
-            float successProbability = Math.Min(1, recipe.SuccessProbability * (1 + boost));
+            float successProbability = Math.Min(1f, recipe.SuccessProbability * (1f + boost) * speed);
             int successes = Math.Min(rounds, FeRules.Roll(ref seed, rounds * successProbability));
             for (int i = 0; i < recipe.Inputs.Length; i++) {
                 if (recipe.ConsumeProbabilities[i] >= 0.9999f || probabilities[i] <= 0) { continue; }
@@ -93,9 +93,7 @@ internal static class FeProductionSimulator {
                 continue;
             }
             for (int i = 0; i < recipe.Outputs.Length; i++) {
-                result.Produced[recipe.Outputs[i]] += recipe.RequiresFood
-                    ? FeRules.Roll(ref seed, successes * outputs[i])
-                    : successes * (int)outputs[i];
+                result.Produced[recipe.Outputs[i]] += FeRules.Roll(ref seed, successes * (double)outputs[i]);
             }
         }
         result.MaterialNetValue = result.Produced.Sum(pair => pair.Value * data.Values[pair.Key])

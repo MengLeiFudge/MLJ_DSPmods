@@ -115,11 +115,18 @@ internal static class FeDataLoader {
             throw new InvalidDataException($"FE配方字段或物品估值无效：{r.Id}");
         }
         if (!r.RequiresFood && (r.Inputs.Length != 1 || r.InputCounts[0] != 1
-            || r.Outputs.Length != 1 || r.Outputs[0] != r.Inputs[0] || r.OutputCounts[0] != 2f)) {
-            throw new InvalidDataException($"{r.Id}不符合当前同物1→2的基础矿物配方。");
+            || r.Outputs.Length != 1 || r.Outputs[0] != r.Inputs[0] || r.OutputCounts[0] != 3f)) {
+            throw new InvalidDataException($"{r.Id}不符合当前同物1→3的基础矿物配方。");
         }
-        bool stale = r.RequiresFood ? Math.Abs(r.SuccessProbability - 0.08f) > 1e-6
-            : Math.Abs(r.SuccessProbability - 0.05f) > 1e-6;
+        bool stale;
+        if (!r.RequiresFood) {
+            stale = Math.Abs(r.SuccessProbability - 0.04f) > 1e-6;
+        } else if (r.Id.StartsWith("mineral-rare:", StringComparison.Ordinal)) {
+            stale = Math.Abs(r.SuccessProbability - 0.02f) > 1e-6
+                    && Math.Abs(r.SuccessProbability - 0.04f) > 1e-6;
+        } else {
+            stale = Math.Abs(r.SuccessProbability - 0.08f) > 1e-6;
+        }
         stale |= r.TowerId == 8125 && r.ConsumeProbabilities.Any(p => p < 1 && Math.Abs(p - 0.05f) > 1e-6);
         stale |= r.Id.StartsWith("interaction-breed:", StringComparison.Ordinal) && r.OutputCounts[0] != 1.5f;
         if (stale) { throw new InvalidDataException($"{r.Id}不是当前零特质基础数据，请重新导出。"); }
