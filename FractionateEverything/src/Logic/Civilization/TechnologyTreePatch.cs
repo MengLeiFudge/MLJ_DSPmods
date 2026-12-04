@@ -32,6 +32,26 @@ public static class TechnologyTreePatch {
     }
     private static readonly ConditionalWeakTable<UITechNode, TechnologyPreview> Previews = new();
 
+    /// <summary>任意科技或科技功能解锁完成时，当帧立即刷新成长科技与堆叠热路径缓存。</summary>
+    [HarmonyPatch]
+    private static class HistoryTechUnlockSyncPatch {
+        [HarmonyTargetMethods]
+        private static IEnumerable<MethodBase> TargetMethods() {
+            foreach (MethodInfo method in typeof(GameHistoryData).GetMethods(AccessTools.allDeclared)) {
+                if (method.Name is "NotifyTechUnlock" or "UnlockTech" or "UnlockTechUnlimited" or "UnlockTechFunction") {
+                    yield return method;
+                }
+            }
+        }
+
+        [HarmonyPostfix]
+        private static void Postfix() {
+            if (GameMain.history != null) {
+                GrowthTechnologyManager.SyncRuntimeEffects();
+            }
+        }
+    }
+
     /// <summary>在原版自动化升级数据下方同步FE科技的实际效果。</summary>
     [HarmonyPostfix]
     [HarmonyPatch(typeof(UITechTree), nameof(UITechTree.RefreshDataValueText))]

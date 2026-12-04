@@ -17,6 +17,13 @@ public static class GrowthTechnologyManager {
     private static int mineralTraitLevel;
     private static int interactionTraitLevel;
     private static int conversionTraitLevel;
+    private static volatile bool ultimateCapacity;
+    private static volatile bool relicSurvey;
+    private static volatile bool directedAnalysis;
+    private static volatile bool hibernationProtection;
+    private static volatile bool monumentCompleted;
+    private static double subspaceEnergyRatio = 1d;
+    private static volatile float mineralOutputRatio = 1f;
 
     /// <summary>一条成长科技行共享的显示与布局定义。</summary>
     private sealed class GrowthTechSeries(string nameKey, string descriptionKey, string iconPath, int row) {
@@ -59,14 +66,14 @@ public static class GrowthTechnologyManager {
     /// <summary>成长节点相对成长首行的行列，最终加载后统一应用。</summary>
     private static readonly Dictionary<int, (int Row, int Column)> GrowthTechPositions = [];
 
-    /// <summary>长链任务是否已授予无限仓储。</summary>
-    public static bool UltimateCapacity => GameMain.history?.TechUnlocked(TFE终极仓储) == true;
+    /// <summary>长链任务是否已授予无限仓储（热路径读取已同步缓存）。</summary>
+    public static bool UltimateCapacity => ultimateCapacity;
 
-    /// <summary>一次性能力由对应任务直接授予，运行效果读取原版科技状态。</summary>
-    public static bool RelicSurvey => GameMain.history?.TechUnlocked(TFE遗迹测绘) == true;
-    public static bool DirectedAnalysis => GameMain.history?.TechUnlocked(TFE定向解析) == true;
-    public static bool HibernationProtection => GameMain.history?.TechUnlocked(TFE休眠保护) == true;
-    public static bool MonumentCompleted => GameMain.history?.TechUnlocked(TFE丰碑通关) == true;
+    /// <summary>一次性能力由对应任务直接授予，运行效果读取已同步原版科技状态缓存。</summary>
+    public static bool RelicSurvey => relicSurvey;
+    public static bool DirectedAnalysis => directedAnalysis;
+    public static bool HibernationProtection => hibernationProtection;
+    public static bool MonumentCompleted => monumentCompleted;
     public static bool IsTaskTechnology(int id) => id is >= TFE遗迹测绘 and <= TFE丰碑通关;
 
     /// <summary>一次性研究完成后的剩余耗电倍率，索引零表示未研究。</summary>
@@ -76,7 +83,7 @@ public static class GrowthTechnologyManager {
     public static double InteractionStationPowerRatio { get; private set; } = 1d;
 
     /// <summary>物流交互站实际采用的单件存取耗电倍率，绿矩阵封顶。</summary>
-    public static double SubspaceEnergyRatio => SubspaceEnergyRatios[GetUnlockedLevel(TFE亚空间能效 + 1, 4)];
+    public static double SubspaceEnergyRatio => Volatile.Read(ref subspaceEnergyRatio);
 
     /// <summary>获取高级矿物塔特质科技等级，范围 0..6。</summary>
     public static int AdvancedMineralTraitLevel => Volatile.Read(ref mineralTraitLevel);
@@ -85,12 +92,7 @@ public static class GrowthTechnologyManager {
     public static float EmbryoBreedingOutput => 1.5f + 0.25f * AdvancedInteractionTraitLevel;
 
     /// <summary>原版矿物利用的采矿速度转为矿物成功轮产量倍率，不改变原料消耗。</summary>
-    public static float MineralOutputRatio {
-        get {
-            float ratio = GameMain.history?.miningSpeedScale ?? 1f;
-            return float.IsNaN(ratio) || float.IsInfinity(ratio) ? 1f : Math.Max(1f, ratio);
-        }
-    }
+    public static float MineralOutputRatio => mineralOutputRatio;
 
     /// <summary>高级矿物特质提供有限的额外产量倍率，与原版矿物利用相乘。</summary>
     public static float AdvancedMineralOutputRatio => 1f + AdvancedMineralTraitLevel * 0.25f;
@@ -252,6 +254,14 @@ public static class GrowthTechnologyManager {
         Volatile.Write(ref mineralTraitLevel, GetUnlockedLevel(TFE高级矿物特质, FiniteGrowthLevelCount));
         Volatile.Write(ref interactionTraitLevel, GetUnlockedLevel(TFE高级交互特质, FiniteGrowthLevelCount));
         Volatile.Write(ref conversionTraitLevel, GetUnlockedLevel(TFE高级转化特质, FiniteGrowthLevelCount));
+        ultimateCapacity = history?.TechUnlocked(TFE终极仓储) == true;
+        relicSurvey = history?.TechUnlocked(TFE遗迹测绘) == true;
+        directedAnalysis = history?.TechUnlocked(TFE定向解析) == true;
+        hibernationProtection = history?.TechUnlocked(TFE休眠保护) == true;
+        monumentCompleted = history?.TechUnlocked(TFE丰碑通关) == true;
+        Volatile.Write(ref subspaceEnergyRatio, SubspaceEnergyRatios[GetUnlockedLevel(TFE亚空间能效 + 1, 4)]);
+        float miningScale = history?.miningSpeedScale ?? 1f;
+        mineralOutputRatio = float.IsNaN(miningScale) || float.IsInfinity(miningScale) ? 1f : Math.Max(1f, miningScale);
         int powerLevel = GetUnlockedLevel(TFE交互站电力, 4);
         int whiteLevels = Math.Max(0, GetCompletedLevel(TFE交互站电力 + 5) - 4);
         double powerRatio = 1d + powerLevel * (powerLevel + 1) * 0.05d + whiteLevels * 0.1d;
@@ -265,6 +275,24 @@ public static class GrowthTechnologyManager {
 
         StackingManager.ConfiguredMaxStack = StackingManager.ResearchMaxStack;
         StackingManager.SyncRuntimeState();
+    }
+
+    /// <summary>切档时重置所有运行期缓存，避免新档载入前短暂读取旧档科技投影。</summary>
+    public static void ResetRuntimeCache() {
+        Volatile.Write(ref mineralTraitLevel, 0);
+        Volatile.Write(ref interactionTraitLevel, 0);
+        Volatile.Write(ref conversionTraitLevel, 0);
+        ultimateCapacity = false;
+        relicSurvey = false;
+        directedAnalysis = false;
+        hibernationProtection = false;
+        monumentCompleted = false;
+        Volatile.Write(ref subspaceEnergyRatio, 1d);
+        mineralOutputRatio = 1f;
+        if (InteractionStationPowerRatio != 1d) {
+            InteractionStationPowerRatio = 1d;
+            FE.Logic.Station.StationManager.UpdateHpAndEnergy();
+        }
     }
 
     /// <summary>在所有模组原型修改完成后，按各页最终基准统一应用FE科技布局。</summary>

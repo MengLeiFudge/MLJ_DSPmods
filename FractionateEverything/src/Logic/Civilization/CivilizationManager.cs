@@ -189,6 +189,7 @@ public static class CivilizationModule {
     /// 切档时清除全部文明域状态。
     /// </summary>
     public static void IntoOtherSave() {
+        GrowthTechnologyManager.ResetRuntimeCache();
         ResearchManager.IntoOtherSave();
         ExplorationManager.IntoOtherSave();
         CivilizationRecoveryManager.IntoOtherSave();

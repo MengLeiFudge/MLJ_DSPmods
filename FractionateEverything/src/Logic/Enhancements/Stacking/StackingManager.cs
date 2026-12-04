@@ -20,18 +20,23 @@ public static class StackingManager {
         T运输站集装物流, T运输站集装物流 + 1, T运输站集装物流 + 2
     ];
     private static int configuredMaxStack = LockedMaxStack;
+    private static volatile bool cachedIsUnlocked;
+    private static volatile int cachedCurrentMaxStack = LockedMaxStack;
     private static int lastSyncedStack = -1;
     private static bool lastSyncedUnlocked;
-    /// <summary>只有已完成首级六层科技才接管原版集装设备，制造设备的资格不触发接管。</summary>
-    public static bool IsUnlocked => ResearchMaxStack > BaseUnlockedMaxStack;
+    /// <summary>只有已完成首级六层科技才接管原版集装设备，制造设备的资格不触发接管（热路径读取已同步缓存）。</summary>
+    public static bool IsUnlocked => cachedIsUnlocked;
 
     private static readonly int[] ResearchStacks = [6, 8, 12, 16, 20];
 
     /// <summary>已完成科技允许的最大层数。</summary>
     public static int ResearchMaxStack {
         get {
-            for (int i = ResearchStacks.Length - 1; i >= 0; i--) {
-                if (GameMain.history?.TechUnlocked(TFE分馏堆叠成长 + i + 1) == true) { return ResearchStacks[i]; }
+            GameHistoryData history = GameMain.history;
+            if (history != null) {
+                for (int i = ResearchStacks.Length - 1; i >= 0; i--) {
+                    if (history.TechUnlocked(TFE分馏堆叠成长 + i + 1)) { return ResearchStacks[i]; }
+                }
             }
             return StationResearchStack;
         }
@@ -41,8 +46,11 @@ public static class StackingManager {
     public static int StationResearchStack {
         get {
             int stack = LockedMaxStack;
-            foreach (int techId in StationPilerTechs) {
-                if (GameMain.history?.TechUnlocked(techId) == true) { stack++; }
+            GameHistoryData history = GameMain.history;
+            if (history != null) {
+                foreach (int techId in StationPilerTechs) {
+                    if (history.TechUnlocked(techId)) { stack++; }
+                }
             }
             return stack;
         }
@@ -53,28 +61,27 @@ public static class StackingManager {
         set {
             int old = configuredMaxStack;
             configuredMaxStack = ClampConfiguredMaxStack(value);
+            UpdateCachedRuntimeValues(out _, out _);
             if (configuredMaxStack != old) {
                 RefreshStackDependents();
             }
         }
     }
 
-    /// <summary>已同步的层数仍须满足实际研究资格，延迟快照不能提前授予高堆叠。</summary>
-    public static int CurrentMaxStack => IsUnlocked
-        ? Math.Min(Math.Max(ResearchStacks[0], configuredMaxStack), ResearchMaxStack)
-        : StationResearchStack;
+    /// <summary>已同步的层数仍须满足实际研究资格，延迟快照不能提前授予高堆叠（热路径读取已同步缓存）。</summary>
+    public static int CurrentMaxStack => cachedCurrentMaxStack;
 
-    public static double CurrentVanillaRecipeTimeRatio => IsUnlocked
-        ? 4.0 / CurrentMaxStack
+    public static double CurrentVanillaRecipeTimeRatio => cachedIsUnlocked
+        ? 4.0 / Math.Max(1, cachedCurrentMaxStack)
         : 1.0;
 
-    public static int GetFractionatorMaxStack() => CurrentMaxStack;
+    public static int GetFractionatorMaxStack() => cachedCurrentMaxStack;
 
-    public static int GetLogisticStationMaxStack() => IsUnlocked
-        ? CurrentMaxStack : GameMain.history?.stationPilerLevel ?? LockedMaxStack;
+    public static int GetLogisticStationMaxStack() => cachedIsUnlocked
+        ? cachedCurrentMaxStack : GameMain.history?.stationPilerLevel ?? LockedMaxStack;
 
-    public static int GetCompatibleMaxStack(int vanillaMaxStack) => IsUnlocked
-        ? Math.Max(vanillaMaxStack, CurrentMaxStack) : vanillaMaxStack;
+    public static int GetCompatibleMaxStack(int vanillaMaxStack) => cachedIsUnlocked
+        ? Math.Max(vanillaMaxStack, cachedCurrentMaxStack) : vanillaMaxStack;
 
     public static void ApplyVanillaTechProtoOverrides() {
         RestoreVisibleTechs(SorterTechs);
@@ -84,9 +91,19 @@ public static class StackingManager {
         if (IsStackOnlyTech(bidirectionalTech)) { bidirectionalTech.IsHiddenTech = false; }
     }
 
+    private static void UpdateCachedRuntimeValues(out bool unlocked, out int stack) {
+        int researchMax = ResearchMaxStack;
+        unlocked = researchMax > BaseUnlockedMaxStack;
+        stack = unlocked
+            ? Math.Min(Math.Max(ResearchStacks[0], configuredMaxStack), researchMax)
+            : StationResearchStack;
+        // 先更新层数再发布解锁标记，保证无锁读取不会读到已解锁但层数仍为 1 的瞬态。
+        cachedCurrentMaxStack = stack;
+        cachedIsUnlocked = unlocked;
+    }
+
     public static void SyncRuntimeState() {
-        bool unlocked = IsUnlocked;
-        int stack = CurrentMaxStack;
+        UpdateCachedRuntimeValues(out bool unlocked, out int stack);
         if (GameMain.history != null && unlocked && stack > BaseUnlockedMaxStack) {
             SyncHistoryStackFields(stack);
         }
@@ -102,6 +119,7 @@ public static class StackingManager {
         r.ReadBlocks(
             ("ConfiguredMaxStack", br => { configuredMaxStack = ClampConfiguredMaxStack(br.ReadInt32()); })
         );
+        UpdateCachedRuntimeValues(out _, out _);
         lastSyncedStack = -1;
         lastSyncedUnlocked = false;
     }
@@ -114,6 +132,8 @@ public static class StackingManager {
 
     public static void IntoOtherSave() {
         configuredMaxStack = LockedMaxStack;
+        cachedIsUnlocked = false;
+        cachedCurrentMaxStack = LockedMaxStack;
         lastSyncedStack = -1;
         lastSyncedUnlocked = false;
     }

@@ -74,6 +74,7 @@ public static partial class AbilityTasks {
                 || id != TFE丰碑通关 && ResearchManager.CurrentMatrixStage < GetStage(id)) { continue; }
             if (!GetRequirements(id).All(requirement => requirement.Current >= requirement.Required)) { continue; }
             GameMain.history.UnlockTechUnlimited(id, true);
+            GrowthTechnologyManager.SyncRuntimeEffects();
             lock (Sync) { dirty = true; }
             CivilizationModule.QueueNotification(string.Format("FE.Task.Completed".Translate(), LDB.techs.Select(id).name));
         }
@@ -107,11 +108,16 @@ public static partial class AbilityTasks {
                 if (key.Length > 64 || count < 0) { throw new InvalidDataException("能力任务进度无效。"); }
                 lock (Sync) { Counters.Add(key, count); }
             }, 64)),
-            ("CompletedTechnologies", r => r.ReadList(entry => {
-                int id = entry.ReadInt32();
-                if (NebulaMultiplayerModAPI.IsClient && TechnologyIds.Contains(id)
-                    && GameMain.history?.TechUnlocked(id) == false) { GameMain.history.UnlockTechUnlimited(id, true); }
-            }, TechnologyIds.Length))
+            ("CompletedTechnologies", r => {
+                r.ReadList(entry => {
+                    int id = entry.ReadInt32();
+                    if (NebulaMultiplayerModAPI.IsClient && TechnologyIds.Contains(id)
+                        && GameMain.history?.TechUnlocked(id) == false) { GameMain.history.UnlockTechUnlimited(id, true); }
+                }, TechnologyIds.Length);
+                if (NebulaMultiplayerModAPI.IsClient) {
+                    GrowthTechnologyManager.SyncRuntimeEffects();
+                }
+            })
         );
     }
 }
