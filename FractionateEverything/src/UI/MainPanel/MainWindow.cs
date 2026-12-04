@@ -27,6 +27,10 @@ public static class MainWindow {
     private static MessageBoxMainPanelWindow _legacyConfigWin;
     private static bool _analysisMainWindowInitialized;
     private static AnalysisMainPanelWindow _analysisMainWindow;
+    private static FEMainPanelType _boundStaticPageShell = FEMainPanelType.None;
+    private static bool _builtSandboxMode;
+    private static bool _builtWithCommunication;
+    private static int _builtLanguageIndex = -1;
     private static bool sandboxMode = false;
     /// <summary>当前窗口创建时的通信资格；变化后必须重建目录与页面。</summary>
     private static bool openedWithCommunication;
@@ -231,49 +235,86 @@ public static class MainWindow {
         return panelType is FEMainPanelType.Legacy or FEMainPanelType.Analysis;
     }
 
+    private static bool CanReuseMainPanelWindow(FEMainPanelType panelType) {
+        int currentLang = Localization.CurrentLanguageIndex;
+        if (_boundStaticPageShell != panelType
+            || _builtSandboxMode != sandboxMode
+            || _builtWithCommunication != openedWithCommunication
+            || _builtLanguageIndex != currentLang) {
+            return false;
+        }
+        return panelType switch {
+            FEMainPanelType.Legacy => _legacyConfigWinInitialized && _legacyConfigWin != null,
+            FEMainPanelType.Analysis => _analysisMainWindowInitialized && _analysisMainWindow != null,
+            _ => false,
+        };
+    }
+
+    private static void DestroyCachedMainPanelWindows() {
+        if (_legacyConfigWin != null) {
+            MessageBoxMainPanelWindow.DestroyInstance(_legacyConfigWin);
+            _legacyConfigWin = null;
+        }
+        _legacyConfigWinInitialized = false;
+
+        if (_analysisMainWindow != null) {
+            AnalysisMainPanelWindow.DestroyInstance(_analysisMainWindow);
+            _analysisMainWindow = null;
+        }
+        _analysisMainWindowInitialized = false;
+        _boundStaticPageShell = FEMainPanelType.None;
+    }
+
+    private static void RecordMainPanelBuildContext(FEMainPanelType panelType) {
+        _boundStaticPageShell = panelType;
+        _builtSandboxMode = sandboxMode;
+        _builtWithCommunication = openedWithCommunication;
+        _builtLanguageIndex = Localization.CurrentLanguageIndex;
+    }
+
     private static void OpenLegacyMainPanel() {
         sandboxMode = GameMain.sandboxToolsEnabled;
         RefreshLegacyPageCategories();
-        RecreateLegacyMainPanelWindow();
+        if (!CanReuseMainPanelWindow(FEMainPanelType.Legacy)) {
+            RecreateLegacyMainPanelWindow();
+        }
         _legacyConfigWin?.Open();
     }
 
     private static void OpenAnalysisMainPanel() {
         sandboxMode = GameMain.sandboxToolsEnabled;
         RefreshAnalysisPageCategories();
-        RecreateAnalysisMainPanelWindow();
+        if (!CanReuseMainPanelWindow(FEMainPanelType.Analysis)) {
+            RecreateAnalysisMainPanelWindow();
+        }
         _analysisMainWindow?.OpenWindow();
     }
 
     /// <summary>
-    /// 页面层仍保留静态控件引用，切换风格后必须重建旧版窗口，避免继续指向另一种风格的页面实例。
+    /// 仅在首次打开或外壳/沙盒/通信资格/语言变化时重建旧版窗口；同状态重复开关直接复用实例。
     /// </summary>
     private static void RecreateLegacyMainPanelWindow() {
-        if (_legacyConfigWin != null) {
-            MessageBoxMainPanelWindow.DestroyInstance(_legacyConfigWin);
-            _legacyConfigWin = null;
-        }
+        DestroyCachedMainPanelWindows();
 
         _legacyConfigWinInitialized = true;
         _legacyConfigWin = MessageBoxMainPanelWindow.CreateInstance("FEMainWindow", "分馏数据中心");
         if (_legacyConfigWin != null) {
             _legacyConfigWin.OnFree += () => OnMainPanelWindowFreed(FEMainPanelType.Legacy);
+            RecordMainPanelBuildContext(FEMainPanelType.Legacy);
         }
     }
 
     /// <summary>
-    /// 分析面板缓存页面内容，但页面内部仍是静态 UI 引用；重新打开时重建整窗可确保当前风格重新绑定正确控件。
+    /// 仅在首次打开或外壳/沙盒/通信资格/语言变化时重建分析主窗口；同外壳重复按 Shift+F 直接复用。
     /// </summary>
     private static void RecreateAnalysisMainPanelWindow() {
-        if (_analysisMainWindow != null) {
-            AnalysisMainPanelWindow.DestroyInstance(_analysisMainWindow);
-            _analysisMainWindow = null;
-        }
+        DestroyCachedMainPanelWindows();
 
         _analysisMainWindowInitialized = true;
         _analysisMainWindow = AnalysisMainPanelWindow.CreateInstance("FEAnalysisMainWindow", "分馏数据中心");
         if (_analysisMainWindow != null) {
             _analysisMainWindow.OnFree += () => OnMainPanelWindowFreed(FEMainPanelType.Analysis);
+            RecordMainPanelBuildContext(FEMainPanelType.Analysis);
         }
     }
 
@@ -339,6 +380,7 @@ public static class MainWindow {
     }
 
     private static void IntoOtherSaveMainPanelSelection() {
+        DestroyCachedMainPanelWindows();
         SelectedMainPanelType = FEMainPanelType.Analysis;
         OpenedMainPanelType = FEMainPanelType.None;
         currentPageCategoryName = null;
