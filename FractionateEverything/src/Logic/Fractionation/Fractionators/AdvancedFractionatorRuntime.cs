@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
 using FE.Logic.Enhancements.Stacking;
@@ -125,6 +126,55 @@ public static partial class AdvancedFractionatorRuntime {
     private static readonly ConcurrentDictionary<(int planetId, int fractionatorId), AdvancedFractionatorState>
         States = [];
 
+    private sealed class PlanetAdvancedStateArray {
+        public readonly object SyncRoot = new();
+        public AdvancedFractionatorState[] Buffer = [];
+    }
+
+    private static readonly ConcurrentDictionary<int, PlanetAdvancedStateArray> StateArraysByPlanet = [];
+    private static int stateArrayGeneration;
+    [ThreadStatic] private static int cachedStatePlanetId;
+    [ThreadStatic] private static int cachedStateGeneration;
+    [ThreadStatic] private static PlanetAdvancedStateArray cachedStateArray;
+
+    private static PlanetAdvancedStateArray GetPlanetStateArray(int planetId) {
+        int generation = Volatile.Read(ref stateArrayGeneration);
+        if (cachedStateArray != null && cachedStatePlanetId == planetId && cachedStateGeneration == generation) {
+            return cachedStateArray;
+        }
+        cachedStateArray = StateArraysByPlanet.GetOrAdd(planetId, static _ => new PlanetAdvancedStateArray());
+        cachedStatePlanetId = planetId;
+        cachedStateGeneration = generation;
+        return cachedStateArray;
+    }
+
+    private static bool RemoveState((int planetId, int fractionatorId) key, out AdvancedFractionatorState state) {
+        bool removed = States.TryRemove(key, out state);
+        if (StateArraysByPlanet.TryGetValue(key.planetId, out PlanetAdvancedStateArray stateArray)) {
+            lock (stateArray.SyncRoot) {
+                if ((uint)key.fractionatorId < (uint)stateArray.Buffer.Length) {
+                    Volatile.Write(ref stateArray.Buffer[key.fractionatorId], null);
+                }
+            }
+        }
+        return removed;
+    }
+
+    private static void ClearAllPlanetStateArrays() {
+        StateArraysByPlanet.Clear();
+        Interlocked.Increment(ref stateArrayGeneration);
+        cachedStateArray = null;
+    }
+
+    internal static bool HasPositiveRate(Dictionary<int, double> rates) {
+        foreach (KeyValuePair<int, double> pair in rates) {
+            if (pair.Value > 0d) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     /// <summary>供窗口与汇总页共用的工作状态，按食物能量、配方、原料和输出空间区分原因。</summary>
     /// <param name="state">高级塔状态。</param>
     /// <returns>与显示语言无关的运行状态。</returns>
@@ -177,24 +227,47 @@ public static partial class AdvancedFractionatorRuntime {
         return result;
     }
 
-    /// <summary>
-    /// 获取指定实例状态；不存在时创建。
-    /// </summary>
-    public static AdvancedFractionatorState GetOrCreateState(PlanetFactory factory, int fractionatorId) {
-        int planetId = factory?.planetId ?? 0;
-        return States.GetOrAdd((planetId, fractionatorId), _ => new AdvancedFractionatorState());
-    }
+    /// <summary>获取指定实例状态；不存在时创建。</summary>
+    public static AdvancedFractionatorState GetOrCreateState(PlanetFactory factory, int fractionatorId) =>
+        FindState(factory, fractionatorId, create: true);
 
-    /// <summary>
-    /// 获取指定实例状态；不存在时返回 null。
-    /// </summary>
-    public static AdvancedFractionatorState GetState(PlanetFactory factory, int fractionatorId) {
-        if (factory == null) {
-            return null;
+    /// <summary>获取指定实例状态；不存在时返回 null。</summary>
+    public static AdvancedFractionatorState GetState(PlanetFactory factory, int fractionatorId) =>
+        factory == null || fractionatorId <= 0 ? null : FindState(factory, fractionatorId, create: false);
+
+    private static AdvancedFractionatorState FindState(PlanetFactory factory, int fractionatorId, bool create) {
+        int planetId = factory?.planetId ?? 0;
+        var key = (planetId, fractionatorId);
+        FractionatorComponent[] pool = factory?.factorySystem?.fractionatorPool;
+        if (planetId <= 0 || pool == null || fractionatorId <= 0 || fractionatorId >= pool.Length
+            || pool[fractionatorId].id != fractionatorId) {
+            return create ? States.GetOrAdd(key, static _ => new AdvancedFractionatorState())
+                : States.TryGetValue(key, out AdvancedFractionatorState stored) ? stored : null;
         }
-        return States.TryGetValue((factory.planetId, fractionatorId), out AdvancedFractionatorState state)
-            ? state
-            : null;
+
+        PlanetAdvancedStateArray stateArray = GetPlanetStateArray(planetId);
+        AdvancedFractionatorState[] buffer = Volatile.Read(ref stateArray.Buffer);
+        if (fractionatorId < buffer.Length) {
+            AdvancedFractionatorState cached = Volatile.Read(ref buffer[fractionatorId]);
+            if (cached != null) { return cached; }
+        }
+
+        lock (stateArray.SyncRoot) {
+            AdvancedFractionatorState state;
+            if (create) {
+                state = States.GetOrAdd(key, static _ => new AdvancedFractionatorState());
+            } else if (!States.TryGetValue(key, out state)) {
+                return null;
+            }
+            buffer = stateArray.Buffer;
+            // 用实际工厂池定容量。读档和联机快照里的身份只用于字典查找。
+            if (fractionatorId >= buffer.Length) {
+                Array.Resize(ref buffer, pool.Length);
+                Volatile.Write(ref stateArray.Buffer, buffer);
+            }
+            Volatile.Write(ref buffer[fractionatorId], state);
+            return state;
+        }
     }
 
     /// <summary>
@@ -273,7 +346,7 @@ public static partial class AdvancedFractionatorRuntime {
         AdvancedFractionatorState state = GetOrCreateState(factory, fractionator.id);
         if (NebulaMultiplayerModAPI.IsClient) {
             lock (state) {
-                fractionator.isWorking = state.ProcessingRate > 0d || state.InputRates.Values.Any(rate => rate > 0d);
+                fractionator.isWorking = state.ProcessingRate > 0d || HasPositiveRate(state.InputRates);
                 MirrorVanillaFields(ref fractionator, state, signPool, entityId, buildingId);
             }
             return fractionator.isWorking ? 1U : 0U;
@@ -338,7 +411,7 @@ public static partial class AdvancedFractionatorRuntime {
         if (factory == null || fractionatorId <= 0) {
             return;
         }
-        if (!States.TryRemove((factory.planetId, fractionatorId), out AdvancedFractionatorState state)) {
+        if (!RemoveState((factory.planetId, fractionatorId), out AdvancedFractionatorState state)) {
             return;
         }
         if (NebulaMultiplayerModAPI.IsMultiplayerActive && !NebulaMultiplayerModAPI.IsClient) {
@@ -714,29 +787,39 @@ public static partial class AdvancedFractionatorRuntime {
             return 1f;
         }
         if (GrowthTechnologyManager.HibernationProtection) { return 0f; }
-        int combatStatId = factory.entityPool[entityId].combatStatId;
-        if (combatStatId <= 0 || combatStatId >= factory.skillSystem.combatStats.buffer.Length) {
+        var combatStats = factory.skillSystem?.combatStats;
+        if (combatStats == null) {
             return 1f;
         }
-        CombatStat combatStat = factory.skillSystem.combatStats.buffer[combatStatId];
-        return combatStat.hpMax <= 0 ? 1f : Mathf.Clamp01(combatStat.hp / (float)combatStat.hpMax);
+        lock (combatStats) {
+            int combatStatId = factory.entityPool[entityId].combatStatId;
+            if (combatStatId <= 0 || combatStatId >= combatStats.buffer.Length) {
+                return 1f;
+            }
+            CombatStat combatStat = combatStats.buffer[combatStatId];
+            return combatStat.hpMax <= 0 ? 1f : Mathf.Clamp01(combatStat.hp / (float)combatStat.hpMax);
+        }
     }
 
     private static void ApplyDigestionDurability(PlanetFactory factory, int entityId,
         AdvancedFractionatorState state) {
+        var skillSystem = factory.skillSystem;
+        var combatStats = skillSystem?.combatStats;
+        if (combatStats == null) {
+            return;
+        }
         int combatStatId = factory.entityPool[entityId].combatStatId;
         if (combatStatId > 0) {
-            factory.skillSystem.combatStats.buffer[combatStatId].hpRecover = 0;
+            lock (combatStats) {
+                combatStatId = factory.entityPool[entityId].combatStatId;
+                if (combatStatId > 0 && combatStatId < combatStats.buffer.Length) {
+                    combatStats.buffer[combatStatId].hpRecover = 0;
+                }
+            }
         }
         if (GameMain.gameTick % 60L != 0L) {
             return;
         }
-
-        SkillTarget target = new() {
-            type = ETargetType.Entity,
-            id = entityId,
-            astroId = factory.planetId,
-        };
 
         bool hasReserve = SumCounts(state.Foods) > 0;
         bool losingDurability = state.DigestingEnergy <= 0d && !hasReserve;
@@ -747,20 +830,29 @@ public static partial class AdvancedFractionatorRuntime {
             return;
         }
 
-        factory.skillSystem.GetCombatStat(ref target);
-        combatStatId = factory.entityPool[entityId].combatStatId;
-        if (combatStatId <= 0) {
-            return;
+        SkillTarget target = new() {
+            type = ETargetType.Entity,
+            id = entityId,
+            astroId = factory.planetId,
+        };
+
+        // _fractionator_parallel 多线程同时触发断粮扣血时，GetCombatStat 可能扩容 DataPool<CombatStat>，须加锁串行化。
+        lock (combatStats) {
+            skillSystem.GetCombatStat(ref target);
+            combatStatId = factory.entityPool[entityId].combatStatId;
+            if (combatStatId <= 0 || combatStatId >= combatStats.buffer.Length) {
+                return;
+            }
+            ref CombatStat combatStat = ref combatStats.buffer[combatStatId];
+            // 累计差额让任意连续 360 次扣血之和恰为 hpMax；周期取模也避免长期存档乘法溢出。
+            long second = GameMain.gameTick / 60L % StarvationSecondsToDestroy;
+            int change = losingDurability
+                ? -(int)((long)combatStat.hpMax * (second + 1) / StarvationSecondsToDestroy
+                         - (long)combatStat.hpMax * second / StarvationSecondsToDestroy)
+                : Math.Max(1, Mathf.CeilToInt(combatStat.hpMax * 0.005f));
+            combatStat.hpRecover = 0;
+            combatStat.hp = Math.Max(0, Math.Min(combatStat.hpMax, combatStat.hp + change));
         }
-        ref CombatStat combatStat = ref factory.skillSystem.combatStats.buffer[combatStatId];
-        // 累计差额让任意连续 360 次扣血之和恰为 hpMax；周期取模也避免长期存档乘法溢出。
-        long second = GameMain.gameTick / 60L % StarvationSecondsToDestroy;
-        int change = losingDurability
-            ? -(int)((long)combatStat.hpMax * (second + 1) / StarvationSecondsToDestroy
-                     - (long)combatStat.hpMax * second / StarvationSecondsToDestroy)
-            : Math.Max(1, Mathf.CeilToInt(combatStat.hpMax * 0.005f));
-        combatStat.hpRecover = 0;
-        combatStat.hp = Math.Max(0, Math.Min(combatStat.hpMax, combatStat.hp + change));
     }
 
     private static void MirrorVanillaFields(ref FractionatorComponent fractionator,

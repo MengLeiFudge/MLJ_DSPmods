@@ -70,12 +70,12 @@ public static partial class AdvancedFractionatorRuntime {
             HashSet<(int planetId, int fractionatorId)> seen = [];
             ReadStates(reader, seen);
             foreach (var key in States.Keys) {
-                if (!seen.Contains(key)) { States.TryRemove(key, out _); }
+                if (!seen.Contains(key)) { RemoveState(key, out _); }
             }
         } else {
             int count = ReadStateCount(reader);
             for (int i = 0; i < count; i++) {
-                States.TryRemove((reader.ReadInt32(), reader.ReadInt32()), out _);
+                RemoveState((reader.ReadInt32(), reader.ReadInt32()), out _);
             }
             ReadStates(reader, null);
         }
@@ -85,6 +85,7 @@ public static partial class AdvancedFractionatorRuntime {
     public static void IntoOtherSave() {
         States.Clear();
         RemovedStates.Clear();
+        ClearAllPlanetStateArrays();
     }
 
     /// <summary>读取受上限约束的实例数量，拒绝异常长度。</summary>
@@ -107,7 +108,7 @@ public static partial class AdvancedFractionatorRuntime {
                 ("Identity", r => key = (r.ReadInt32(), r.ReadInt32())),
                 ("State", r => {
                     if (key.planetId <= 0 || key.fractionatorId <= 0) { return; }
-                    AdvancedFractionatorState state = States.GetOrAdd(key, _ => new AdvancedFractionatorState());
+                    AdvancedFractionatorState state = States.GetOrAdd(key, static _ => new AdvancedFractionatorState());
                     lock (state) {
                         state.OutputCursor = state.FlowOutputCursor = 0;
                         ResetInputFlow(state);
@@ -218,7 +219,7 @@ public static partial class AdvancedFractionatorRuntime {
             var key = (planetId: reader.ReadInt32(), fractionatorId: reader.ReadInt32());
             bool valid = key.planetId > 0 && key.fractionatorId > 0;
             AdvancedFractionatorState state = valid
-                ? States.GetOrAdd(key, _ => new AdvancedFractionatorState())
+                ? States.GetOrAdd(key, static _ => new AdvancedFractionatorState())
                 : new AdvancedFractionatorState();
             lock (state) {
                 ResetInputFlow(state);

@@ -28,7 +28,6 @@ public static partial class AdvancedFractionatorRuntime {
             double progress = Math.Min(pair.Value, previous + pair.Value * factor * scale / 60d);
             if (progress != previous) {
                 state.InputProgress[pair.Key] = progress;
-                state.SnapshotDirty = true;
             }
         }
         int rounds = int.MaxValue;
