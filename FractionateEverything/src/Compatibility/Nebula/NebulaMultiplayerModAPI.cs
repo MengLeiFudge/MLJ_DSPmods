@@ -39,10 +39,26 @@ public static class NebulaMultiplayerModAPI {
 
     internal static int LocalOwner => NebulaModAPI.IsMultiplayerActive ? NebulaModAPI.MultiplayerSession.LocalPlayer.Id : 0;
 
+    private static Type cachedNetworkType;
+    private static PropertyInfo cachedPlayersProperty;
+
+    private static ConcurrentPlayerCollection GetNetworkPlayers(object network) {
+        if (network == null) {
+            return null;
+        }
+        Type networkType = network.GetType();
+        if (!ReferenceEquals(networkType, cachedNetworkType)) {
+            cachedPlayersProperty = networkType.GetProperty("Players", BindingFlags.Instance | BindingFlags.Public);
+            cachedNetworkType = networkType;
+        }
+        return cachedPlayersProperty?.GetValue(network) as ConcurrentPlayerCollection;
+    }
+
     internal static IPlayerData GetPlayer(INebulaConnection connection) {
-        object network = NebulaModAPI.MultiplayerSession?.Network;
-        return network?.GetType().GetProperty("Players", BindingFlags.Instance | BindingFlags.Public)?.GetValue(network)
-            is ConcurrentPlayerCollection players ? players.Get(connection)?.Data : null;
+        if (connection == null) {
+            return null;
+        }
+        return GetNetworkPlayers(NebulaModAPI.MultiplayerSession?.Network)?.Get(connection)?.Data;
     }
 
     public static void Compatible() {
@@ -182,11 +198,7 @@ public static class NebulaMultiplayerModAPI {
         out VectorLF3 position, out int planetId) {
         position = default;
         planetId = 0;
-        object network = NebulaModAPI.MultiplayerSession?.Network;
-        if (connection == null || network == null) { return false; }
-        PropertyInfo playersProperty = network.GetType().GetProperty("Players", BindingFlags.Instance | BindingFlags.Public);
-        if (playersProperty?.GetValue(network) is not ConcurrentPlayerCollection players) { return false; }
-        IPlayerData data = players.Get(connection)?.Data;
+        IPlayerData data = GetPlayer(connection);
         if (data == null) { return false; }
         position = new VectorLF3(data.UPosition.x, data.UPosition.y, data.UPosition.z);
         planetId = data.LocalPlanetId;

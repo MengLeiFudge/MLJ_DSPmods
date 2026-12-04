@@ -43,14 +43,22 @@ public static class MaterialLeases {
             postfix: new HarmonyMethod(typeof(MaterialLeases), nameof(ReleaseDisconnected)));
         ready = true;
     }
-    private static void CaptureDisconnected(object __instance, out INebulaConnection[] __state) {
-        __state = [];
+    private static void CaptureDisconnected(object __instance, out List<INebulaConnection> __state) {
+        __state = null;
         if (NebulaMultiplayerModAPI.IsClient || !ReferenceEquals(__instance, NebulaModAPI.MultiplayerSession?.Network?.PacketProcessor)
             || processingEnabled.GetValue(__instance) is not true) { return; }
-        lock (DataCenterInventory.centerItemCount) { __state = host.Keys.Where(connection => NebulaMultiplayerModAPI.GetPlayer(connection) == null).ToArray(); }
+        lock (DataCenterInventory.centerItemCount) {
+            if (host.Count == 0) { return; }
+            foreach (INebulaConnection connection in host.Keys) {
+                if (NebulaMultiplayerModAPI.GetPlayer(connection) == null) {
+                    __state ??= [];
+                    __state.Add(connection);
+                }
+            }
+        }
     }
-    private static void ReleaseDisconnected(object __instance, INebulaConnection[] __state) {
-        if (__state.Length == 0 || processingEnabled.GetValue(__instance) is not true
+    private static void ReleaseDisconnected(object __instance, List<INebulaConnection> __state) {
+        if (__state is not { Count: > 0 } || processingEnabled.GetValue(__instance) is not true
             || pendingPackets.GetValue(__instance) is not System.Collections.ICollection queue) { return; }
         lock (queue) {
             if (queue.Count != 0) { return; }
