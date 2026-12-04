@@ -336,7 +336,7 @@ public static partial class StationWindowPresentation {
         storage.optionImage1.color = second == 0 ? storage.noneSpColor : second == 1 ? storage.supplyColor : storage.demandColor;
         storage.optionText0.text = UploadModeText(first);
         storage.optionText1.text = UploadModeText(second);
-        ToggleStorageModePopup(storage, transferGameObjects[storage].GetComponent<RectTransform>(), upload: true);
+        ToggleStorageModePopup(storage, upload: true);
     }
 
     /// <summary>在独立面板显示下载模式弹窗并设置文本与颜色</summary>
@@ -358,7 +358,7 @@ public static partial class StationWindowPresentation {
         storage.optionImage1.color = storage.demandColor;
         storage.optionText0.text = "关闭下载".Translate();
         storage.optionText1.text = "开启下载".Translate();
-        ToggleStorageModePopup(storage, capacityGameObjects[storage].GetComponent<RectTransform>(), upload: false);
+        ToggleStorageModePopup(storage, upload: false);
     }
 
     /// <summary>拦截原始本地物流按钮点击并复位弹窗</summary>
@@ -680,8 +680,8 @@ public static partial class StationWindowPresentation {
         AdjustSliders(window, shouldWiden);
     }
 
-    /// <summary>让选项与当前槽位的模式按钮同列，保留原版纵向排布。</summary>
-    private static void ToggleStorageModePopup(UIStationStorage storage, RectTransform button, bool upload) {
+    /// <summary>将模式菜单放在当前槽位的两列按钮左侧，保留原版纵向排布。</summary>
+    private static void ToggleStorageModePopup(UIStationStorage storage, bool upload) {
         RectTransform popup = storage.popupBoxRect;
         if (popup.gameObject.activeSelf) {
             storage.ClosePopMenu();
@@ -691,11 +691,13 @@ public static partial class StationWindowPresentation {
         ResetStorageModePopup(storage);
         popup.gameObject.SetActive(true);
         float originalX = popup.anchoredPosition.x;
-        RectTransform option = storage.optionImage0.rectTransform;
+        RectTransform localButton = storage.localSdButton.GetComponent<RectTransform>();
         Transform parent = popup.parent;
-        float buttonX = parent.InverseTransformPoint(button.TransformPoint(button.rect.center)).x;
-        float optionX = parent.InverseTransformPoint(option.TransformPoint(option.rect.center)).x;
-        popup.anchoredPosition += new Vector2(buttonX - optionX, 0f);
+        float buttonLeft = parent.InverseTransformPoint(
+            localButton.TransformPoint(new Vector2(localButton.rect.xMin, localButton.rect.center.y))).x;
+        float popupRight = parent.InverseTransformPoint(
+            popup.TransformPoint(new Vector2(popup.rect.xMax, popup.rect.center.y))).x;
+        popup.anchoredPosition += new Vector2(buttonLeft - ExtraSpacing - popupRight, 0f);
         storagePopup[storage] = new StorageModePopup(popup, originalX, upload, GetPopupStateKey(storage));
     }
 
