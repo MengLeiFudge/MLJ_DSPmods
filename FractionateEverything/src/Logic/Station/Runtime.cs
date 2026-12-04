@@ -82,12 +82,12 @@ public static partial class StationManager {
             Math.Max(minChargePower, Math.Min(maxChargePower, powerConsumer.workEnergyPerTick));
     }
 
-    /// <summary>防止同一 stationPool 在同一 tick 被重复处理</summary>
-    private static readonly ConcurrentDictionary<StationComponent[], long> lastTickDic = [];
-    /// <summary>按 stationPool 复用交互站扫描缓冲，避免 30 帧热路径重复分配列表。</summary>
-    private static readonly ConcurrentDictionary<StationComponent[], List<StationComponent>> stationBufferDic = [];
-    /// <summary>复用本轮请求缓冲，只均分一次电量，不为未用份额追加传输。</summary>
-    private static readonly ConcurrentDictionary<StationComponent[], List<(int Slot, int Target, ECapacityMode Capacity)>> transferBufferDic = [];
+    /// <summary>按星球 ID 防止同一行星在同一 tick 被重复处理（避免 stationPool 扩容导致旧数组引用滞留内存）。</summary>
+    private static readonly ConcurrentDictionary<int, long> lastTickDic = [];
+    /// <summary>按星球 ID 复用交互站扫描缓冲，避免 30 帧热路径重复分配列表。</summary>
+    private static readonly ConcurrentDictionary<int, List<StationComponent>> stationBufferDic = [];
+    /// <summary>按星球 ID 复用本轮请求缓冲，只均分一次电量，不为未用份额追加传输。</summary>
+    private static readonly ConcurrentDictionary<int, List<(int Slot, int Target, ECapacityMode Capacity)>> transferBufferDic = [];
 
     /// <summary>在行星运输周期内按自定义规则处理交互站的上传下载</summary>
     /// <param name="__instance">PlanetTransport 实例</param>
@@ -95,19 +95,22 @@ public static partial class StationManager {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(PlanetTransport), nameof(PlanetTransport.GameTick))]
     public static void PlanetTransportGameTickPostPatch(PlanetTransport __instance, long time) {
-        // 30帧更新一次，取3作为特殊值
-        if (time % updateTick != 3L || FE.Compatibility.Nebula.NebulaMultiplayerModAPI.IsClient) {
+        int planetId = __instance?.planet?.id ?? __instance?.factory?.planetId ?? 0;
+        // 星球保持 30 帧周期，按 ID 错开运行帧，分散同一帧的站点扫描开销。
+        if (planetId <= 0
+            || (time + planetId * 7L) % updateTick != 3L
+            || FE.Compatibility.Nebula.NebulaMultiplayerModAPI.IsClient) {
             return;
         }
 
         try {
             // 避免同一帧内多次处理
-            if (lastTickDic.TryGetValue(__instance.stationPool, out long lastTick) && lastTick == time) {
+            if (lastTickDic.TryGetValue(planetId, out long lastTick) && lastTick == time) {
                 return;
             }
 
-            lastTickDic[__instance.stationPool] = time;
-            List<StationComponent> stations = stationBufferDic.GetOrAdd(__instance.stationPool, _ => []);
+            lastTickDic[planetId] = time;
+            List<StationComponent> stations = stationBufferDic.GetOrAdd(planetId, static _ => []);
             lock (stations) {
                 // 获取所有的交互站后，执行随机排序，让每个塔都有机会拿到物品
                 stations.Clear();
@@ -124,7 +127,7 @@ public static partial class StationManager {
                     }
                 }
 
-                // 使用 Fisher-Yates 洗牌算法进行真正的随机排序
+                // 使用线程安全的 Fisher-Yates 洗牌算法进行真正的随机排序
                 for (int i = stations.Count - 1; i > 0; i--) {
                     int j = GetRandInt(0, i + 1);
                     (stations[i], stations[j]) = (stations[j], stations[i]);
@@ -132,12 +135,12 @@ public static partial class StationManager {
 
                 float downloadThreshold = ModSettings.DownloadThreshold;
                 float uploadThreshold = ModSettings.UploadThreshold;
-                var requests = transferBufferDic.GetOrAdd(__instance.stationPool, _ => []);
+                var requests = transferBufferDic.GetOrAdd(planetId, static _ => []);
                 foreach (StationComponent stationComponent in stations) {
                     requests.Clear();
-                    long entityId = stationComponent.entityId;
-                    var transferDictionary = slotTransferMode.GetOrAdd(entityId, _ => []);
-                    var capacityDictionary = slotCapacityMode.GetOrAdd(entityId, _ => []);
+                    int stationBuildingId = __instance.factory.entityPool[stationComponent.entityId].protoId;
+                    GetOrCreateSlotDictionaries(planetId, stationComponent.entityId,
+                        out var transferDictionary, out var capacityDictionary);
                     for (int i = 0; i < stationComponent.storage.Length; i++) {
                         ref StationStore store = ref stationComponent.storage[i];
                         if (!IsUploadableItem(store.itemId)) { continue; }
@@ -157,7 +160,7 @@ public static partial class StationManager {
                     if (requests.Count == 0) { continue; }
                     long budget = Math.Max(0L, stationComponent.energy) / requests.Count;
                     foreach (var request in requests) {
-                        stationComponent.SetTargetCount(__instance.planet.id, request.Slot, request.Target, budget, request.Capacity);
+                        stationComponent.SetTargetCount(planetId, stationBuildingId, request.Slot, request.Target, budget, request.Capacity);
                     }
                 }
             }
@@ -170,21 +173,21 @@ public static partial class StationManager {
     /// <summary>按可用电量裁剪槽位目标数量，并按实际搬运数量结算耗电。</summary>
     /// <param name="stationComponent">发起上传或下载的交互站。</param>
     /// <param name="planetId">实际站点所在星球。</param>
+    /// <param name="buildingId">当前站点建筑原型物品 ID。</param>
     /// <param name="index">物品槽位的零基索引。</param>
     /// <param name="targetCount">槽位期望保留的物品数量。</param>
     /// <param name="maxSlotEnergy">本轮分配给该槽位的电量上限，单位 J。</param>
-    private static void SetTargetCount(this StationComponent stationComponent, int planetId, int index, int targetCount,
-        long maxSlotEnergy, ECapacityMode capacityMode = ECapacityMode.Limited) {
+    private static void SetTargetCount(this StationComponent stationComponent, int planetId, int buildingId,
+        int index, int targetCount, long maxSlotEnergy, ECapacityMode capacityMode = ECapacityMode.Limited) {
         ref StationStore store = ref stationComponent.storage[index];
         if (store.count == targetCount || !IsUploadableItem(store.itemId)) {
             return;
         }
 
-        ItemProto itemProto = LDB.items.Select(IFE行星内物流交互站);
-        // 单件耗电（J）为物品价值的平方根乘以 10000 和交互耗电倍率。
+        // 单件耗电（J）为物品价值的平方根乘以 10000 和当前建筑类型的交互耗电倍率。
         double efficiencyMultiplier = GrowthTechnologyManager.SubspaceEnergyRatio;
         double cost = Math.Sqrt(itemValue[store.itemId]) * 10000
-                      * itemProto.InteractEnergyRatio() * efficiencyMultiplier;
+                      * GetInteractEnergyRatio(buildingId) * efficiencyMultiplier;
         if (cost < 0 || double.IsNaN(cost) || double.IsInfinity(cost)) {
             return;
         }

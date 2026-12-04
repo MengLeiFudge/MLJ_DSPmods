@@ -5,14 +5,15 @@ using FE.Logic.Enhancements.Stacking;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UI;
+using static FE.Logic.Station.StationManager;
 using static FE.Utils.Utils;
 
 namespace FE.Logic.Station;
 
 /// <summary>
-/// 物流站总控面板槽位刷新与交互按钮逻辑。
+/// 物流站总控面板槽位刷新与交互按钮视图层（与 StationManager 运行态解耦）。
 /// </summary>
-public static partial class StationManager {
+public static partial class StationWindowPresentation {
     /// <summary>总控面板的按钮间距缓存，独立于单站窗口的逐行布局。</summary>
     private static float controlPanelSpacingX;
 
@@ -353,8 +354,9 @@ public static partial class StationManager {
             }
         }
 
-        int uploadMode = GetUploadMode(storage.station.entityId, storage.index);
-        bool download = IsDownloadEnabled(storage.station.entityId, storage.index);
+        int planetId = storage.factory?.planetId ?? 0;
+        int uploadMode = GetUploadMode(planetId, storage.station.entityId, storage.index);
+        bool download = IsDownloadEnabled(planetId, storage.station.entityId, storage.index);
         if (controlPanelTransferGameObjects.TryGetValue(storage, out GameObject transferGO)) {
             transferGO.SetActive(storage.localSdButton.gameObject.activeSelf);
             transferGO.GetComponentInChildren<Text>().text = UploadModeText(uploadMode);
@@ -442,7 +444,7 @@ public static partial class StationManager {
             return;
         }
 
-        int mode = GetUploadMode(station.entityId, storage.index);
+        int mode = GetUploadMode(storage.factory?.planetId ?? 0, station.entityId, storage.index);
         int first = GetUploadOption(mode, 0);
         int second = GetUploadOption(mode, 1);
         (long stationEntityId, int slotIndex) popupStateKey = GetPopupStateKey(storage);

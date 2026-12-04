@@ -23,8 +23,8 @@ namespace FE.Compatibility.Nebula;
 /// </summary>
 public static class NebulaMultiplayerModAPI {
     public const string GUID = NebulaModAPI.API_GUID;
-    /// <summary>联机规则修订：分组原型、随机候选、能力任务、定向解析与星系级分馏丰碑要求双方一致。</summary>
-    public const int ProtocolVersion = 22;
+    /// <summary>联机规则修订：交互站槽位模式使用带星球身份的快照格式。</summary>
+    public const int ProtocolVersion = 23;
     public static bool Enable;
     public static Assembly assembly;
 

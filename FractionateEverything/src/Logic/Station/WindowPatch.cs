@@ -5,14 +5,15 @@ using FE.Logic.Enhancements.Stacking;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UI;
+using static FE.Logic.Station.StationManager;
 using static FE.Utils.Utils;
 
 namespace FE.Logic.Station;
 
 /// <summary>
-/// 物流站独立窗口按钮创建与槽位交互逻辑。
+/// 物流站独立窗口按钮创建与槽位交互视图层（与 StationManager 运行态解耦）。
 /// </summary>
-public static partial class StationManager {
+public static partial class StationWindowPresentation {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(UIStationWindow), nameof(UIStationWindow._OnCreate))]
     public static void UIStationWindow_OnCreate_Postfix(UIStationWindow __instance) {
@@ -170,8 +171,9 @@ public static partial class StationManager {
         // 原版本地物流模式按钮用于确定我们新按钮的起始坐标
         RectTransform refRect = storage.localSdButton.GetComponent<RectTransform>();
 
-        int uploadMode = GetUploadMode(storage.station.entityId, storage.index);
-        bool download = IsDownloadEnabled(storage.station.entityId, storage.index);
+        int planetId = storage.stationWindow?.factory?.planetId ?? 0;
+        int uploadMode = GetUploadMode(planetId, storage.station.entityId, storage.index);
+        bool download = IsDownloadEnabled(planetId, storage.station.entityId, storage.index);
         if (transferGameObjects.TryGetValue(storage, out GameObject tTrans)) {
             tTrans.SetActive(storage.localSdButton.gameObject.activeSelf);
             tTrans.GetComponentInChildren<Text>().text = UploadModeText(uploadMode);
@@ -317,7 +319,7 @@ public static partial class StationManager {
         if (itemProto1 == null || itemProto2 == null)
             return;
 
-        int mode = GetUploadMode(station.entityId, storage.index);
+        int mode = GetUploadMode(storage.stationWindow?.factory?.planetId ?? 0, station.entityId, storage.index);
         int first = GetUploadOption(mode, 0);
         int second = GetUploadOption(mode, 1);
         (long stationEntityId, int slotIndex) popupStateKey = GetPopupStateKey(storage);
@@ -782,15 +784,6 @@ public static partial class StationManager {
     }
 
     /// <summary>
-    /// 判断建筑ID是否为物流交互站（行星内或星际）
-    /// </summary>
-    /// <param name="buildingID">建筑物品ID</param>
-    /// <returns>是物流交互站返回true，否则返回false</returns>
-    private static bool IsInteractionStation(int buildingID) {
-        return buildingID is IFE行星内物流交互站 or IFE星际物流交互站;
-    }
-
-    /// <summary>
     /// 获取经过上限限制后的集装数量
     /// </summary>
     /// <param name="value">滑块数值</param>
@@ -802,16 +795,6 @@ public static partial class StationManager {
         int newValue = Mathf.RoundToInt(value);
         // 如果超过上限则限制为上限值，否则保持原值
         return newValue > maxStack ? maxStack : newValue;
-    }
-
-    /// <summary>
-    /// 获取物流交互站由全局堆叠科技允许的最大堆叠数
-    /// </summary>
-    /// <returns>最大堆叠数量</returns>
-    private static int GetInteractionStationMaxStack() {
-        // 从LDB获取交互站物品原型并返回其最大堆叠数
-        ItemProto building = LDB.items.Select(IFE行星内物流交互站);
-        return building.MaxStack();
     }
 
     /// <summary>
@@ -848,30 +831,26 @@ public static partial class StationManager {
     /// <param name="storage">存储槽位</param>
     /// <returns>(实体ID, 槽位索引)元组</returns>
     private static (long stationEntityId, int slotIndex) GetPopupStateKey(UIStationStorage storage) {
-        // 存储槽位为空时返回无效键值
         if (storage == null) {
             return (0L, -1);
         }
-
-        // 获取物流站实体ID（为空则返回0）和槽位索引
-        long stationEntityId = storage.station != null ? storage.station.entityId : 0L;
-        return (stationEntityId, storage.index);
+        long stationKey = storage.station != null
+            ? GetStationKey(storage.stationWindow?.factory?.planetId ?? 0, storage.station.entityId)
+            : 0L;
+        return (stationKey, storage.index);
     }
 
     /// <summary>
-    /// 从总控面板存储槽位获取弹窗状态键值
+    /// 从总控面板存储槽位获取弹窗状态键值（带星球前缀）。
     /// </summary>
-    /// <param name="storage">总控面板存储槽位</param>
-    /// <returns>(实体ID, 槽位索引)元组</returns>
     private static (long stationEntityId, int slotIndex) GetPopupStateKey(UIControlPanelStationStorage storage) {
-        // 存储槽位为空时返回无效键值
         if (storage == null) {
             return (0L, -1);
         }
-
-        // 获取物流站实体ID（为空则返回0）和槽位索引
-        long stationEntityId = storage.station != null ? storage.station.entityId : 0L;
-        return (stationEntityId, storage.index);
+        long stationKey = storage.station != null
+            ? GetStationKey(storage.factory?.planetId ?? 0, storage.station.entityId)
+            : 0L;
+        return (stationKey, storage.index);
     }
 
     /// <summary>
@@ -897,4 +876,48 @@ public static partial class StationManager {
         slotPopupBoxRect.TryRemove(key, out _);
     }
 
+    /// <summary>
+    /// 切档或重导入时先将所有处于偏移态的弹窗恢复到原始坐标并收起，再清理激活标记；
+    /// 保留存活 RectTransform 的原始坐标基准，防止跨存档重复累加偏移导致弹窗漂移出屏。
+    /// </summary>
+    internal static void ResetForSaveSwitch() {
+        foreach (UIStationStorage storage in new List<UIStationStorage>(storagePopup.Keys)) {
+            if (storage != null && storage.popupBoxRect != null) {
+                storage.popupBoxRect.gameObject.SetActive(false);
+                SetStoragePopupShift(storage, false);
+            }
+        }
+        storagePopup.Clear();
+
+        foreach (UIControlPanelStationStorage cpStorage in new List<UIControlPanelStationStorage>(controlPanelStoragePopup.Keys)) {
+            if (cpStorage != null && cpStorage.popupBoxRect != null) {
+                cpStorage.popupBoxRect.gameObject.SetActive(false);
+                SetControlPanelStoragePopupShift(cpStorage, false);
+            }
+        }
+        controlPanelStoragePopup.Clear();
+
+        PruneDestroyedRectKeys(storagePopupOriginalX);
+        PruneDestroyedRectKeys(controlPanelStoragePopupOriginalX);
+
+        slotIsMyPopup.Clear();
+        slotIsTransfer.Clear();
+        slotPopupBoxRect.Clear();
+    }
+
+    private static void PruneDestroyedRectKeys<TValue>(Dictionary<RectTransform, TValue> dict) {
+        List<RectTransform> deadKeys = null;
+        foreach (RectTransform rect in dict.Keys) {
+            if (rect == null) {
+                deadKeys ??= [];
+                deadKeys.Add(rect);
+            }
+        }
+        if (deadKeys == null) {
+            return;
+        }
+        foreach (RectTransform dead in deadKeys) {
+            dict.Remove(dead);
+        }
+    }
 }

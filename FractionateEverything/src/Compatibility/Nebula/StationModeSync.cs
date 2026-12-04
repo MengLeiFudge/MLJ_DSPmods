@@ -30,7 +30,7 @@ public static class StationModeSync {
             || entity.stationId <= 0 || entity.stationId >= factory.transport.stationCursor) { return; }
         StationComponent station = factory.transport.stationPool[entity.stationId];
         if (station?.entityId != packet.Entity || packet.Slot < 0 || packet.Slot >= station.storage.Length) { return; }
-        StationManager.ApplySlotDirection(packet.Entity, packet.Slot, packet.Upload, packet.Value);
+        StationManager.ApplySlotDirection(packet.Planet, packet.Entity, packet.Slot, packet.Upload, packet.Value);
         NebulaMultiplayerModAPI.BroadcastCivilizationState();
     }
 }

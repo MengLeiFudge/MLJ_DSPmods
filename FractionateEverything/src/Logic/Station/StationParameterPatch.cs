@@ -39,12 +39,13 @@ public static partial class StationManager {
                && IsInteractionStation(factory.entityPool[entityId].protoId);
     }
 
-    private static int[] AppendInteractionStationParams(int[] parameters, StationComponent station) {
+    private static int[] AppendInteractionStationParams(PlanetFactory factory, int[] parameters, StationComponent station) {
         int[] baseParameters = TrimInteractionStationParams(parameters);
         if (station?.storage == null) {
             return baseParameters;
         }
 
+        int planetId = factory?.planetId ?? 0;
         int slotCount = Math.Min(station.storage.Length, InteractionStationParamMaxSlotCount);
         int extensionLength = InteractionStationParamHeaderLength + slotCount * 2;
         int[] result = new int[Math.Max(StationBaseParameterLength, baseParameters.Length) + extensionLength];
@@ -55,7 +56,7 @@ public static partial class StationManager {
         result[tailIndex + 1] = InteractionStationParamVersion;
         result[tailIndex + 2] = slotCount;
         for (int i = 0; i < slotCount; i++) {
-            TryGetSlotModes(station.entityId, i, out int transferMode, out int capacityMode);
+            TryGetSlotModes(planetId, station.entityId, i, out int transferMode, out int capacityMode);
             result[tailIndex + InteractionStationParamHeaderLength + i * InteractionStationParamValuesPerSlot] =
                 transferMode;
             result[tailIndex + InteractionStationParamHeaderLength + i * InteractionStationParamValuesPerSlot + 1] =
@@ -116,7 +117,7 @@ public static partial class StationManager {
         int maxSlotCount = Math.Min(slotCount, station.storage?.Length ?? 0);
         for (int i = 0; i < maxSlotCount; i++) {
             int valueIndex = offset + InteractionStationParamHeaderLength + i * InteractionStationParamValuesPerSlot;
-            SetSlotModes(station.entityId, i, parameters[valueIndex], parameters[valueIndex + 1]);
+            SetSlotModes(factory.planetId, station.entityId, i, parameters[valueIndex], parameters[valueIndex + 1]);
         }
     }
 
@@ -127,7 +128,7 @@ public static partial class StationManager {
         if (!__result || objectId <= 0 || !IsInteractionStation(factory, objectId, out StationComponent station)) {
             return;
         }
-        __instance.parameters = AppendInteractionStationParams(__instance.parameters, station);
+        __instance.parameters = AppendInteractionStationParams(factory, __instance.parameters, station);
     }
 
     [HarmonyPostfix]
@@ -148,7 +149,7 @@ public static partial class StationManager {
             if (building == null) {
                 continue;
             }
-            building.parameters = AppendInteractionStationParams(building.parameters, station);
+            building.parameters = AppendInteractionStationParams(_planet.factory, building.parameters, station);
         }
     }
 
@@ -207,7 +208,7 @@ public static partial class StationManager {
     [HarmonyPatch(typeof(PlanetFactory), nameof(PlanetFactory.RemoveEntityWithComponents))]
     public static void PlanetFactory_RemoveEntityWithComponents_StationParams_Prefix(PlanetFactory __instance, int id) {
         if (IsInteractionStation(__instance, id, out StationComponent station)) {
-            RemoveSlotModes(station.entityId);
+            RemoveSlotModes(__instance.planetId, station.entityId);
         }
     }
 }
