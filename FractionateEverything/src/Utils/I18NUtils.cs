@@ -60,10 +60,93 @@ public static partial class Utils {
                 }
             }
             if (translations.Count == 0) { continue; }
+            ValidateTranslationPlaceholders(entry.Key, translations);
             LocalizationModule.RegisterTranslation(entry.Key, translations);
             registeredCount++;
         }
         translationsLoaded = true;
         LogInfo($"Loaded {registeredCount} of {table.Count} translations from {resourceName}");
+    }
+
+    private static void ValidateTranslationPlaceholders(string key, Dictionary<string, string> translations) {
+        string referenceLanguage = translations.ContainsKey("enUS") ? "enUS" : null;
+        if (referenceLanguage == null) {
+            foreach (string lang in translations.Keys) {
+                referenceLanguage = lang;
+                break;
+            }
+        }
+        if (referenceLanguage == null) {
+            return;
+        }
+        if (!TryCollectFormatMask(translations[referenceLanguage], out ulong referenceMask)) {
+            LogWarning($"Translation '{key}' ({referenceLanguage}) contains malformed '{{' or '}}' format braces.");
+            return;
+        }
+        foreach (var pair in translations) {
+            if (pair.Key == referenceLanguage) {
+                continue;
+            }
+            if (!TryCollectFormatMask(pair.Value, out ulong mask)) {
+                LogWarning($"Translation '{key}' ({pair.Key}) contains malformed '{{' or '}}' format braces.");
+            } else if (mask != referenceMask) {
+                LogWarning($"Translation '{key}' ({pair.Key}) format placeholders do not match {referenceLanguage}.");
+            }
+        }
+    }
+
+    private static bool TryCollectFormatMask(string text, out ulong mask) {
+        mask = 0UL;
+        if (string.IsNullOrEmpty(text)) {
+            return true;
+        }
+        int length = text.Length;
+        int i = 0;
+        while (i < length) {
+            char ch = text[i];
+            if (ch == '{') {
+                if (i + 1 < length && text[i + 1] == '{') {
+                    i += 2;
+                    continue;
+                }
+                int close = i + 1;
+                int indexValue = 0;
+                bool hasDigit = false;
+                while (close < length && text[close] >= '0' && text[close] <= '9') {
+                    hasDigit = true;
+                    indexValue = indexValue * 10 + (text[close] - '0');
+                    if (indexValue >= 64) {
+                        return false;
+                    }
+                    close++;
+                }
+                if (!hasDigit) {
+                    return false;
+                }
+                if (close < length && (text[close] == ',' || text[close] == ':')) {
+                    close++;
+                    while (close < length && text[close] != '}') {
+                        if (text[close] == '{') {
+                            return false;
+                        }
+                        close++;
+                    }
+                }
+                if (close >= length || text[close] != '}') {
+                    return false;
+                }
+                mask |= 1UL << indexValue;
+                i = close + 1;
+            } else if (ch == '}') {
+                if (i + 1 < length && text[i + 1] == '}') {
+                    i += 2;
+                    continue;
+                }
+                return false;
+            } else {
+                i++;
+            }
+        }
+        return true;
     }
 }
