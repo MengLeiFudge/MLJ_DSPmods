@@ -104,8 +104,8 @@ public abstract class CardBrowserPage {
             RectTransform card = PageLayout.CreateContentCard(list, $"entry-{i}", 10,
                 10 + i * 75, ListWidth - 20, 69);
             Image icon = CreateIcon(card, 8, 12, 36);
-            Text title = PageLayout.AddCenteredText(card, "", 14, White, TextAnchor.MiddleLeft, 52, 4, 188, 34, "title", true);
-            Text status = PageLayout.AddCenteredText(card, "", 12, White, TextAnchor.MiddleLeft, 52, 37, 188, 24, "status", true);
+            Text title = PageLayout.AddCenteredText(card, "", 14, UiTextTone.Body, TextAnchor.MiddleLeft, 52, 4, 188, 34, "title", true);
+            Text status = PageLayout.AddCenteredText(card, "", 12, UiTextTone.Body, TextAnchor.MiddleLeft, 52, 37, 188, 24, "status", true);
             Image progress = PageLayout.CreateProgressBar(card, "progress", 8, 63, ListWidth - 36, 3);
             Button button = card.gameObject.AddComponent<Button>();
             card.GetComponent<Image>().raycastTarget = true;
@@ -120,20 +120,15 @@ public abstract class CardBrowserPage {
         }
         AddButton(list, "上一页", 10, 622, 80, () => { pageIndex = Math.Max(0, pageIndex - 1); Render(); });
         AddButton(list, "下一页", 180, 622, 80, () => { pageIndex = Math.Min(Math.Max(0, (cards.Count - 1) / PageSize), pageIndex + 1); Render(); });
-        pagerText = PageLayout.AddCenteredText(list, "", 13, White, TextAnchor.MiddleCenter, 90, 622, 90, 36, "page-count");
+        pagerText = PageLayout.AddCenteredText(list, "", 13, UiTextTone.Body, TextAnchor.MiddleCenter, 90, 622, 90, 36, "page-count");
         for (int i = 0; i < 10; i++) { detailIcons.Add(CreateIcon(detail, 22 + i * 46, 20, 40)); }
         detailRoot = PageLayout.CreateScrollableArea(detail, "description-scroll", 22, 22, DetailWidth - 44, 635, 635);
-        detailTitle = PageLayout.AddCenteredText(detailRoot, "", 16, White, TextAnchor.UpperLeft, 0, 0, DetailWidth - 57, 24, "description-title", true);
+        detailTitle = PageLayout.AddCenteredText(detailRoot, "", 16, UiTextTone.Body, TextAnchor.UpperLeft, 0, 0, DetailWidth - 57, 24, "description-title", true);
         detailTitle.fontStyle = FontStyle.Bold;
         detailTitle.supportRichText = false;
-        detailTitle.material = null;
-        detailTitle.maskable = true;
         detailTitle.raycastTarget = false;
         detailTitle.resizeTextForBestFit = false;
-        detailText = PageLayout.AddCenteredText(detailRoot, "", 16, White, TextAnchor.UpperLeft, 0, 0, DetailWidth - 57, 635, "description", true);
-        // 默认 UI 字体材质支持 RectMask2D，建筑状态文字的专用材质不保证执行视口裁剪。
-        detailText.material = null;
-        detailText.maskable = true;
+        detailText = PageLayout.AddCenteredText(detailRoot, "", 16, UiTextTone.Body, TextAnchor.UpperLeft, 0, 0, DetailWidth - 57, 635, "description", true);
         detailText.raycastTarget = false;
         detailText.resizeTextForBestFit = false;
         actionButton = AddButton(detail, "", 22, 622, DetailWidth - 44, () => {
@@ -268,7 +263,7 @@ public abstract class CardBrowserPage {
         Image image = rect.GetComponent<Image>(); image.raycastTarget = true;
         Button button = rect.gameObject.AddComponent<Button>(); button.targetGraphic = image;
         button.onClick.AddListener(() => action());
-        PageLayout.AddCenteredText(rect, label, 14, White, TextAnchor.MiddleCenter, 0, 0, width, 36, "label").raycastTarget = false;
+        PageLayout.AddCenteredText(rect, label, 14, UiTextTone.Body, TextAnchor.MiddleCenter, 0, 0, width, 36, "label").raycastTarget = false;
         return button;
     }
 }

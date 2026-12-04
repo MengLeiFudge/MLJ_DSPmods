@@ -1,7 +1,7 @@
-﻿using FE.UI.Foundation.Window;
+﻿using FE.UI.Foundation;
+using FE.UI.Foundation.Window;
 using UnityEngine;
 using UnityEngine.UI;
-using static FE.Utils.Utils;
 using static FE.UI.Foundation.RectTransformUtils;
 
 namespace FE.UI.MainPanel.Theme;
@@ -105,22 +105,22 @@ public static class PageLayout {
         float titleHeight = height * 0.5f;
         float summaryHeight = height - titleHeight;
 
-        Text titleText = AddCenteredText(header, title, PageTitleFontSize, Orange, TextAnchor.MiddleLeft,
+        Text titleText = AddCenteredText(header, title, PageTitleFontSize, UiTextTone.Title, TextAnchor.MiddleLeft,
             padX, 0f, innerWidth, titleHeight, $"{objectName}-title", wrap: false);
-        Text summaryText = AddCenteredText(header, summary, BodyFontSize, White, TextAnchor.MiddleLeft,
+        Text summaryText = AddCenteredText(header, summary, BodyFontSize, UiTextTone.Body, TextAnchor.MiddleLeft,
             padX, titleHeight, innerWidth, summaryHeight, $"{objectName}-summary", wrap: true);
 
         return new(header, titleText, summaryText);
     }
 
     /// <summary>
-    /// 创建一段填充给定矩形并按 anchor 对齐的 Text。用于在 fr 网格单元里放一段居中文字的统一入口。
+    /// 创建一段填充给定矩形并按 anchor 对齐的 Text。通过强类型 <see cref="UiTextTone"/> 与材质模式防止过曝。
     /// </summary>
-    public static Text AddCenteredText(RectTransform parent, string label, int fontSize, Color color,
-        TextAnchor anchor, float left, float top, float width, float height, string objectName, bool wrap = false) {
-        Text text = MyWindow.AddText(0f, 0f, parent, label, fontSize, objectName);
+    public static Text AddCenteredText(RectTransform parent, string label, int fontSize, UiTextTone tone,
+        TextAnchor anchor, float left, float top, float width, float height, string objectName, bool wrap = false,
+        UiTextMaterialMode materialMode = UiTextMaterialMode.Default) {
+        Text text = MyWindow.AddText(0f, 0f, parent, label, fontSize, objectName, tone, materialMode);
         text.supportRichText = true;
-        text.color = color;
         text.alignment = anchor;
         if (wrap) {
             text.horizontalOverflow = HorizontalWrapMode.Wrap;
@@ -192,9 +192,9 @@ public static class PageLayout {
     public static Text AddCardHeader(MyWindow wnd, RectTransform parent, string title,
         string objectName = "card-header",
         float left = CardPaddingLeft, float right = CardPaddingRight) {
-        Text text = MyWindow.AddText(left, 4f, parent, title, CardTitleFontSize, $"{objectName}-title");
+        Text text = MyWindow.AddText(left, 4f, parent, title, CardTitleFontSize, $"{objectName}-title",
+            UiTextTone.Title);
         text.supportRichText = true;
-        text.color = Orange;
 
         var separatorObj = new GameObject($"{objectName}-separator", typeof(RectTransform), typeof(Image));
         RectTransform sep = separatorObj.GetComponent<RectTransform>();
@@ -210,17 +210,15 @@ public static class PageLayout {
 
     public static Text AddCardTitle(MyWindow wnd, RectTransform parent, float left, float top, string title,
         int fontSize = CardTitleFontSize, string objectName = "card-title") {
-        Text text = MyWindow.AddText(left, top, parent, title, fontSize, objectName);
+        Text text = MyWindow.AddText(left, top, parent, title, fontSize, objectName, UiTextTone.Title);
         text.supportRichText = true;
-        text.color = Orange;
         return text;
     }
 
     public static Text AddCardSummary(MyWindow wnd, RectTransform parent, float left, float top, string textValue = "",
         float width = 360f, int fontSize = BodyFontSize, string objectName = "card-summary") {
-        Text text = MyWindow.AddText(left, top, parent, textValue, fontSize, objectName);
+        Text text = MyWindow.AddText(left, top, parent, textValue, fontSize, objectName, UiTextTone.Body);
         text.supportRichText = true;
-        text.color = White;
         text.rectTransform.sizeDelta = new Vector2(width, 24f);
         return text;
     }
@@ -240,9 +238,8 @@ public static class PageLayout {
     /// </summary>
     public static Text AddEmptyStateHint(MyWindow wnd, RectTransform parent, float left, float top, float width,
         float height, string textValue = "暂无内容", string objectName = "empty-state-hint") {
-        Text text = MyWindow.AddText(left, top, parent, textValue, BodyFontSize, objectName);
+        Text text = MyWindow.AddText(left, top, parent, textValue, BodyFontSize, objectName, UiTextTone.Muted);
         text.supportRichText = true;
-        text.color = EmptyStateTextColor;
         text.alignment = TextAnchor.MiddleCenter;
         text.rectTransform.sizeDelta = new Vector2(width, height);
         return text;

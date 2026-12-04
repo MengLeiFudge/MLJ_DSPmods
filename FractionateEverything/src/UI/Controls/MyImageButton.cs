@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+﻿using FE.UI.Foundation;
+using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -108,7 +109,7 @@ public class MyImageButton : MonoBehaviour {
         var spriteImage = spriteObj.AddComponent<Image>();
         spriteImage.color = Color.white;
 
-        // 直接复用 AddText2 的文本来源，保持亮度、材质和描边表现一致
+        // 显式采用原版 5x 微发光样式并配以标定蓝色，与原版格子右下角数量风格一致且不过曝
         var countText = Instantiate(UIRoot.instance.uiGame.assemblerWindow.stateText);
         var countObj = countText.gameObject;
         countObj.name = "countText";
@@ -125,7 +126,7 @@ public class MyImageButton : MonoBehaviour {
         countText.verticalOverflow = VerticalWrapMode.Overflow;
         countText.resizeTextForBestFit = false;
         countText.fontSize = 12;
-        countText.color = Blue;
+        UiTextStyle.Apply(countText, UiTextTone.Accent, UiTextMaterialMode.VanillaGlow5x);
         countText.text = string.Empty;
         countObj.SetActive(false);
 

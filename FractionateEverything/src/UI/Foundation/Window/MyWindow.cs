@@ -113,12 +113,13 @@ public class MyWindow : ManualBehaviour {
     }
 
     public static Text AddText(float x, float y, RectTransform parent, string label, int fontSize = 15,
-        string objName = "label") {
+        string objName = "label", UiTextTone tone = UiTextTone.Body,
+        UiTextMaterialMode materialMode = UiTextMaterialMode.Default) {
         var src = UIRoot.instance.uiGame.assemblerWindow.stateText;
         var txt = Instantiate(src);
         txt.gameObject.name = objName;
         txt.text = label.Translate();
-        txt.color = new(1f, 1f, 1f, 0.4f);
+        UiTextStyle.Apply(txt, tone, materialMode);
         txt.alignment = TextAnchor.MiddleLeft;
         txt.fontSize = Math.Max(MinFontSize, fontSize);
         txt.supportRichText = true;
@@ -128,8 +129,9 @@ public class MyWindow : ManualBehaviour {
     }
 
     public Text AddText2(float x, float y, RectTransform parent, string label, int fontSize = 15,
-        string objName = "label") {
-        var text = AddText(x, y, parent, label, fontSize, objName);
+        string objName = "label", UiTextTone tone = UiTextTone.Body,
+        UiTextMaterialMode materialMode = UiTextMaterialMode.Default) {
+        var text = AddText(x, y, parent, label, fontSize, objName, tone, materialMode);
         _maxX = Math.Max(_maxX, x + text.rectTransform.sizeDelta.x);
         MaxY = Math.Max(MaxY, y + text.rectTransform.sizeDelta.y);
         return text;

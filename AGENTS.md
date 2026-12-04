@@ -408,10 +408,10 @@ public static IEnumerable<CodeInstruction> SomeClass_Method_Transpiler(
 ## UI 字体亮度（强制）
 
 - 所有页面、按钮、覆盖面板及动态列表的文字必须保持清晰，亮度与既有正常 UI 一致；不得出现过曝、光晕糊字或同级文字亮度突变。
-- 复用现有文字工厂与主题文字色，并保留匹配的字体材质、颜色透明度及描边设置。`MyWindow.AddText` / `AddText2` 默认文字 alpha 为 `0.4`；`PageLayout.AddCenteredText` 会用传入颜色覆盖它，因此使用统一入口本身不保证亮度正确。
-- 沿用上述文字材质时，不得直接用 `Color.white`、省略 alpha 的 `new Color(r, g, b)` 或不透明富文本颜色覆盖主题文字色。状态变色应保留对应文字样式的透明度；强调信息优先用主题色和字重，不以提高发光强度代替。
-- 静态自审必须同时检查文字创建与后续刷新路径，包括按钮标签、动态行、选中态和禁用态，防止刷新时重新写入不透明颜色。处理滚动裁剪时也须保留正确亮度，不得不加区分地清空或替换字体材质。
-- 编译通过不能证明字体显示正常；未经游戏内实际确认，不得宣称亮度问题已修复。
+- 原版 UI 文本中约 54.4% 使用默认无倍增材质（`material = null`，如射线接收站模式按钮），约 41.5% 使用 `widget-text-alpha-5x`（`_Multiplier = 5` 的 5 倍 HDR 材质，原版靠压低 RGB 到 `0.59` 防过曝）。
+- **必须通过强类型 `UiTextTone` 与 `UiTextMaterialMode`（[UiTextStyle.cs](FractionateEverything/src/UI/Foundation/UiTextStyle.cs)）创建和配色**：`MyWindow.AddText`、`PageLayout.AddCenteredText`、`GridDsl.TextNode` 默认使用 `UiTextMaterialMode.Default`（`material = null`，物理杜绝 5x Bloom 过曝且兼容 `RectMask2D` 裁剪），且**禁止向统一文字工厂增加裸 `UnityEngine.Color` 重载**。
+- 仅在明确需要贴合原版微发光数字/状态字（如槽位角标）时显式传入 `UiTextMaterialMode.VanillaGlow5x`，由 `UiTextStyle` 自动匹配原版 `0.59` 标定色板。严禁对保留 `widget-text-alpha-5x` 材质的 `Text` 直接赋 `Color.white` 或省略 alpha 的 `new Color(r, g, b)`。
+- 静态自审必须同时检查文字创建与后续刷新路径（含按钮标签、动态行、选中态和禁用态），防止刷新时重新写入不透明颜色；编译通过不能证明字体显示正常，未经游戏内实际确认不得宣称视觉问题已完全解决。
 
 
 ## Analysis UI Layout Baseline (Mandatory)

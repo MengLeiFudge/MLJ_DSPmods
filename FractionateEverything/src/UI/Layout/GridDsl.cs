@@ -2,12 +2,12 @@
 using System.Collections.Generic;
 using BepInEx.Configuration;
 using FE.UI.Controls;
+using FE.UI.Foundation;
 using FE.UI.Foundation.Window;
 using FE.UI.MainPanel.Theme;
 using UnityEngine;
 using UnityEngine.Events;
 using UnityEngine.UI;
-using static FE.Utils.Utils;
 
 namespace FE.UI.Layout;
 
@@ -111,12 +111,13 @@ public static class GridDsl {
     }
 
     /// <summary>
-    /// 一段填满给定单元的文本节点。默认左中对齐、不折行、白色。
+    /// 一段填满给定单元的文本节点。默认左中对齐、不折行、正文语义色与无倍增材质。
     /// </summary>
-    public static LayoutLeaf TextNode(string text, int fontSize = PageLayout.BodyFontSize, Color? color = null,
-        TextAnchor anchor = TextAnchor.MiddleLeft, bool wrap = false, Action<Text> onBuilt = null,
-        (int, int)? pos = null, (int, int)? span = null, int? row = null, int? col = null, int? rowSpan = null,
-        int? colSpan = null, LayoutInsets? margin = null, string objectName = "text-node") {
+    public static LayoutLeaf TextNode(string text, int fontSize = PageLayout.BodyFontSize,
+        UiTextTone tone = UiTextTone.Body, TextAnchor anchor = TextAnchor.MiddleLeft, bool wrap = false,
+        Action<Text> onBuilt = null, (int, int)? pos = null, (int, int)? span = null, int? row = null,
+        int? col = null, int? rowSpan = null, int? colSpan = null, LayoutInsets? margin = null,
+        string objectName = "text-node", UiTextMaterialMode materialMode = UiTextMaterialMode.Default) {
         return new() {
             Pos = pos,
             Span = span,
@@ -128,8 +129,8 @@ public static class GridDsl {
             ObjectName = objectName,
             BuildAction = (wnd, parent) => {
                 Text built = PageLayout.AddCenteredText(parent, text, fontSize,
-                    color ?? White, anchor, 0f, 0f, parent.sizeDelta.x, parent.sizeDelta.y,
-                    objectName, wrap);
+                    tone, anchor, 0f, 0f, parent.sizeDelta.x, parent.sizeDelta.y,
+                    objectName, wrap, materialMode);
                 onBuilt?.Invoke(built);
             },
         };
@@ -263,7 +264,7 @@ public static class GridDsl {
             ObjectName = objectName,
             BuildAction = (wnd, root) => {
                 Text text = PageLayout.AddCenteredText(root, title, fontSize,
-                    Orange, TextAnchor.MiddleLeft, 0f, 0f, root.sizeDelta.x, root.sizeDelta.y,
+                    UiTextTone.Title, TextAnchor.MiddleLeft, 0f, 0f, root.sizeDelta.x, root.sizeDelta.y,
                     objectName);
                 onBuilt?.Invoke(text);
             },
