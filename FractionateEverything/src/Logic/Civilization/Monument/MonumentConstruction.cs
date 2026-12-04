@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using FE.Compatibility.Mods;
 using FE.Compatibility.Nebula;
 using HarmonyLib;
 using static FE.Utils.Utils;
@@ -14,6 +15,7 @@ internal static partial class MonumentManager {
         internal readonly Dictionary<int, int> Counts = [];
     }
 
+    private static readonly HashSet<int> MonumentStars = [];
     private static readonly Dictionary<(int Star, int Layer, int Kind, int Id), int> Structures = [];
     private static readonly Dictionary<(int Star, int Layer, int Id), ShellRecord> Shells = [];
     private static readonly Dictionary<(int Star, int Matrix), (long Tick, bool Available)> SailAvailability = [];
@@ -24,8 +26,73 @@ internal static partial class MonumentManager {
         return spheres != null && star > 0 && star <= spheres.Length ? spheres[star - 1] : null;
     }
 
+    /// <summary>主机校验并切换星系的“分馏丰碑”巨构身份；与普通戴森球及其他巨构互斥。</summary>
+    internal static bool TrySetMonumentStar(int starId, bool enabled, out string errorKey) {
+        errorKey = "";
+        if (NebulaMultiplayerModAPI.IsClient) { return false; }
+        StarData star = GameMain.galaxy?.StarById(starId);
+        if (star == null) { return false; }
+        bool sandbox = GameMain.data?.gameDesc?.isSandboxMode == true;
+        DysonSphere sphere = Sphere(starId);
+        lock (Sync) {
+            if (MonumentStars.Contains(starId) == enabled) { return true; }
+            if (enabled && !IsMonumentUnlocked) {
+                errorKey = "FE.Monument.StageLocked";
+                return false;
+            }
+            bool hasExistingParts = (sphere != null && sphere.totalNodeCount > 0)
+                || (!enabled && (Structures.Keys.Any(k => k.Star == starId) || Shells.Keys.Any(k => k.Star == starId)));
+            if (!sandbox && hasExistingParts) {
+                errorKey = "FE.Monument.ClearSphereFirst";
+                return false;
+            }
+            if (enabled) {
+                MoreMegaStructure.ClearOtherMegaTypeForMonument(starId);
+                MonumentStars.Add(starId);
+            } else {
+                MonumentStars.Remove(starId);
+            }
+            foreach (var key in SailAvailability.Keys.Where(k => k.Star == starId).ToArray()) {
+                SailAvailability.Remove(key);
+            }
+            dirty = true;
+        }
+        MonumentReceivers.SyncStarReceivers(starId);
+        return true;
+    }
+
+    /// <summary>客户端接收主机确认的星系丰碑规划结果。</summary>
+    internal static void ApplyMonumentStarFromHost(int starId, bool enabled) {
+        if (starId <= 0) { return; }
+        lock (Sync) {
+            if (enabled) { MonumentStars.Add(starId); }
+            else { MonumentStars.Remove(starId); }
+            foreach (var key in SailAvailability.Keys.Where(k => k.Star == starId).ToArray()) {
+                SailAvailability.Remove(key);
+            }
+        }
+        if (enabled) { MoreMegaStructure.ClearOtherMegaTypeForMonument(starId); }
+        MonumentReceivers.SyncStarReceivers(starId);
+    }
+
+    /// <summary>其他巨构模组将星系切换为非戴森球巨构时清除 FE 丰碑标记，保持星系互斥。</summary>
+    internal static void ClearMonumentStarFromExternal(int starId) {
+        if (starId <= 0) { return; }
+        bool changed;
+        lock (Sync) {
+            changed = MonumentStars.Remove(starId);
+            if (changed) {
+                foreach (var key in SailAvailability.Keys.Where(k => k.Star == starId).ToArray()) {
+                    SailAvailability.Remove(key);
+                }
+                dirty = true;
+            }
+        }
+        if (changed) { MonumentReceivers.SyncStarReceivers(starId); }
+    }
+
     internal static void RecordStructure(int star, object part) {
-        if (NebulaMultiplayerModAPI.IsClient) { return; }
+        if (NebulaMultiplayerModAPI.IsClient || !IsMonumentStar(star)) { return; }
         var key = part switch {
             DysonNode node => (star, node.layerId, 0, node.id),
             DysonFrame frame => (star, frame.layerId, 1, frame.id),
@@ -41,7 +108,7 @@ internal static partial class MonumentManager {
 
     /// <summary>每片专属帆只建一个真实细胞；首次进入球壳时按剩余空间为各类等额留位。</summary>
     internal static bool ReceiveSail(int star, int matrix) {
-        if (NebulaMultiplayerModAPI.IsClient || Array.BinarySearch(matrixIds, matrix) < 0) { return false; }
+        if (NebulaMultiplayerModAPI.IsClient || !IsMonumentStar(star) || Array.BinarySearch(matrixIds, matrix) < 0) { return false; }
         DysonSphere sphere = Sphere(star);
         if (sphere == null) { return false; }
         lock (sphere.dysonSphere_mx) {
@@ -93,7 +160,7 @@ internal static partial class MonumentManager {
 
     private static bool FindSailSpace(int star, int matrix) {
         DysonSphere sphere = Sphere(star);
-        if (sphere == null || matrixIds.Length == 0) { return false; }
+        if (sphere == null || matrixIds.Length == 0 || !MonumentStars.Contains(star)) { return false; }
         lock (Sync) {
             foreach (DysonSphereLayer layer in sphere.layersIdBased) {
                 if (layer == null) { continue; }
@@ -249,6 +316,31 @@ internal static partial class MonumentManager {
     [HarmonyPrefix]
     [HarmonyPatch(typeof(DysonSphere), nameof(DysonSphere.RemoveLayer), [typeof(int)])]
     private static void RemoveLayerById(DysonSphere __instance, int id) => RemoveLayer(__instance, __instance.GetLayer(id));
+
+    [HarmonyPostfix]
+    [HarmonyPriority(Priority.Last)]
+    [HarmonyPatch(typeof(DysonSphere), nameof(DysonSphere.BeforeGameTick))]
+    private static void DysonSphere_BeforeGameTick_Postfix(DysonSphere __instance) {
+        // 分馏丰碑星系仅产出丰碑结晶预算，不向普通戴森球电网或临界光子提供戴森能量。
+        if (__instance?.starData != null && IsMonumentStar(__instance.starData.id)) {
+            __instance.energyGenCurrentTick = 0L;
+        }
+    }
+
+    private static void ExportMonumentStars(BinaryWriter writer) =>
+        writer.WriteList(MonumentStars.OrderBy(id => id).ToArray(), (w, star) => w.Write(star));
+
+    private static void ImportMonumentStars(BinaryReader reader) => reader.ReadList(r => {
+        int star = r.ReadInt32();
+        if (star <= 0) { throw new InvalidDataException("丰碑星系身份无效。"); }
+        MonumentStars.Add(star);
+    }, 100000);
+
+    /// <summary>旧 3.0 存档无 MonumentStars 子块时，自动将已有丰碑构件的星系升级为丰碑星系。</summary>
+    private static void EnsureLegacyMonumentStars() {
+        foreach (var key in Structures.Keys) { MonumentStars.Add(key.Star); }
+        foreach (var key in Shells.Keys) { MonumentStars.Add(key.Star); }
+    }
 
     private static void ExportStructures(BinaryWriter writer) => writer.WriteList(Structures, (w, pair) => w.WriteBlocks(
         ("Identity", f => { f.Write(pair.Key.Star); f.Write(pair.Key.Layer); f.Write(pair.Key.Kind); f.Write(pair.Key.Id); }),

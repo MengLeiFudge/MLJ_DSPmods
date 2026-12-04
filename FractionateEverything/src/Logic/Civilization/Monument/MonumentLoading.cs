@@ -41,39 +41,45 @@ internal static class MonumentLoading {
         harmony.Patch(method, prefix: new HarmonyMethod(typeof(MonumentLoading), guard) { priority = Priority.First });
     }
 
-    private static bool KeepSilo(ref SiloComponent __0) => __0.bulletId != IFE丰碑火箭;
-    private static bool KeepEjector(ref EjectorComponent __0) => !MonumentCatalog.IsSail(__0.bulletId);
-    private static bool KeepReceiver(ref PowerGeneratorComponent __0, ref bool __result) {
-        if (__0.productId != IFE丰碑结晶) { return true; }
+    private static bool KeepSilo(ref SiloComponent __0) =>
+        __0.bulletId != IFE丰碑火箭 && !MonumentManager.IsMonumentStar(__0.planetId / 100);
+    private static bool KeepEjector(ref EjectorComponent __0) =>
+        !MonumentCatalog.IsSail(__0.bulletId) && !MonumentManager.IsMonumentStar(__0.planetId / 100);
+    private static bool KeepReceiver(ref PowerGeneratorComponent __0, PlanetFactory __4, ref bool __result) {
+        int starId = __4?.planet?.star?.id ?? 0;
+        if (__0.productId != IFE丰碑结晶 && !MonumentManager.IsMonumentStar(starId)) { return true; }
         __result = true;
         return false;
     }
 
-    private static void UpdateNeeds(ref int[] needs, int current, int count, bool ejector) {
-        // 原版取料只检查六格：保留当前弹药，空仓每帧轮换五种候选。
+    private static void UpdateNeeds(ref int[] needs, int current, int count, bool ejector, int starId) {
+        if (!MonumentManager.IsMonumentStar(starId)) { return; }
+        // 丰碑星系内发射井与弹射器只请求丰碑专属弹药；空仓每帧轮换六格丰碑帆。
         if (needs == null || needs.Length != 6) { needs = new int[6]; }
         Array.Clear(needs, 0, needs.Length);
-        needs[0] = count < 20 ? current : 0;
-        if (count != 0) { return; }
-        if (!ejector) { needs[1] = IFE丰碑火箭; return; }
-        for (int i = 0; i < Math.Min(5, sails.Length); i++) {
-            needs[i + 1] = sails[(int)((GameMain.gameTick * 5 + i) % sails.Length)];
+        if (count > 0) {
+            if (count < 20 && (ejector ? MonumentCatalog.IsSail(current) : current == IFE丰碑火箭)) {
+                needs[0] = current;
+            }
+            return;
+        }
+        if (!ejector) { needs[0] = IFE丰碑火箭; return; }
+        for (int i = 0; i < Math.Min(6, sails.Length); i++) {
+            needs[i] = sails[(int)((GameMain.gameTick * 6 + i) % sails.Length)];
         }
     }
-
-
 
     [HarmonyPostfix]
     [HarmonyPriority(Priority.Last)]
     [HarmonyPatch(typeof(EjectorComponent), nameof(EjectorComponent.InternalUpdate))]
     private static void EjectorComponent_InternalUpdate_Postfix(ref EjectorComponent __instance) =>
-        UpdateNeeds(ref __instance.needs, __instance.bulletId, __instance.bulletCount, true);
+        UpdateNeeds(ref __instance.needs, __instance.bulletId, __instance.bulletCount, true, __instance.planetId / 100);
 
     [HarmonyPostfix]
     [HarmonyPriority(Priority.Last)]
     [HarmonyPatch(typeof(SiloComponent), nameof(SiloComponent.InternalUpdate))]
     private static void SiloComponent_InternalUpdate_Postfix(ref SiloComponent __instance) =>
-        UpdateNeeds(ref __instance.needs, __instance.bulletId, __instance.bulletCount, false);
+        UpdateNeeds(ref __instance.needs, __instance.bulletId, __instance.bulletCount, false, __instance.planetId / 100);
 
     [HarmonyPrefix]
     [HarmonyPriority(Priority.First)]
@@ -100,12 +106,23 @@ internal static class MonumentLoading {
         return Insert(__instance, entity, itemId, itemCount, itemInc, ref remainInc, ref __result);
     }
 
-    /// <summary>只接管专属来料并在实体锁内换空仓类型与入库；装有异种弹药时拒收，绝不清仓。</summary>
+    /// <summary>按星系巨构类型分流发射井/弹射器入料：丰碑星系仅收专属弹药，普通星系拒收专属弹药。</summary>
     private static bool Insert(PlanetFactory factory, int entity, int item, byte count, byte inc, ref byte remain, ref int result) {
-        if (entity <= 0 || entity >= factory.entityPool.Length || factory.entityPool[entity].id != entity
-            || count == 0 || !MonumentCatalog.IsSail(item) && item != IFE丰碑火箭) { return true; }
+        if (entity <= 0 || entity >= factory.entityPool.Length || factory.entityPool[entity].id != entity || count == 0) { return true; }
         int ejector = factory.entityPool[entity].ejectorId, silo = factory.entityPool[entity].siloId;
         if (ejector <= 0 && silo <= 0) { return true; }
+        bool monumentStar = factory.planet?.star != null && MonumentManager.IsMonumentStar(factory.planet.star.id);
+        bool monumentItem = MonumentCatalog.IsSail(item) || item == IFE丰碑火箭;
+        if (!monumentStar) {
+            if (!monumentItem) { return true; }
+            result = 0; remain = inc;
+            return false;
+        }
+        if (!monumentItem) {
+            // 丰碑星系拒收普通太阳帆和普通运载火箭，避免混入非丰碑弹药。
+            result = 0; remain = inc;
+            return false;
+        }
         result = 0; remain = inc;
         lock (factory.entityMutexs[entity]) {
             if (ejector > 0 && MonumentCatalog.IsSail(item)) {

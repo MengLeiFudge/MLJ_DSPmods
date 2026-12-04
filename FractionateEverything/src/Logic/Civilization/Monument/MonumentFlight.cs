@@ -19,10 +19,21 @@ internal static class MonumentFlight {
     private static bool EjectorUpdate(ref EjectorComponent __instance, float power, long tick,
         DysonSwarm swarm, AstroData[] astroPoses, AnimData[] animPool, int[] consumeRegister, ref uint __result, out int __state) {
         __state = firingMatrix;
-        if (__instance.bulletCount == 0 && MonumentCatalog.IsSail(__instance.bulletId)) { __instance.bulletId = FE.Utils.Utils.I太阳帆; }
+        int starId = swarm?.starData?.id ?? 0;
+        bool monumentStar = MonumentManager.IsMonumentStar(starId);
+        if (!monumentStar) {
+            if (__instance.bulletCount == 0 && MonumentCatalog.IsSail(__instance.bulletId)) { __instance.bulletId = FE.Utils.Utils.I太阳帆; }
+            if (MonumentCatalog.IsSail(__instance.bulletId)) { __result = 0; return false; }
+            firingMatrix = 0;
+            return true;
+        }
         firingMatrix = MonumentCatalog.TryGetSource(__instance.bulletId, out int source) ? source : 0;
-        if (firingMatrix == 0) { return true; }
-        if (!MonumentManager.CanReceiveSail(swarm.starData.id, firingMatrix)) { __result = 0; return false; }
+        if (firingMatrix == 0) {
+            // 丰碑星系不向戴森云发射普通太阳帆。
+            __result = 0;
+            return false;
+        }
+        if (!MonumentManager.CanReceiveSail(starId, firingMatrix)) { __result = 0; return false; }
         __result = NativeEjector(ref __instance, power, tick, swarm, astroPoses, animPool, consumeRegister);
         return false;
     }
@@ -74,9 +85,20 @@ internal static class MonumentFlight {
     private static bool SiloUpdate(ref SiloComponent __instance, float power, DysonSphere sphere,
         AnimData[] animPool, int[] consumeRegister, ref uint __result, out bool __state) {
         __state = firingRocket;
-        if (__instance.bulletCount == 0 && __instance.bulletId == FE.Utils.Utils.IFE丰碑火箭) { __instance.bulletId = FE.Utils.Utils.I小型运载火箭; }
+        int starId = sphere?.starData?.id ?? 0;
+        bool monumentStar = MonumentManager.IsMonumentStar(starId);
+        if (!monumentStar) {
+            if (__instance.bulletCount == 0 && __instance.bulletId == FE.Utils.Utils.IFE丰碑火箭) { __instance.bulletId = FE.Utils.Utils.I小型运载火箭; }
+            if (__instance.bulletId == FE.Utils.Utils.IFE丰碑火箭) { __result = 0; return false; }
+            firingRocket = false;
+            return true;
+        }
         firingRocket = __instance.bulletId == FE.Utils.Utils.IFE丰碑火箭;
-        if (!firingRocket) { return true; }
+        if (!firingRocket) {
+            // 丰碑星系仅发射丰碑建设火箭，不发射普通戴森火箭。
+            __result = 0;
+            return false;
+        }
         __result = NativeSilo(ref __instance, power, sphere, animPool, consumeRegister);
         return false;
     }

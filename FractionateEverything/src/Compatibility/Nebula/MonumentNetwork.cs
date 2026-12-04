@@ -6,68 +6,63 @@ using static FE.Utils.Utils;
 
 namespace FE.Compatibility.Nebula;
 
-/// <summary>接收模式由主机核对真实空仓后修改；客户端不提交库存、产量或成长值。</summary>
+/// <summary>星系“分馏丰碑”巨构身份由主机核对解锁条件与空框架后切换并同步，客户端不自行修改。</summary>
 public static class MonumentNetwork {
-    public static void RequestReceiver(PlanetFactory factory, int entity, bool enabled) {
-        if (factory == null) { return; }
-        var packet = new MonumentReceiverPacket {
-            World = ChallengeNetwork.WorldId, Planet = factory.planetId, Entity = entity, Enabled = enabled,
+    public static void RequestMonumentStar(int starId, bool enabled) {
+        if (starId <= 0) { return; }
+        var packet = new MonumentStarPacket {
+            World = ChallengeNetwork.WorldId,
+            Star = starId,
+            Enabled = enabled,
             Requester = NebulaMultiplayerModAPI.LocalOwner,
         };
         if (NebulaMultiplayerModAPI.IsClient) { NebulaModAPI.MultiplayerSession.Network.SendPacket(packet); }
         else { Execute(packet); }
     }
 
-    internal static void Execute(MonumentReceiverPacket packet) {
-        PlanetFactory factory = GameMain.galaxy?.PlanetById(packet.Planet)?.factory;
-        packet.Success = MonumentReceivers.SetMode(factory, packet.Entity, packet.Enabled);
+    internal static void Execute(MonumentStarPacket packet) {
+        packet.Success = MonumentManager.TrySetMonumentStar(packet.Star, packet.Enabled, out string errorKey);
+        packet.ErrorKey = errorKey ?? "";
         packet.Reply = true;
-        if (packet.Success) {
-            int id = factory.entityPool[packet.Entity].powerGenId;
-            packet.Product = factory.powerSystem.genPool[id].productId;
-            packet.Count = factory.powerSystem.genPool[id].productCount;
-        }
         Apply(packet);
         if (NebulaModAPI.IsMultiplayerActive) { NebulaModAPI.MultiplayerSession.Network.SendPacket(packet); }
     }
 
-    internal static void Apply(MonumentReceiverPacket packet) {
+    internal static void Apply(MonumentStarPacket packet) {
         if (!packet.Success) {
-            if (packet.Requester == NebulaMultiplayerModAPI.LocalOwner) { UIRealtimeTip.Popup("FE.Monument.EmptyReceiver".Translate(), true); }
+            if (packet.Requester == NebulaMultiplayerModAPI.LocalOwner && !string.IsNullOrEmpty(packet.ErrorKey)) {
+                UIRealtimeTip.Popup(packet.ErrorKey.Translate(), true);
+            }
             return;
         }
-        if (!NebulaMultiplayerModAPI.IsClient) { return; }
-        PlanetFactory factory = GameMain.galaxy?.PlanetById(packet.Planet)?.factory;
-        if (factory == null || packet.Entity <= 0 || packet.Entity >= factory.entityCursor || factory.entityPool[packet.Entity].id != packet.Entity) { return; }
-        int id = factory.entityPool[packet.Entity].powerGenId;
-        if (id <= 0 || id >= factory.powerSystem.genCursor || !factory.powerSystem.genPool[id].gamma) { return; }
-        if (packet.Product is not 0 and not IFE丰碑结晶 || !(packet.Count >= 0f && packet.Count <= 20f)) { return; }
-        factory.powerSystem.genPool[id].productId = packet.Product;
-        factory.powerSystem.genPool[id].productCount = packet.Count;
+        if (NebulaMultiplayerModAPI.IsClient) {
+            MonumentManager.ApplyMonumentStarFromHost(packet.Star, packet.Enabled);
+        }
+        MonumentEditorUI.RefreshCurrentEditor();
     }
 }
 
-public sealed class MonumentReceiverPacket {
+public sealed class MonumentStarPacket {
     public string World { get; set; }
-    public int Planet { get; set; }
-    public int Entity { get; set; }
+    public int Star { get; set; }
     public bool Enabled { get; set; }
     public int Requester { get; set; }
     public bool Reply { get; set; }
     public bool Success { get; set; }
-    public int Product { get; set; }
-    public float Count { get; set; }
+    public string ErrorKey { get; set; }
 }
 
 [RegisterPacketProcessor]
-public sealed class MonumentReceiverProcessor : BasePacketProcessor<MonumentReceiverPacket> {
-    public override void ProcessPacket(MonumentReceiverPacket packet, INebulaConnection connection) {
+public sealed class MonumentStarProcessor : BasePacketProcessor<MonumentStarPacket> {
+    public override void ProcessPacket(MonumentStarPacket packet, INebulaConnection connection) {
         if (packet == null || packet.World != ChallengeNetwork.WorldId) { return; }
         if (IsHost) {
             var player = NebulaMultiplayerModAPI.GetPlayer(connection);
-            if (packet.Reply || player == null || player.LocalPlanetId != packet.Planet) { return; }
+            if (packet.Reply || player == null) { return; }
             packet.Requester = player.PlayerId;
             MonumentNetwork.Execute(packet);
-        } else if (packet.Reply) { MonumentNetwork.Apply(packet); }
+        } else if (packet.Reply) {
+            MonumentNetwork.Apply(packet);
+        }
     }
 }

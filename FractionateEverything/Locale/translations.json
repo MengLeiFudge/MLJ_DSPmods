@@ -447,26 +447,47 @@
     "1031": "Fortgeschrittene Umwandlung bindet die in Materialien gespeicherten Informationen in Bauteile, die das Monument erhalten und erweitern.",
     "1041": "高度な変換により材料に保存された情報を記念碑の構成部品へと固定し、記念碑を維持・拡張する。"
   },
-  "FE.Monument.EmptyReceiver": {
-    "zhCN": "取出已有产物后才能切换接收模式。",
-    "enUS": "Remove existing products before changing receiver mode.",
-    "frFR": "Retirez les produits avant de changer le mode de réception.",
-    "1031": "Vor dem Moduswechsel vorhandene Produkte entnehmen.",
-    "1041": "既存の製品を取り出してから受信モードを切り替えられます。"
+  "FE.Monument.EditorPlan": {
+    "zhCN": "规划分馏丰碑",
+    "enUS": "Plan Fractionation Monument",
+    "frFR": "Planifier le monument",
+    "1031": "Monument planen",
+    "1041": "分留記念碑を計画"
   },
-  "FE.Monument.Receive": {
-    "zhCN": "接收丰碑结晶",
-    "enUS": "Receive monument crystals",
-    "frFR": "Recevoir les cristaux",
-    "1031": "Monumentkristalle empfangen",
-    "1041": "記念碑結晶を受信"
+  "FE.Monument.EditorActive": {
+    "zhCN": "当前：分馏丰碑（点击切回戴森球）",
+    "enUS": "Current: Monument (click for Dyson Sphere)",
+    "frFR": "Actuel : Monument (cliquer pour sphère Dyson)",
+    "1031": "Aktiv: Monument (Klick für Dyson-Sphäre)",
+    "1041": "現在：分留記念碑（クリックでダイソン球へ）"
   },
-  "FE.Monument.StopReceiving": {
-    "zhCN": "停止接收丰碑结晶",
-    "enUS": "Stop receiving crystals",
-    "frFR": "Arrêter la réception",
-    "1031": "Kristallempfang beenden",
-    "1041": "結晶受信を停止"
+  "FE.Monument.EditorTipTitle": {
+    "zhCN": "分馏丰碑规划说明",
+    "enUS": "Fractionation Monument Planning",
+    "frFR": "Planification du monument de fractionnement",
+    "1031": "Planung des Fraktionierungsmonuments",
+    "1041": "分留記念碑の計画について"
+  },
+  "FE.Monument.EditorTipBody": {
+    "zhCN": "将当前星系规划为分馏丰碑，与普通戴森球及其他巨构互斥。丰碑星系的发射井与弹射器仅收发丰碑火箭和丰碑帆，射线接收站放置或切至物质合成时自动接收丰碑结晶。",
+    "enUS": "Designates this star system as a Fractionation Monument, mutually exclusive with standard Dyson spheres and other megastructures. Silos and ejectors here use monument rockets and sails only, and ray receivers automatically collect monument crystals.",
+    "frFR": "Désigne ce système comme monument de fractionnement, exclusif avec une sphère de Dyson normale ou d'autres mégastructures. Les silos et éjecteurs utilisent uniquement les munitions du monument et les récepteurs collectent automatiquement les cristaux.",
+    "1031": "Legt dieses Sternsystem als Fraktionierungsmonument fest, gegenseitig ausschließend mit normalen Dyson-Sphären und anderen Megastrukturen. Silos und Ejektoren nutzen nur Monument-Munition; Empfänger sammeln automatisch Monumentkristalle.",
+    "1041": "この星系を分留記念碑として計画します（通常のダイソン球や他の巨大構造物と排他）。サイロとイジェクターは記念碑専用弾薬のみ扱い、光線受信機は自動的に記念碑結晶を受信します。"
+  },
+  "FE.Monument.StageLocked": {
+    "zhCN": "推进至宇宙矩阵阶段后才能规划分馏丰碑。",
+    "enUS": "Reach the Universe Matrix stage before planning a Fractionation Monument.",
+    "frFR": "Atteignez le stade de la matrice universelle avant de planifier un monument.",
+    "1031": "Erreiche die Universumsmatrix-Stufe, bevor ein Monument geplant wird.",
+    "1041": "宇宙マトリックス段階に到達してから分留記念碑を計画できます。"
+  },
+  "FE.Monument.ClearSphereFirst": {
+    "zhCN": "请先拆除当前星系的戴森球或丰碑结构后再切换类型。",
+    "enUS": "Remove existing Dyson sphere or monument structures in this star system before switching type.",
+    "frFR": "Démontez d'abord les structures existantes dans ce système avant de changer de type.",
+    "1031": "Entferne zuerst bestehende Dyson- oder Monumentstrukturen in diesem System, bevor der Typ gewechselt wird.",
+    "1041": "タイプを切り替える前に、この星系の既存構造をすべて解体してください。"
   },
   "FE.Monument.PerMinute": {
     "zhCN": "预算 {0:N2}/分",
@@ -497,11 +518,11 @@
     "1041": "記念碑構造 {0:N0}・加工レベル {1:N0}\n結晶 {2:N0}/{3:N0}・有効セット {4:N0}\n全セーブ結晶割当 {5:N2}/分・セーブ間産出倍率 {6:N2}"
   },
   "FE.Monument.Guide": {
-    "zhCN": "丰碑火箭建设已规划的戴森球结构，各类丰碑帆分别吸附为真实球壳细胞。首次吸附时，球壳按剩余空间为每类帆保留相同配额；同一星系每类各一个组成一套，不跨星系配套。\n射线接收站共享结晶产能。结晶送入解析塔提升永久加工等级，每级将剩余制造时间乘以0.95，所需结晶逐级增加。奖励前时间比达到50%即通关，额外速度加成翻倍；之后仍可继续升级，不要求一帧。拆除球体减少结晶产能，不撤回加工等级。",
-    "enUS": "Monument rockets build planned Dyson structures. Each sail becomes one real shell cell. The first monument sail reserves equal shares of remaining shell space for every kind. One of each kind in the same star system forms a set.\nReceivers share crystal production. Analyze crystals for permanent levels: remaining manufacturing time ×0.95 per level at increasing cost. Reaching 50% before the reward completes FE and doubles the extra speed bonus. Levels remain uncapped; one frame is not required. Demolition reduces production, not earned levels.",
-    "frFR": "Les fusées construisent les structures Dyson planifiées. Chaque voile devient une cellule permanente. La première réserve une part égale de l’espace restant à chaque type. Un exemplaire de chaque type dans le même système forme un ensemble.\nLes récepteurs partagent les cristaux. Leur analyse réduit le temps restant de fabrication de 5 % par niveau, à coût croissant. Atteindre 50 % avant récompense termine FE et double le bonus de vitesse supplémentaire. Les niveaux sont illimités. La démolition réduit la production, pas les niveaux acquis.",
-    "1031": "Monumentraketen bauen geplante Dyson-Strukturen. Jedes Segel wird zu einer dauerhaften Hüllenzelle. Das erste reserviert gleiche Anteile des verbleibenden Platzes für jede Sorte. Je eine aller Sorten im selben Sternsystem bildet einen Satz.\nEmpfänger teilen die Kristallproduktion. Analyse gewährt dauerhafte Stufen: Restfertigungszeit je Stufe ×0,95 bei steigenden Kosten. 50 % vor der Belohnung beendet FE und verdoppelt den zusätzlichen Tempobonus. Stufen bleiben unbegrenzt. Abriss senkt nur die Kristallproduktion.",
-    "1041": "ロケットは設計済みのダイソン構造を建設し、帆は恒久シェルセルになります。最初の帆が残り空間を各種類に等分確保します。同じ星系で全種類が1個ずつ揃うと1セットです。\n受信機は結晶産出を共有します。結晶解析で永久レベルが上がり、残り製造時間は毎レベル0.95倍、費用は増加します。報酬前50%到達でクリア、追加速度ボーナスが2倍です。レベル上限や1フレーム必須条件はありません。解体は産出だけを減らします。"
+    "zhCN": "在戴森球编辑器中将空星系规划为分馏丰碑（与普通戴森球及其他巨构互斥）。丰碑星系的发射井与弹射器仅收发丰碑火箭和各类丰碑帆，首次吸附时球壳按剩余空间为每类帆保留相同配额；同一星系每类各一个组成一套，不跨星系配套。\n丰碑星系内的射线接收站放置或切至物质合成即自动接收丰碑结晶，共享全档结晶产能。结晶送入解析塔提升永久加工等级，每级将剩余制造时间乘以0.95，所需结晶逐级增加。奖励前时间比达到50%即通关，额外速度加成翻倍；之后仍可继续升级，不要求一帧。拆除球体减少结晶产能，不撤回加工等级。",
+    "enUS": "Designate an empty star system as a Fractionation Monument in the Dyson Sphere Editor (mutually exclusive with standard Dyson spheres and other megastructures). Silos and ejectors in Monument systems handle monument rockets and sails only; the first monument sail reserves equal shares of remaining shell space for every kind, and one of each kind in the same star system forms a set.\nRay receivers placed or set to photon generation in Monument systems automatically collect monument crystals and share the save-wide budget. Analyze crystals for permanent levels: remaining manufacturing time ×0.95 per level at increasing cost. Reaching 50% before the reward completes FE and doubles the extra speed bonus. Levels remain uncapped; one frame is not required. Demolition reduces production, not earned levels.",
+    "frFR": "Désignez un système vide comme monument de fractionnement dans l'éditeur de sphère de Dyson (exclusif avec les sphères normales et autres mégastructures). Les silos et éjecteurs y traitent uniquement les fusées et voiles du monument ; la première voile réserve une part égale de l'espace restant pour chaque type et un exemplaire de chaque type dans le même système forme un ensemble.\nLes récepteurs placés ou mis en mode synthèse dans un système monument collectent automatiquement les cristaux et partagent le budget global. Leur analyse réduit le temps restant de fabrication de 5 % par niveau, à coût croissant. Atteindre 50 % avant récompense termine FE et double le bonus de vitesse supplémentaire. Les niveaux sont illimités. La démolition réduit la production, pas les niveaux acquis.",
+    "1031": "Lege ein leeres Sternsystem im Dyson-Sphären-Editor als Fraktionierungsmonument fest (gegenseitig ausschließend mit normalen Dyson-Sphären und anderen Megastrukturen). Silos und Ejektoren nutzen dort nur Monumentraketen und -segel; das erste Segel reserviert gleiche Anteile des verbleibenden Platzes für jede Sorte, und je eine aller Sorten im selben System bildet einen Satz.\nStrahlenempfänger in Monumentsystemen sammeln automatisch Monumentkristalle und teilen das globale Budget. Analyse gewährt dauerhafte Stufen: Restfertigungszeit je Stufe ×0,95 bei steigenden Kosten. 50 % vor der Belohnung beendet FE und verdoppelt den zusätzlichen Tempobonus. Stufen bleiben unbegrenzt. Abriss senkt nur die Kristallproduktion.",
+    "1041": "ダイソン球エディタで空の星系を分留記念碑として計画します（通常のダイソン球や他の巨大構造物と排他）。記念碑星系のサイロとイジェクターは記念碑ロケットと帆のみ扱い、最初の帆が残り空間を各種類に等分確保します。同じ星系で全種類が1個ずつ揃うと1セットです。\n記念碑星系の光線受信機は設置時や物質合成モードで自動的に記念碑結晶を受信し、全セーブの結晶産出を共有します。結晶解析で永久レベルが上がり、残り製造時間は毎レベル0.95倍、費用は増加します。報酬前50%到達でクリア、追加速度ボーナスが2倍です。レベル上限や1フレーム必須条件はありません。解体は産出だけを減らします。"
   },
   "FE.Challenge.Status": {
     "zhCN": "记录恢复 {0}/{1}",

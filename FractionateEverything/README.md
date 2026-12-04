@@ -124,9 +124,9 @@ Each advanced tower selects one unlocked recipe. Standard conversions take one m
 
 白糖阶段恢复丰碑配方。若当前世界的丰碑矩阵目录共有n种，每种帆的成功轮配方为“1对应矩阵＋n太阳帆→n对应丰碑帆”；建设火箭为“1实体元数据＋1小型运载火箭→1丰碑建设火箭”。基础成功率均为8%，矩阵营养另行供养。
 
-丰碑矩阵目录先使用已知大型模组的指定名单，例如排除创世之书仅用于合成的组合矩阵，再补充其他来源的矩阵；种类数不随解锁进度变化。电磁弹射器发射各类丰碑帆，火箭发射井用建设火箭建设实际节点和框架。丰碑帆吸附后成为永久球壳细胞，首次吸附时按剩余空间为各类帆保留等额配额。同一星系各类已吸附帆各一个组成一套，不跨星系配套；结晶产能还受专属火箭已建结构限制。
+丰碑是独立的星系级巨构，在戴森球编辑器中为无现存结构的星系规划为“分馏丰碑”（与普通戴森球及其他巨构互斥；安装更多巨构时自动并入其规划栏）。丰碑矩阵目录先使用已知大型模组的指定名单，例如排除创世之书仅用于合成的组合矩阵，再补充其他来源的矩阵；种类数不随解锁进度变化。丰碑星系内的电磁弹射器仅收发各类丰碑帆，火箭发射井仅收发丰碑建设火箭。丰碑帆吸附后成为永久球壳细胞，首次吸附时按剩余空间为各类帆保留等额配额。同一星系各类已吸附帆各一个组成一套，不跨星系配套；结晶产能还受专属火箭已建结构限制。
 
-射线接收站可切为接收丰碑结晶，先取尽已有整件产物再切换。有效接收站共享全档结晶产能，增加接收站不会增加总预算。结晶送入解析塔必定用于永久加工成长，无损毁；第一级需要100件，后续基础费用按1.25的指数增长，再向上取整。加工等级不设上限，每级将奖励前的剩余制造时间乘0.95。拆除丰碑减少结晶产能，不撤回已取得的加工等级。
+分馏丰碑星系内的射线接收站放置或切至物质合成时自动接收丰碑结晶，不再需要额外切换按钮。有效接收站共享全档结晶产能，增加接收站不会增加总预算。结晶送入解析塔必定用于永久加工成长，无损毁；第一级需要100件，后续基础费用按1.25的指数增长，再向上取整。加工等级不设上限，每级将奖励前的剩余制造时间乘0.95。拆除丰碑减少结晶产能，不撤回已取得的加工等级。
 
 本存档矩阵生产峰值增长后，新增额度自动按1:1转为实体元数据并进入亚空间，不扣原版买断余额、不重复发放。在“管理 / 丰碑建设”查看结构、各类帆、有效套数、结晶产能、加工进度以及各矩阵峰值和累计已提取额度；取用物品在“管理 / 亚空间仓储”完成。其他星图的宇宙矩阵峰值增强结晶产能。
 
@@ -134,7 +134,7 @@ Each advanced tower selects one unlocked recipe. Standard conversions take one m
 
 Multiplayer peers must use the same FE build and `Monument/SailIdentities` mapping. Keep this configuration with your saves: existing matrix-to-ammunition IDs must not be reassigned. A mismatch is rejected when joining or loading.
 
-The white-matrix stage opens monument construction. With n matrix types in the final catalogue, one matrix plus n solar sails makes n matching monument sails. Known mod lists exclude composite-only matrices where appropriate; unknown matrix sources are added separately. Sails become permanent shell cells, with equal space reserved for each type. Complete sets are counted within each star system and limited by actual monument structures. Ray receivers share the resulting crystal budget. Analyze crystals for permanent processing levels: the first costs 100, later costs grow by 25%, and each level multiplies remaining recipe time by 0.95. Levels have no gameplay cap. Reaching 50% before the completion bonus finishes FE and doubles only the extra speed component. One frame is not required.
+The white-matrix stage opens monument construction. Designate an empty star system as a Fractionation Monument in the Dyson Sphere Editor (mutually exclusive with standard Dyson spheres and other megastructures; seamlessly integrated into MoreMegaStructure's planning sidebar when installed). With n matrix types in the final catalogue, one matrix plus n solar sails makes n matching monument sails. Known mod lists exclude composite-only matrices where appropriate; unknown matrix sources are added separately. Silos and ejectors in Monument systems handle monument rockets and sails only; sails become permanent shell cells with equal space reserved for each type. Complete sets are counted within each star system and limited by actual monument structures. Ray receivers in Monument systems automatically collect monument crystals and share the resulting crystal budget. Analyze crystals for permanent processing levels: the first costs 100, later costs grow by 25%, and each level multiplies remaining recipe time by 0.95. Levels have no gameplay cap. Reaching 50% before the completion bonus finishes FE and doubles only the extra speed component. One frame is not required.
 
 ## 操作 Controls
 

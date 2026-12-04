@@ -79,7 +79,11 @@ internal static partial class MonumentManager {
         }
     }
 
+    internal static bool IsMonumentUnlocked => GameMain.data?.gameDesc?.isSandboxMode == true
+        || (ExplorationManager.FirstRelicClaimed && ResearchManager.CurrentMatrixStage >= 6);
+    internal static bool IsMonumentStar(int starId) { lock (Sync) { return MonumentStars.Contains(starId); } }
     internal static bool HasConstruction(int starId) { lock (Sync) { return Structures.Keys.Any(key => key.Star == starId); } }
+    internal static int[] GetMonumentStarIds() { lock (Sync) { return MonumentStars.OrderBy(id => id).ToArray(); } }
     internal static bool TakeDirty() { lock (Sync) { bool value = dirty; dirty = false; return value; } }
 
     internal static void Export(BinaryWriter writer) {
@@ -88,6 +92,7 @@ internal static partial class MonumentManager {
                 ("Identities", MonumentCatalog.ExportIdentities),
                 ("ProcessingLevel", w => w.Write(processingLevel)),
                 ("ProcessingCredit", w => w.Write(processingCredit)),
+                ("MonumentStars", ExportMonumentStars),
                 ("Structures", ExportStructures),
                 ("Shells", ExportShells)
             );
@@ -96,6 +101,7 @@ internal static partial class MonumentManager {
 
     internal static void Import(BinaryReader reader) {
         IntoOtherSave();
+        bool hasMonumentStarsBlock = false;
         lock (Sync) {
             reader.ReadBlocks(
                 ("Identities", MonumentCatalog.ValidateIdentities),
@@ -109,9 +115,13 @@ internal static partial class MonumentManager {
                     if (double.IsNaN(value) || double.IsInfinity(value) || value < 0) { throw new InvalidDataException("丰碑加工进度无效。"); }
                     processingCredit = value;
                 }),
+                ("MonumentStars", r => { hasMonumentStarsBlock = true; ImportMonumentStars(r); }),
                 ("Structures", ImportStructures),
                 ("Shells", ImportShells)
             );
+            if (!hasMonumentStarsBlock) {
+                EnsureLegacyMonumentStars();
+            }
             processingCredit = Math.Min(processingCredit, LevelCost(processingLevel));
         }
     }
@@ -124,7 +134,7 @@ internal static partial class MonumentManager {
 
     internal static void IntoOtherSave() {
         lock (Sync) {
-            Structures.Clear(); Shells.Clear(); StarRates.Clear(); SailAvailability.Clear();
+            MonumentStars.Clear(); Structures.Clear(); Shells.Clear(); StarRates.Clear(); SailAvailability.Clear();
             processingLevel = structureCount = effectiveSets = 0;
             processingCredit = MaterialRate = 0d;
             Volatile.Write(ref factor, 1d); dirty = false;

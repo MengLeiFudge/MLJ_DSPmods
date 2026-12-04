@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection.Emit;
+using FE.Compatibility.Mods;
 using FE.Compatibility.Nebula;
 using HarmonyLib;
 using UnityEngine;
@@ -10,7 +11,7 @@ using static FE.Utils.Utils;
 
 namespace FE.Logic.Civilization.Monument;
 
-/// <summary>接收站共享全档供帆预算；每站小数独立保存，满仓份额不转移或积攒。</summary>
+/// <summary>分馏丰碑星系内的射线接收站自动接收丰碑结晶并共享全档供帆预算；满仓份额不转移或积攒。</summary>
 internal static class MonumentReceivers {
     private sealed class Credit { internal double Fraction; internal long LastTick = long.MinValue; }
     private static readonly object Sync = new();
@@ -19,7 +20,7 @@ internal static class MonumentReceivers {
     private static double share;
     private static bool dirty;
 
-    /// <summary>每秒建立只读候选快照；不在发电线程扫描其他工厂。</summary>
+    /// <summary>每秒建立只读候选快照，并自动校准空仓接收站与星系巨构类型的一致性。</summary>
     internal static void Refresh() {
         if (NebulaMultiplayerModAPI.IsClient) { return; }
         HashSet<(int Planet, int Entity)> next = [];
@@ -28,11 +29,28 @@ internal static class MonumentReceivers {
         for (int f = 0; f < data.factoryCount; f++) {
             PlanetFactory factory = data.factories[f];
             PowerSystem power = factory?.powerSystem;
-            if (power == null || !MonumentManager.HasConstruction(factory.planet.star.id)) { continue; }
+            if (power == null || factory.planet?.star == null) { continue; }
+            int starId = factory.planet.star.id;
+            bool monumentStar = MonumentManager.IsMonumentStar(starId);
+            bool hasConstruction = monumentStar && MonumentManager.HasConstruction(starId);
             for (int id = 1; id < power.genCursor; id++) {
                 ref PowerGeneratorComponent receiver = ref power.genPool[id];
-                if (receiver.id == id && receiver.gamma && receiver.productId == IFE丰碑结晶 && receiver.networkId > 0
-                    && receiver.currentStrength > 0f) { next.Add((factory.planetId, receiver.entityId)); }
+                if (receiver.id != id || !receiver.gamma) { continue; }
+                if (monumentStar) {
+                    if (receiver.productId > 0 && receiver.productId != IFE丰碑结晶 && receiver.productCount < 1f) {
+                        receiver.productId = IFE丰碑结晶;
+                        receiver.productCount = 0f;
+                        lock (Sync) { dirty = true; }
+                    }
+                    if (hasConstruction && receiver.productId == IFE丰碑结晶 && receiver.networkId > 0
+                        && receiver.currentStrength > 0f) {
+                        next.Add((factory.planetId, receiver.entityId));
+                    }
+                } else if (receiver.productId == IFE丰碑结晶 && receiver.productCount < 1f) {
+                    receiver.productId = 0;
+                    receiver.productCount = 0f;
+                    lock (Sync) { dirty = true; }
+                }
             }
         }
         lock (Sync) {
@@ -41,22 +59,156 @@ internal static class MonumentReceivers {
         }
     }
 
-    /// <summary>模式改变须先取尽整件产物；模式本身保存在原版发电组件，不能覆盖库存。</summary>
-    internal static bool SetMode(PlanetFactory factory, int entity, bool monument) {
-        if (NebulaMultiplayerModAPI.IsClient || factory == null || entity <= 0 || entity >= factory.entityCursor
-            || factory.entityPool[entity].id != entity) { return false; }
-        int id = factory.entityPool[entity].powerGenId;
-        if (id <= 0 || id >= factory.powerSystem.genCursor) { return false; }
-        lock (factory.entityMutexs[entity]) {
-            ref PowerGeneratorComponent receiver = ref factory.powerSystem.genPool[id];
-            if (receiver.id != id || !receiver.gamma) { return false; }
-            if (receiver.productId == (monument ? IFE丰碑结晶 : 0)) { return true; }
-            if (receiver.productCount >= 1f) { return false; }
-            receiver.productId = monument ? IFE丰碑结晶 : 0;
-            receiver.productCount = 0f;
+    /// <summary>星系在戴森球与分馏丰碑之间切换时，同步该星系内空仓射线接收站的产物归属。</summary>
+    internal static void SyncStarReceivers(int starId) {
+        GameData data = GameMain.data;
+        if (data?.factories == null) { return; }
+        bool monumentStar = MonumentManager.IsMonumentStar(starId);
+        for (int f = 0; f < data.factoryCount; f++) {
+            PlanetFactory factory = data.factories[f];
+            PowerSystem power = factory?.powerSystem;
+            if (power == null || factory.planet?.star?.id != starId) { continue; }
+            for (int id = 1; id < power.genCursor; id++) {
+                ref PowerGeneratorComponent receiver = ref power.genPool[id];
+                if (receiver.id != id || !receiver.gamma || receiver.productCount >= 1f) { continue; }
+                if (monumentStar && receiver.productId != IFE丰碑结晶) {
+                    receiver.productId = IFE丰碑结晶;
+                    receiver.productCount = 0f;
+                } else if (!monumentStar && receiver.productId == IFE丰碑结晶) {
+                    receiver.productId = 0;
+                    receiver.productCount = 0f;
+                }
+            }
         }
         lock (Sync) { dirty = true; }
-        return true;
+    }
+
+    /// <summary>新建射线接收站落在分馏丰碑星系时，默认直接接收丰碑结晶。</summary>
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(PowerSystem), nameof(PowerSystem.NewGeneratorComponent))]
+    private static void PowerSystem_NewGeneratorComponent_Postfix(PowerSystem __instance, PrefabDesc desc, int __result) {
+        if (!desc.gammaRayReceiver || __result <= 0 || __instance?.planet?.star == null) { return; }
+        if (MonumentManager.IsMonumentStar(__instance.planet.star.id)) {
+            __instance.genPool[__result].productId = IFE丰碑结晶;
+            __instance.genPool[__result].productCount = 0f;
+        }
+    }
+
+    private static void NormalizeReceiverForStar(PlanetFactory factory, int entityId) {
+        if (factory?.powerSystem == null || factory.planet?.star == null || entityId <= 0 || entityId >= factory.entityCursor
+            || factory.entityPool[entityId].id != entityId) { return; }
+        int genId = factory.entityPool[entityId].powerGenId;
+        if (genId <= 0 || genId >= factory.powerSystem.genCursor) { return; }
+        ref PowerGeneratorComponent receiver = ref factory.powerSystem.genPool[genId];
+        if (receiver.id != genId || !receiver.gamma || receiver.productCount >= 1f) { return; }
+        bool monumentStar = MonumentManager.IsMonumentStar(factory.planet.star.id);
+        if (monumentStar) {
+            if (receiver.productId > 0 && receiver.productId != IFE丰碑结晶) {
+                receiver.productId = IFE丰碑结晶;
+                receiver.productCount = 0f;
+            }
+        } else if (receiver.productId == IFE丰碑结晶) {
+            int fallback = LDB.items.Select(factory.entityPool[entityId].protoId)?.prefabDesc?.powerProductId ?? 0;
+            receiver.productId = fallback > 0 && GameMain.history?.ItemUnlocked(fallback) == true ? fallback : 0;
+            receiver.productCount = 0f;
+        }
+    }
+
+    [HarmonyPostfix]
+    [HarmonyPriority(Priority.Last)]
+    [HarmonyPatch(typeof(BuildingParameters), nameof(BuildingParameters.ApplyPrebuildParametersToEntity))]
+    private static void BuildingParameters_ApplyPrebuildParametersToEntity_Postfix(int entityId, PlanetFactory factory) =>
+        NormalizeReceiverForStar(factory, entityId);
+
+    [HarmonyPostfix]
+    [HarmonyPriority(Priority.Last)]
+    [HarmonyPatch(typeof(BuildingParameters), nameof(BuildingParameters.PasteToFactoryObject))]
+    private static void BuildingParameters_PasteToFactoryObject_Postfix(int objectId, PlanetFactory factory) =>
+        NormalizeReceiverForStar(factory, objectId);
+
+    [HarmonyPrefix]
+    [HarmonyPriority(Priority.First)]
+    [HarmonyPatch(typeof(UIPowerGeneratorWindow), nameof(UIPowerGeneratorWindow.OnGammaMode2Click))]
+    private static bool UIPowerGeneratorWindow_OnGammaMode2Click_Prefix(UIPowerGeneratorWindow __instance) {
+        if (__instance.generatorId <= 0 || __instance.factory?.planet?.star == null || __instance.player == null) { return true; }
+        if (!MonumentManager.IsMonumentStar(__instance.factory.planet.star.id)) { return true; }
+        ref PowerGeneratorComponent receiver = ref __instance.powerSystem.genPool[__instance.generatorId];
+        if (receiver.id != __instance.generatorId || !receiver.gamma) { return true; }
+        if (receiver.productId == IFE丰碑结晶) { return false; }
+        int existingId = receiver.productId;
+        int existingCount = (int)receiver.productCount;
+        if (existingId != 0 && existingCount > 0) {
+            int upCount = __instance.player.TryAddItemToPackage(existingId, existingCount, 0, throwTrash: true);
+            UIItemup.Up(existingId, upCount);
+        }
+        receiver.productId = IFE丰碑结晶;
+        receiver.productCount = 0f;
+        __instance.menuButton.SetInfo(UIGenericMenuButton.EInfoType.Entity, __instance.factory.index, receiver.entityId, 0, 0);
+        return false;
+    }
+
+    [HarmonyPrefix]
+    [HarmonyPriority(Priority.First)]
+    [HarmonyPatch(typeof(UIPowerGeneratorWindow), nameof(UIPowerGeneratorWindow.OnProductButtonClick))]
+    private static bool UIPowerGeneratorWindow_OnProductButtonClick_Prefix(UIPowerGeneratorWindow __instance) {
+        if (__instance.generatorId <= 0 || __instance.factory == null || __instance.player == null) { return true; }
+        ref PowerGeneratorComponent receiver = ref __instance.powerSystem.genPool[__instance.generatorId];
+        if (receiver.id != __instance.generatorId || receiver.productId != IFE丰碑结晶) { return true; }
+        int count = (int)receiver.productCount;
+        Player player = __instance.player;
+        if (player.inhandItemId > 0 && player.inhandItemCount == 0) {
+            UIRealtimeTip.Popup("不能手动放入物品".Translate());
+            player.SetHandItems(0, 0);
+        } else if (player.inhandItemId > 0 && player.inhandItemCount > 0) {
+            UIRealtimeTip.Popup("不能手动放入物品".Translate());
+        } else if (player.inhandItemId == 0 && player.inhandItemCount == 0 && count > 0) {
+            receiver.productCount -= count;
+            if (VFInput.shift || VFInput.control) {
+                int upCount = player.TryAddItemToPackage(IFE丰碑结晶, count, 0, throwTrash: false);
+                UIItemup.Up(IFE丰碑结晶, upCount);
+            } else {
+                player.SetHandItemId_Unsafe(IFE丰碑结晶);
+                player.SetHandItemCount_Unsafe(count);
+                player.SetHandItemInc_Unsafe(0);
+            }
+        }
+        return false;
+    }
+
+    [HarmonyPostfix]
+    [HarmonyPriority(Priority.Last)]
+    [HarmonyPatch(typeof(UIPowerGeneratorWindow), nameof(UIPowerGeneratorWindow._OnUpdate))]
+    private static void UIPowerGeneratorWindow_OnUpdate_Postfix(UIPowerGeneratorWindow __instance) {
+        if (__instance.factory?.planet?.star == null || __instance.generatorId <= 0
+            || __instance.generatorId >= __instance.powerSystem.genCursor) { return; }
+        ref PowerGeneratorComponent receiver = ref __instance.powerSystem.genPool[__instance.generatorId];
+        if (receiver.id != __instance.generatorId || !receiver.gamma) { return; }
+        bool monumentStar = MonumentManager.IsMonumentStar(__instance.factory.planet.star.id);
+        bool isCrystal = receiver.productId == IFE丰碑结晶;
+        if (!monumentStar && !isCrystal) { return; }
+        if (monumentStar) {
+            MoreMegaStructure.EnsureDefaultReceiverButtonsVisible();
+            __instance.gammaMode2Button.button.interactable = true;
+            __instance.gammaMode1Button.highlighted = receiver.productId == 0;
+            __instance.gammaMode2Button.highlighted = isCrystal;
+            __instance.gammaDysonText.text = "FE.Monument.Title".Translate();
+        }
+        if (isCrystal) {
+            ItemProto crystal = LDB.items.Select(IFE丰碑结晶);
+            __instance.productIcon.sprite = crystal?.iconSprite;
+            __instance.productIcon.enabled = crystal != null;
+            __instance.productUIButton.tips.itemId = crystal?.ID ?? 0;
+            __instance.productButton.interactable = crystal != null;
+            if (receiver.productCount >= 20f) {
+                __instance.productSpeedText.text = "产物堆积".Translate();
+                __instance.productSpeedText.color = __instance.powerColor2;
+            } else {
+                __instance.productSpeedText.text = string.Format("FE.Monument.PerMinute".Translate(),
+                    GetRate(__instance.factory.planetId, receiver.entityId));
+                __instance.productSpeedText.color = __instance.powerColor0;
+            }
+            __instance.gammaReqText.text = "—";
+        }
     }
 
     /// <summary>普通接收站仍取原版能量/热值；专属材料只消费分到本台的预算。</summary>
@@ -113,14 +265,18 @@ internal static class MonumentReceivers {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(PowerSystem), nameof(PowerSystem.RequestDysonSpherePower))]
     private static void PowerSystem_RequestDysonSpherePower_Postfix(PowerSystem __instance) {
-        if (!MonumentManager.HasConstruction(__instance.planet.star.id)) { return; }
+        if (__instance?.planet?.star == null || !MonumentManager.IsMonumentStar(__instance.planet.star.id)) { return; }
         Vector3 sun = __instance.planet.runtimeLocalSunDirection.normalized;
         float increase = (float)((__instance.factory.dysonSphere?.defOrbitRadius ?? 0f) / (__instance.planet.sunDistance * 40000d));
         float eta = 1f - GameMain.history.solarEnergyLossRate;
         for (int id = 1; id < __instance.genCursor; id++) {
             ref PowerGeneratorComponent receiver = ref __instance.genPool[id];
-            if (receiver.id == id && receiver.gamma && receiver.productId == IFE丰碑结晶) {
+            if (receiver.id != id || !receiver.gamma) { continue; }
+            if (receiver.productId == IFE丰碑结晶) {
                 receiver.EnergyCap_Gamma_Req(sun.x, sun.y, sun.z, increase, eta);
+            } else {
+                // 分馏丰碑星系不提供普通戴森电力，直接发电或非结晶模式不输出能量。
+                receiver.capacityCurrentTick = 0L;
             }
         }
     }
