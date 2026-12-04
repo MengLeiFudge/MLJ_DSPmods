@@ -34,7 +34,6 @@ public static partial class StationWindowPresentation {
         sliderOriginalPosition.Clear();
         storageWidth.Clear();
         storagePopup.Clear();
-        storagePopupOriginalX.Clear();
         transferGameObjects.Clear();
         capacityGameObjects.Clear();
         stationPilerLabelOriginalState.Clear();
@@ -87,6 +86,13 @@ public static partial class StationWindowPresentation {
         }
     }
 
+    /// <summary>关闭槽位弹窗后恢复原版位置。</summary>
+    [HarmonyPostfix]
+    [HarmonyPatch(typeof(UIStationStorage), nameof(UIStationStorage.ClosePopMenu))]
+    public static void UIStationStorage_ClosePopMenu_Postfix(UIStationStorage __instance) {
+        ResetStorageModePopup(__instance);
+    }
+
     /// <summary>刷新独立物流站存储槽时同步按钮位置、颜色与宽度</summary>
     /// <param name="__instance">当前的 UIStationStorage 实例</param>
     [HarmonyPostfix]
@@ -94,6 +100,10 @@ public static partial class StationWindowPresentation {
     public static void UIStationStorage_RefreshValues_Postfix(UIStationStorage __instance) {
         // 重命名
         UIStationStorage storage = __instance;
+        if (storagePopup.TryGetValue(storage, out StorageModePopup popup)
+            && (popup.Rect == null || !popup.Rect.gameObject.activeSelf || popup.Slot != GetPopupStateKey(storage))) {
+            storage.ClosePopMenu();
+        }
         float spacingX = GetStorageSpacing(storage);
         // 获取塔对应的物品ID
         int buildingID = storage.stationWindow.factory.entityPool[storage.station.entityId].protoId;
@@ -102,7 +112,7 @@ public static partial class StationWindowPresentation {
         RectTransform rectTransform = storage.transform.GetComponent<RectTransform>();
         // 如果不是物流交互站，则恢复原版布局和按钮状态
         if (!IsInteractionStation(buildingID)) {
-            SetStoragePopupShift(storage, false);
+            if (storagePopup.ContainsKey(storage)) { storage.ClosePopMenu(); }
             // 还原栏位宽度、沙盒锁位置
             if (rectTransform != null && storageWidth.TryRemove(storage, out float addedWidth)) {
                 rectTransform.sizeDelta =
@@ -322,20 +332,11 @@ public static partial class StationWindowPresentation {
         int mode = GetUploadMode(storage.stationWindow?.factory?.planetId ?? 0, station.entityId, storage.index);
         int first = GetUploadOption(mode, 0);
         int second = GetUploadOption(mode, 1);
-        (long stationEntityId, int slotIndex) popupStateKey = GetPopupStateKey(storage);
         storage.optionImage0.color = first == 0 ? storage.noneSpColor : first == 1 ? storage.supplyColor : storage.demandColor;
         storage.optionImage1.color = second == 0 ? storage.noneSpColor : second == 1 ? storage.supplyColor : storage.demandColor;
         storage.optionText0.text = UploadModeText(first);
         storage.optionText1.text = UploadModeText(second);
-        storage.popupBoxRect.gameObject.SetActive(!storage.popupBoxRect.gameObject.activeSelf);
-        bool isPopupActive = storage.popupBoxRect.gameObject.activeSelf;
-        // 按钮点击后记录这是 FE 控制的传输弹窗，以便拦截后续事件
-        // 记录：这个弹窗是 FE 接管的、当前是否打开、当前是上传模式弹窗。
-        slotIsMyPopup[popupStateKey] = isPopupActive;
-        slotIsTransfer[popupStateKey] = true;
-        slotPopupBoxRect[popupStateKey] = storage.popupBoxRect;
-        // 独立面板：点击 mod 按钮时，弹窗放到右侧，避免挡住原按钮区域。
-        SetStoragePopupShift(storage, true);
+        ToggleStorageModePopup(storage, transferGameObjects[storage].GetComponent<RectTransform>(), upload: true);
     }
 
     /// <summary>在独立面板显示下载模式弹窗并设置文本与颜色</summary>
@@ -353,19 +354,11 @@ public static partial class StationWindowPresentation {
             return;
 
         // 容量弹窗无需根据当前模式读取字典，直接展示选项
-        (long stationEntityId, int slotIndex) popupStateKey = GetPopupStateKey(storage);
         storage.optionImage0.color = storage.noneSpColor;
         storage.optionImage1.color = storage.demandColor;
         storage.optionText0.text = "关闭下载".Translate();
         storage.optionText1.text = "开启下载".Translate();
-        storage.popupBoxRect.gameObject.SetActive(!storage.popupBoxRect.gameObject.activeSelf);
-        bool isPopupActive = storage.popupBoxRect.gameObject.activeSelf;
-        // false 代表当前是“下载模式弹窗”，后续点击 option 时走容量逻辑。
-        slotIsMyPopup[popupStateKey] = isPopupActive;
-        slotIsTransfer[popupStateKey] = false;
-        slotPopupBoxRect[popupStateKey] = storage.popupBoxRect;
-        // 独立面板：点击 mod 按钮时，弹窗放到右侧。
-        SetStoragePopupShift(storage, true);
+        ToggleStorageModePopup(storage, capacityGameObjects[storage].GetComponent<RectTransform>(), upload: false);
     }
 
     /// <summary>拦截原始本地物流按钮点击并复位弹窗</summary>
@@ -385,10 +378,7 @@ public static partial class StationWindowPresentation {
     }
 
     private static void HandleStationStorageSdButtonClick(UIStationStorage storage) {
-        (long stationEntityId, int slotIndex) popupStateKey = GetPopupStateKey(storage);
-        // 点击原版物流按钮时，先清理 FE 弹窗状态，再把弹窗复位。
-        ClearPopupState(popupStateKey);
-        SetStoragePopupShift(storage, false);
+        ResetStorageModePopup(storage);
     }
 
     // 弹窗激活时拦截选项点击
@@ -417,24 +407,15 @@ public static partial class StationWindowPresentation {
     private static bool HandleOptionClick(UIStationStorage __instance, int idx) {
         try {
             UIStationStorage storage = __instance;
-            // 统一使用 storage 便于后续代码复用
-            (long stationEntityId, int slotIndex) popupStateKey = GetPopupStateKey(storage);
-            // 只有 FE 打开的弹窗才拦截；否则让原游戏逻辑继续执行。
-            // 仅当 FE 弹窗激活时才拦截，其他情况交还给原始逻辑
-            if (!GetPopupFlag(slotIsMyPopup, popupStateKey)) {
-                return true;
+            if (!storagePopup.TryGetValue(storage, out StorageModePopup popup)) { return true; }
+            if (popup.Rect == null || popup.Rect != storage.popupBoxRect || !popup.Rect.gameObject.activeSelf
+                || popup.Slot != GetPopupStateKey(storage)) {
+                storage.ClosePopMenu();
+                return false;
             }
 
-            StationComponent station = __instance.station;
-            UIStationWindow stationWindow = __instance.stationWindow;
-            if (storage.popupBoxRect == null
-                || !slotPopupBoxRect.TryGetValue(popupStateKey, out RectTransform popupRect)
-                || popupRect != storage.popupBoxRect
-                || !storage.popupBoxRect.gameObject.activeSelf) {
-                // 防御性检查：弹窗对象变化或已关闭时，不接管点击。
-                return true;
-            }
-
+            StationComponent station = storage.station;
+            UIStationWindow stationWindow = storage.stationWindow;
             StationStore stationStore = new StationStore();
             // 安全读取槽位数据，避免数组越界
             if (station != null && storage.index < station.storage.Length)
@@ -444,11 +425,8 @@ public static partial class StationWindowPresentation {
             if (itemProto1 == null || itemProto2 == null)
                 return false;
             // 数据收集完成后继续，根据 popup 类型走不同逻辑
-            ApplyModeOption(stationWindow.factory, station, storage.index, GetPopupFlag(slotIsTransfer, popupStateKey), idx);
-
-            // 选完就关闭弹窗，并标记为“非 FE 弹窗激活态”。
-            storage.popupBoxRect.gameObject.SetActive(false);
-            slotIsMyPopup[popupStateKey] = false;
+            ApplyModeOption(stationWindow.factory, station, storage.index, popup.Upload, idx);
+            storage.ClosePopMenu();
             return false;// 阻止原版 OnOptionButton* 处理方法
         }
         catch (Exception ex) {
@@ -531,10 +509,15 @@ public static partial class StationWindowPresentation {
 
     /// <summary>独立物流站面板：记录栏位是否已加宽</summary>
     private static readonly ConcurrentDictionary<UIStationStorage, float> storageWidth = new();
-    /// <summary>独立物流站面板：记录弹窗当前是否处于偏移状态</summary>
-    private static readonly ConcurrentDictionary<UIStationStorage, bool> storagePopup = new();
-    /// <summary>独立物流站面板：记录弹窗原始X坐标，避免多次点击累加偏移</summary>
-    private static readonly Dictionary<RectTransform, float> storagePopupOriginalX = [];
+    private readonly struct StorageModePopup(RectTransform rect, float originalX, bool upload,
+        (long stationEntityId, int slotIndex) slot) {
+        public readonly RectTransform Rect = rect;
+        public readonly float OriginalX = originalX;
+        public readonly bool Upload = upload;
+        public readonly (long stationEntityId, int slotIndex) Slot = slot;
+    }
+
+    private static readonly Dictionary<UIStationStorage, StorageModePopup> storagePopup = [];
 
     /// <summary>独立物流站面板：传输模式按钮GameObject缓存</summary>
     private static readonly ConcurrentDictionary<UIStationStorage, GameObject> transferGameObjects = new();
@@ -697,28 +680,34 @@ public static partial class StationWindowPresentation {
         AdjustSliders(window, shouldWiden);
     }
 
-    /// <summary>
-    /// 将独立物流站面板弹窗切换到“右移”或“回归原位”。
-    /// </summary>
-    private static void SetStoragePopupShift(UIStationStorage storage, bool shiftRight) {
-        RectTransform popupRect = storage?.popupBoxRect;
-        if (popupRect == null) {
+    /// <summary>让选项与当前槽位的模式按钮同列，保留原版纵向排布。</summary>
+    private static void ToggleStorageModePopup(UIStationStorage storage, RectTransform button, bool upload) {
+        RectTransform popup = storage.popupBoxRect;
+        if (popup.gameObject.activeSelf) {
+            storage.ClosePopMenu();
             return;
         }
 
-        // 第一次遇到该弹窗时，缓存“原始 X 坐标”。
-        float originalX = GetOrCacheOriginal(storagePopupOriginalX, popupRect, x => x.anchoredPosition.x);
-        // 独立面板规则：mod 按钮 -> 右移；原版按钮 -> 回归。
-        float targetX = shiftRight ? originalX + GetStorageSpacing(storage) : originalX;
-        popupRect.anchoredPosition = new Vector2(targetX, popupRect.anchoredPosition.y);
+        ResetStorageModePopup(storage);
+        popup.gameObject.SetActive(true);
+        float originalX = popup.anchoredPosition.x;
+        RectTransform option = storage.optionImage0.rectTransform;
+        Transform parent = popup.parent;
+        float buttonX = parent.InverseTransformPoint(button.TransformPoint(button.rect.center)).x;
+        float optionX = parent.InverseTransformPoint(option.TransformPoint(option.rect.center)).x;
+        popup.anchoredPosition += new Vector2(buttonX - optionX, 0f);
+        storagePopup[storage] = new StorageModePopup(popup, originalX, upload, GetPopupStateKey(storage));
+    }
 
-        // 记录当前是否处于“偏移态”，用于后续恢复。
-        if (shiftRight) {
-            storagePopup[storage] = true;
-        } else {
-            storagePopup.TryRemove(storage, out _);
+    private static void ResetStorageModePopup(UIStationStorage storage) {
+        if (storagePopup.TryGetValue(storage, out StorageModePopup popup)) {
+            storagePopup.Remove(storage);
+            if (popup.Rect != null) {
+                popup.Rect.anchoredPosition = new Vector2(popup.OriginalX, popup.Rect.anchoredPosition.y);
+            }
         }
     }
+
     /// <summary>按钮额外间距（像素）</summary>
     private const float ExtraSpacing = 12f;
     /// <summary>模式按钮高度</summary>
@@ -883,8 +872,7 @@ public static partial class StationWindowPresentation {
     internal static void ResetForSaveSwitch() {
         foreach (UIStationStorage storage in new List<UIStationStorage>(storagePopup.Keys)) {
             if (storage != null && storage.popupBoxRect != null) {
-                storage.popupBoxRect.gameObject.SetActive(false);
-                SetStoragePopupShift(storage, false);
+                storage.ClosePopMenu();
             }
         }
         storagePopup.Clear();
@@ -897,7 +885,6 @@ public static partial class StationWindowPresentation {
         }
         controlPanelStoragePopup.Clear();
 
-        PruneDestroyedRectKeys(storagePopupOriginalX);
         PruneDestroyedRectKeys(controlPanelStoragePopupOriginalX);
 
         slotIsMyPopup.Clear();
