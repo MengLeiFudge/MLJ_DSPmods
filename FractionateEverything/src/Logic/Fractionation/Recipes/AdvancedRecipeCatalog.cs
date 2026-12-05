@@ -28,10 +28,10 @@ public static class AdvancedRecipeCatalog {
             }
             columns.TryGetValue(recipe.RecipeType, out int column);
             columns[recipe.RecipeType] = ++column;
-            int row = recipe.RecipeType switch {
-                ERecipe.AdvancedMineral => 2,
-                ERecipe.AdvancedInteraction => 4,
-                ERecipe.AdvancedConversion => 5,
+            (int row, string towerIconPath) = recipe.RecipeType switch {
+                ERecipe.AdvancedMineral => (2, "Assets/fe/advanced-mineral-tower"),
+                ERecipe.AdvancedInteraction => (4, "Assets/fe/interaction-tower"),
+                ERecipe.AdvancedConversion => (5, "Assets/fe/conversion-tower"),
                 _ => throw new InvalidOperationException($"Unsupported advanced recipe type: {recipe.RecipeType}"),
             };
             // LDBTool 按 Name 绑定 ID；注册键不能依赖翻译或尚未加载的物品名称。
@@ -47,18 +47,20 @@ public static class AdvancedRecipeCatalog {
             // 原型保留整数比例；提示图的平均消耗、产出与概率由表现层读取运行配方。
             int scale = recipe.ProductArray.Any(output => output.Count != Math.Floor(output.Count)) ? 2 : 1;
 
+            // 提供图标路径，避免 CommonAPI 在 LDBTool 合并物品前读取第一产物。
             RecipeProto proto = ProtoRegistry.RegisterRecipe(id, ERecipeType.None, 60,
                 recipe.InputArray.Select(input => input.ItemId).ToArray(),
                 recipe.InputArray.Select(input => input.Count * scale).ToArray(),
                 recipe.ProductArray.Select(output => output.ItemId).ToArray(),
                 recipe.ProductArray.Select(output => (int)Math.Round(output.Count * scale)).ToArray(),
-                descriptionKey, 0, tab分馏 * 1000 + row * 100 + gridColumn, nameKey, "");
+                descriptionKey, 0, tab分馏 * 1000 + row * 100 + gridColumn, nameKey, towerIconPath);
             if (proto.ID != id) {
                 throw new InvalidOperationException($"高级展示配方 {nameKey} 的 ID 被重映射：预期 {id}，实际 {proto.ID}。");
             }
             proto.Handcraft = false;
             proto.Explicit = true;
             proto.NonProductive = true;
+            // 原版预加载时再继承第一产物的图标。
             proto.IconPath = "";
             PersistentIds.Add(id, recipe.PersistentId);
         }
