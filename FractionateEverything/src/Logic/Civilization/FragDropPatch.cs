@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Reflection;
 using FE.Compatibility.Nebula;
 using HarmonyLib;
@@ -15,9 +16,13 @@ public static class FragDropPatch {
     private const int DropLifetime = 1800;
     private const double BaseFragDropProbability = 0.10d;
     private const double EmbryoDropProbability = 0.01d;
-    // 0.10.35.29642 不再提供旧版 TrashSystem 上的字段，按运行时类型探测过滤设置。
-    private static readonly FieldInfo TrashDropBansField = AccessTools.Field(typeof(TrashSystem), "enemyDropBans");
-    private static readonly FieldInfo PreferenceDropBansField = AccessTools.Field(typeof(GamePrefsData), "enemyDropBans");
+    // 0.10.35.29642 起由原版方法统一处理全局过滤与行星覆盖。
+    private static readonly Func<TrashSystem, int, int, bool> QueryEnemyDropBan =
+        AccessTools.Method(typeof(TrashSystem), "IsEnemyDropBanned", [typeof(int), typeof(int)])
+            ?.CreateDelegate(typeof(Func<TrashSystem, int, int, bool>)) as Func<TrashSystem, int, int, bool>;
+    private static readonly FieldInfo LegacyDropBansField = QueryEnemyDropBan == null
+        ? AccessTools.Field(typeof(TrashSystem), "enemyDropBans")
+        : null;
 
     /// <summary>
     /// 每次黑雾击杀分别按固定概率判定 Frag 与通用原胚。
@@ -41,11 +46,11 @@ public static class FragDropPatch {
 
     private static void TryDropItem(GameData gameData, TrashSystem trashSystem, ref EnemyData enemyData,
         int itemId, double probability) {
-        var dropBans = TrashDropBansField?.GetValue(trashSystem) as ISet<int>;
-        if (dropBans == null && gameData.preferences != null) {
-            dropBans = PreferenceDropBansField?.GetValue(gameData.preferences) as ISet<int>;
-        }
-        if (dropBans?.Contains(itemId) == true) {
+        int planetId = enemyData.isSpace ? 0 : enemyData.astroId;
+        bool banned = QueryEnemyDropBan != null
+            ? QueryEnemyDropBan(trashSystem, planetId, itemId)
+            : (LegacyDropBansField?.GetValue(trashSystem) as ISet<int>)?.Contains(itemId) == true;
+        if (banned) {
             return;
         }
         int threshold = (int)(probability * DropProbabilityScale);
