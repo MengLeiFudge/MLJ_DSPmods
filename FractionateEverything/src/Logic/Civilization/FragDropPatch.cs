@@ -1,4 +1,6 @@
-﻿using FE.Compatibility.Nebula;
+﻿using System.Collections.Generic;
+using System.Reflection;
+using FE.Compatibility.Nebula;
 using HarmonyLib;
 using UnityEngine;
 using static FE.Utils.Utils;
@@ -13,6 +15,9 @@ public static class FragDropPatch {
     private const int DropLifetime = 1800;
     private const double BaseFragDropProbability = 0.10d;
     private const double EmbryoDropProbability = 0.01d;
+    // 0.10.35.29642 不再提供旧版 TrashSystem 上的字段，按运行时类型探测过滤设置。
+    private static readonly FieldInfo TrashDropBansField = AccessTools.Field(typeof(TrashSystem), "enemyDropBans");
+    private static readonly FieldInfo PreferenceDropBansField = AccessTools.Field(typeof(GamePrefsData), "enemyDropBans");
 
     /// <summary>
     /// 每次黑雾击杀分别按固定概率判定 Frag 与通用原胚。
@@ -36,7 +41,11 @@ public static class FragDropPatch {
 
     private static void TryDropItem(GameData gameData, TrashSystem trashSystem, ref EnemyData enemyData,
         int itemId, double probability) {
-        if (trashSystem.enemyDropBans.Contains(itemId)) {
+        var dropBans = TrashDropBansField?.GetValue(trashSystem) as ISet<int>;
+        if (dropBans == null && gameData.preferences != null) {
+            dropBans = PreferenceDropBansField?.GetValue(gameData.preferences) as ISet<int>;
+        }
+        if (dropBans?.Contains(itemId) == true) {
             return;
         }
         int threshold = (int)(probability * DropProbabilityScale);
