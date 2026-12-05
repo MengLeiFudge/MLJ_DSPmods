@@ -5,7 +5,6 @@ using FE.Logic.Civilization;
 using FE.Logic.DataCenter;
 using FE.Configuration;
 using HarmonyLib;
-using UnityEngine;
 using static FE.Logic.Items.ItemManager;
 using static FE.Logic.DataCenter.DataCenterInventory;
 using static FE.Utils.Utils;
@@ -133,8 +132,8 @@ public static partial class StationManager {
                     (stations[i], stations[j]) = (stations[j], stations[i]);
                 }
 
-                float downloadThreshold = ModSettings.DownloadThreshold;
-                float uploadThreshold = ModSettings.UploadThreshold;
+                int downloadStep = ModSettings.GetThresholdStep(ModSettings.DownloadThreshold);
+                int uploadStep = Math.Max(downloadStep, ModSettings.GetThresholdStep(ModSettings.UploadThreshold));
                 var requests = transferBufferDic.GetOrAdd(planetId, static _ => []);
                 foreach (StationComponent stationComponent in stations) {
                     requests.Clear();
@@ -147,12 +146,15 @@ public static partial class StationManager {
                         ETransferMode mode = transferDictionary.GetOrAdd(i, ETransferMode.Sync);
                         ECapacityMode capacity = capacityDictionary.GetOrAdd(i, ECapacityMode.Limited);
                         int target = store.count;
+                        // 两个阈值都向下取整为件数，避免同档时在非整除容量上反复取放。
+                        int uploadTarget = (int)((long)store.max * uploadStep / ModSettings.ThresholdStepCount);
+                        int downloadTarget = (int)((long)store.max * downloadStep / ModSettings.ThresholdStepCount);
                         // 双向开启时仍优先上传，每槽每轮只执行一个方向。
-                        if (mode is ETransferMode.Sync or ETransferMode.Upload && store.count > store.max * uploadThreshold) {
-                            target -= GetUploadTransferCount(store, uploadThreshold, capacity);
+                        if (mode is ETransferMode.Sync or ETransferMode.Upload && store.count > uploadTarget) {
+                            target -= GetUploadTransferCount(store, uploadTarget, capacity);
                         } else if (mode is ETransferMode.Sync or ETransferMode.Download
-                                   && store.totalSupplyCount < store.max * downloadThreshold) {
-                            int need = Math.Max(0, Mathf.RoundToInt(store.max * downloadThreshold) - store.count);
+                                   && store.totalSupplyCount < downloadTarget) {
+                            int need = Math.Max(0, downloadTarget - store.count);
                             target += (int)Math.Min(need, GetAvailableItemCount(store.itemId, out _));
                         }
                         if (target != store.count) { requests.Add((i, target, capacity)); }
@@ -234,12 +236,9 @@ public static partial class StationManager {
     /// <summary>
     /// 计算上传模式下本槽位本轮允许搬运到数据中心的数量。
     /// </summary>
-    private static int GetUploadTransferCount(in StationStore store, float uploadThreshold,
+    private static int GetUploadTransferCount(in StationStore store, int uploadTarget,
         ECapacityMode capacityMode) {
-        int transferCount = store.count - (int)(store.max * uploadThreshold);
-        if (transferCount <= 0) {
-            return 0;
-        }
+        int transferCount = store.count - uploadTarget;
 
         if (capacityMode != ECapacityMode.Limited) { return transferCount; }
         long target = Math.Min(GetItemCapacity(store.itemId), itemModSaveCount[store.itemId]);

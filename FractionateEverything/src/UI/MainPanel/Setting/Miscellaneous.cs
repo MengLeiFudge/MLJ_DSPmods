@@ -35,11 +35,7 @@ public static class Miscellaneous {
     ];
 
     private static MySlider DownloadThresholdSlider;
-    private static UIButton DownloadThresholdTipsButton2;
-
     private static MySlider UploadThresholdSlider;
-    private static UIButton UploadThresholdTipsButton2;
-
 
     private static UIButton SwitchMainPanelButton;
     public static int LeftClickTakeCount => ModSettings.LeftClickTakeCount;
@@ -66,12 +62,12 @@ public static class Miscellaneous {
             LabeledComboBoxNode("物品提取目标", ExtractTargetStrs, ExtractTargetEntry, pos: (3, 0)),
             LabeledComboBoxNode("物品消耗顺序", TakeItemPriorityStrs, TakeItemPriorityEntry,
                 tipTitle: "物品消耗顺序", tipContent: "物品消耗顺序说明", pos: (4, 0)),
-            LabeledSliderNode("物流交互站下载阈值", DownloadThresholdEntry, new DownloadThresholdMapper(), "P0",
-                tipTitle: "物流交互站下载阈值", tipContent: "物流交互站阈值修改说明",
-                onSliderBuilt: s => DownloadThresholdSlider = s, onTipBuilt: t => DownloadThresholdTipsButton2 = t, pos: (5, 0)),
-            LabeledSliderNode("物流交互站上传阈值", UploadThresholdEntry, new UploadThresholdMapper(), "P0",
-                tipTitle: "物流交互站上传阈值", tipContent: "物流交互站阈值修改说明",
-                onSliderBuilt: s => UploadThresholdSlider = s, onTipBuilt: t => UploadThresholdTipsButton2 = t, pos: (6, 0)),
+            LabeledSliderNode(DownloadThresholdTitle, DownloadThresholdEntry, new StationThresholdMapper(), "P0",
+                tipTitle: DownloadThresholdTitle, tipContent: "物流交互站开始下载阈值说明",
+                onSliderBuilt: s => { DownloadThresholdSlider = s; s.slider.wholeNumbers = true; }, pos: (5, 0)),
+            LabeledSliderNode(UploadThresholdTitle, UploadThresholdEntry, new StationThresholdMapper(), "P0",
+                tipTitle: UploadThresholdTitle, tipContent: "物流交互站开始上传阈值说明",
+                onSliderBuilt: s => { UploadThresholdSlider = s; s.slider.wholeNumbers = true; }, pos: (6, 0)),
         ];
         children.Add(CardTitleNode("界面与兼容", pos: (children.Count, 0)));
         children.Add(CheckBoxNode(EnableConfirmationDialogEntry, "启用确认弹窗", pos: (children.Count, 0)));
@@ -102,9 +98,7 @@ public static class Miscellaneous {
         if (settingsTab != null && settingsTab.gameObject.activeInHierarchy) {
             bool isMultiplayer = NebulaMultiplayerModAPI.IsMultiplayerActive;
             DownloadThresholdSlider.slider.interactable = !isMultiplayer;
-            DownloadThresholdTipsButton2.gameObject.SetActive(isMultiplayer);
             UploadThresholdSlider.slider.interactable = !isMultiplayer;
-            UploadThresholdTipsButton2.gameObject.SetActive(isMultiplayer);
 
             RefreshSwitchMainPanelButtonLabel();
         }
@@ -138,20 +132,10 @@ public static class Miscellaneous {
         }
     }
 
-    /// <summary>
-    /// 物流下载阈值滑条映射。
-    /// </summary>
-    private class DownloadThresholdMapper() : MyWindow.RangeValueMapper<float>(0, 20) {
-        public override float IndexToValue(int index) => index * 0.02f;
-        public override int ValueToIndex(float value) => (int)Math.Round(value / 0.02f);
-    }
-
-    /// <summary>
-    /// 物流上传阈值滑条映射。
-    /// </summary>
-    private class UploadThresholdMapper() : MyWindow.RangeValueMapper<float>(0, 20) {
-        public override float IndexToValue(int index) => 0.6f + index * 0.02f;
-        public override int ValueToIndex(float value) => (int)Math.Round((value - 0.6f) / 0.02f);
+    /// <summary>物流交互站的两个阈值滑条使用同一组档位。</summary>
+    private class StationThresholdMapper() : MyWindow.RangeValueMapper<float>(1, ThresholdStepCount - 1) {
+        public override float IndexToValue(int index) => GetThresholdValue(index);
+        public override int ValueToIndex(float value) => GetThresholdStep(value);
     }
 
     #region 模组存档接口实现

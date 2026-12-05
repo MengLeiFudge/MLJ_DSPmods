@@ -2568,26 +2568,33 @@
     "1031": "Subraum -> Logistikinventar -> Inventar",
     "1041": "分留亜空間 -> 物流インベントリ -> インベントリ"
   },
-  "物流交互站下载阈值": {
-    "enUS": "Interaction Station download threshold",
-    "zhCN": "物流交互站下载阈值",
-    "frFR": "Seuil de retrait des stations d'interaction",
-    "1031": "Entnahmeschwelle der Interaktionsstation",
-    "1041": "物流交互ステーションの搬出しきい値"
+  "物流交互站开始下载阈值": {
+    "enUS": "Interaction Station download trigger threshold",
+    "zhCN": "物流交互站开始下载阈值",
+    "frFR": "Seuil de déclenchement du retrait en station d'interaction",
+    "1031": "Schwelle für den Abruf an Interaktionsstationen",
+    "1041": "物流交互ステーションの取り出し開始しきい値"
   },
-  "物流交互站上传阈值": {
-    "enUS": "Interaction Station upload threshold",
-    "zhCN": "物流交互站上传阈值",
-    "frFR": "Seuil de dépôt des stations d'interaction",
-    "1031": "Einlagerungsschwelle der Interaktionsstation",
-    "1041": "物流交互ステーションの搬入しきい値"
+  "物流交互站开始上传阈值": {
+    "enUS": "Interaction Station upload trigger threshold",
+    "zhCN": "物流交互站开始上传阈值",
+    "frFR": "Seuil de déclenchement du dépôt en station d'interaction",
+    "1031": "Schwelle für die Einlagerung an Interaktionsstationen",
+    "1041": "物流交互ステーションの預け入れ開始しきい値"
   },
-  "物流交互站阈值修改说明": {
-    "enUS": "To ensure consistent processing logic, this value cannot be modified in multiplayer games. You can change it in single player mode and save it before playing online.",
-    "zhCN": "为保证处理逻辑一致，多人游戏中无法修改此值。你可以在单人模式修改并保存后再联机游玩。",
-    "frFR": "Cette valeur ne peut pas être modifiée en multijoueur afin de garantir un traitement cohérent. Modifiez-la et sauvegardez en solo avant de jouer en ligne.",
-    "1031": "Damit die Verarbeitung einheitlich bleibt, kann dieser Wert im Mehrspielermodus nicht geändert werden. Ändere und speichere ihn im Einzelspielermodus, bevor du online spielst.",
-    "1041": "処理の一貫性を保つため、マルチプレイ中は変更できません。シングルプレイで変更して保存してから、オンラインで遊んでください。"
+  "物流交互站开始下载阈值说明": {
+    "enUS": "When stock including shipments in transit falls below this percentage of slot capacity, slots with download enabled draw from subspace to replenish stock to the threshold. Raising this threshold above the upload threshold raises the upload threshold with it. Unavailable for adjustment in multiplayer.",
+    "zhCN": "开启下载的槽位，当库存加上在途供应低于设定的容量比例时，从亚空间补货至该比例。调高下载阈值超过上传阈值时，上传阈值一同升高。联机时不可调整。",
+    "frFR": "Si le stock, livraisons en cours comprises, passe sous ce pourcentage de la capacité, les emplacements dont le retrait est activé se réapprovisionnent depuis le sous-espace jusqu'au seuil. Relever ce seuil au-dessus du seuil de dépôt relève aussi ce dernier. Réglage indisponible en multijoueur.",
+    "1031": "Fällt der Bestand einschließlich laufender Lieferungen unter diesen Anteil der Kapazität, füllen Slots mit aktiviertem Abruf den Bestand aus dem Subraum bis zur Schwelle auf. Wird die Abrufschwelle über die Einlagerungsschwelle angehoben, steigt diese mit. Im Mehrspielermodus nicht änderbar.",
+    "1041": "取り出しを有効にしたスロットでは、輸送中の物資を含む在庫が容量の設定割合を下回ると、亜空間からその割合まで補充します。取り出しのしきい値を預け入れのしきい値より高くすると、預け入れのしきい値も上がります。マルチプレイ中は変更できません。"
+  },
+  "物流交互站开始上传阈值说明": {
+    "enUS": "When stock exceeds this percentage of slot capacity, slots with upload enabled send only the excess to subspace. Lowering this threshold below the download threshold lowers the download threshold with it. Unavailable for adjustment in multiplayer.",
+    "zhCN": "开启上传的槽位，当库存超过设定的容量比例时，只将超出的部分上传到亚空间。调低上传阈值低于下载阈值时，下载阈值一同降低。联机时不可调整。",
+    "frFR": "Si le stock dépasse ce pourcentage de la capacité, les emplacements dont le dépôt est activé envoient uniquement l'excédent vers le sous-espace. Abaisser ce seuil sous le seuil de retrait abaisse aussi ce dernier. Réglage indisponible en multijoueur.",
+    "1031": "Überschreitet der Bestand diesen Anteil der Kapazität, übertragen Slots mit aktivierter Einlagerung nur den Überschuss in den Subraum. Wird die Einlagerungsschwelle unter die Abrufschwelle gesenkt, sinkt diese mit. Im Mehrspielermodus nicht änderbar.",
+    "1041": "預け入れを有効にしたスロットでは、在庫が容量の設定割合を超えると、超過分だけを亜空間に預け入れます。預け入れのしきい値を取り出しのしきい値より低くすると、取り出しのしきい値も下がります。マルチプレイ中は変更できません。"
   },
   "启用确认弹窗": {
     "enUS": "Enable confirmation dialogs",

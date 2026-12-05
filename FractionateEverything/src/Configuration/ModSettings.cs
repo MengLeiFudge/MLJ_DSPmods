@@ -1,6 +1,8 @@
-﻿using System.IO;
+﻿using System;
+using System.IO;
 using BepInEx.Configuration;
 using FE.Compatibility.Nebula;
+using UnityEngine;
 using static FE.Utils.Utils;
 
 namespace FE.Configuration;
@@ -22,6 +24,13 @@ public static class ModSettings {
     ];
     internal static ConfigEntry<int> TakeItemPriorityEntry;
 
+    internal const int ThresholdStepCount = 20;
+    private const float DefaultDownloadThreshold = 0.2f;
+    private const float DefaultUploadThreshold = 0.8f;
+    private static bool updatingThresholds;
+
+    internal const string DownloadThresholdTitle = "物流交互站开始下载阈值";
+    internal const string UploadThresholdTitle = "物流交互站开始上传阈值";
     internal static ConfigEntry<float> DownloadThresholdEntry;
     internal static ConfigEntry<float> UploadThresholdEntry;
     internal static ConfigEntry<bool> EnableConfirmationDialogEntry;
@@ -35,7 +44,7 @@ public static class ModSettings {
     public static bool EnableConfirmationDialog => EnableConfirmationDialogEntry.Value;
     public static bool EnablePackageLogistic => EnablePackageLogisticEntry.Value;
 
-    /// <summary>绑定既有 Miscellaneous 配置键，并沿用原有范围校正。</summary>
+    /// <summary>绑定既有 Miscellaneous 配置键，并校正物流阈值。</summary>
     /// <param name="configFile">插件配置文件。</param>
     public static void LoadConfig(ConfigFile configFile) {
         LeftClickTakeCountEntry = configFile.Bind("Miscellaneous", "LeftClickTakeCount", 0, "左键单击时提取几组物品");
@@ -56,14 +65,13 @@ public static class ModSettings {
             TakeItemPriorityEntry.Value = 1;
         }
 
-        DownloadThresholdEntry = configFile.Bind("Miscellaneous", "DownloadThreshold", 0.2f, "物流交互站下载阈值");
-        if (DownloadThresholdEntry.Value < 0 || DownloadThresholdEntry.Value > 0.4f) {
-            DownloadThresholdEntry.Value = 0.2f;
-        }
-        UploadThresholdEntry = configFile.Bind("Miscellaneous", "UploadThreshold", 0.8f, "物流交互站上传阈值");
-        if (UploadThresholdEntry.Value < 0.6f || UploadThresholdEntry.Value > 1) {
-            UploadThresholdEntry.Value = 0.8f;
-        }
+        DownloadThresholdEntry = configFile.Bind("Miscellaneous", "DownloadThreshold",
+            DefaultDownloadThreshold, DownloadThresholdTitle);
+        UploadThresholdEntry = configFile.Bind("Miscellaneous", "UploadThreshold",
+            DefaultUploadThreshold, UploadThresholdTitle);
+        ApplyThresholds(DownloadThreshold, UploadThreshold);
+        DownloadThresholdEntry.SettingChanged += (_, _) => ApplyThresholds(DownloadThreshold, UploadThreshold, keepDownload: true);
+        UploadThresholdEntry.SettingChanged += (_, _) => ApplyThresholds(DownloadThreshold, UploadThreshold);
 
         EnableConfirmationDialogEntry =
             configFile.Bind("Miscellaneous", "EnableConfirmationDialog", true, "启用确认弹窗");
@@ -72,21 +80,51 @@ public static class ModSettings {
             configFile.Bind("Miscellaneous", "PackageLogistic", false, "PackageLogistic兼容亚空间");
     }
 
+    internal static int GetThresholdStep(float value) =>
+        Mathf.RoundToInt(Mathf.Clamp(value, 1f / ThresholdStepCount, 1f - 1f / ThresholdStepCount) * ThresholdStepCount);
+
+    internal static float GetThresholdValue(int step) => (float)step / ThresholdStepCount;
+
+    private static void ApplyThresholds(float download, float upload, bool keepDownload = false) {
+        if (updatingThresholds) { return; }
+
+        download = float.IsNaN(download) ? DefaultDownloadThreshold : GetThresholdValue(GetThresholdStep(download));
+        upload = float.IsNaN(upload) ? DefaultUploadThreshold : GetThresholdValue(GetThresholdStep(upload));
+        if (keepDownload) {
+            upload = Math.Max(download, upload);
+        } else {
+            download = Math.Min(download, upload);
+        }
+
+        // 联动写入会触发另一条滑块的刷新，但本次调整方向只取决于先动的滑块。
+        updatingThresholds = true;
+        try {
+            DownloadThresholdEntry.Value = download;
+            UploadThresholdEntry.Value = upload;
+        } finally {
+            updatingThresholds = false;
+        }
+    }
+
     /// <summary>读取物流阈值块；仅联机客户端应用主机设置。</summary>
     /// <param name="r">当前 Miscellaneous 存档块的读取器。</param>
     public static void Import(BinaryReader r) {
+        float? download = null;
+        float? upload = null;
         r.ReadBlocks(
             ("Thresholds", br => {
-                float downloadThreshold = br.ReadSingle();
-                float uploadThreshold = br.ReadSingle();
-                if (NebulaMultiplayerModAPI.IsClient) {
-                    DownloadThresholdEntry.Value = downloadThreshold;
-                    UploadThresholdEntry.Value = uploadThreshold;
-                }
+                float legacyDownload = br.ReadSingle();
+                float legacyUpload = br.ReadSingle();
+                download = legacyDownload;
+                upload = legacyUpload;
             }),
-            ("DownloadThreshold", br => { float value = br.ReadSingle(); if (NebulaMultiplayerModAPI.IsClient) { DownloadThresholdEntry.Value = value; } }),
-            ("UploadThreshold", br => { float value = br.ReadSingle(); if (NebulaMultiplayerModAPI.IsClient) { UploadThresholdEntry.Value = value; } })
+            ("DownloadThreshold", br => download = br.ReadSingle()),
+            ("UploadThreshold", br => upload = br.ReadSingle())
         );
+        if (NebulaMultiplayerModAPI.IsClient && (download.HasValue || upload.HasValue)) {
+            ApplyThresholds(download ?? DownloadThreshold, upload ?? UploadThreshold,
+                keepDownload: download.HasValue && !upload.HasValue);
+        }
     }
 
     /// <summary>下载和上传阈值分别保存，缺少一个字段不影响另一个。</summary>
