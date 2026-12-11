@@ -47,10 +47,11 @@ internal static class ExplorationSignalHud {
         Rect safe = Rect.MinMaxRect(screen.xMin + 10f, screen.yMin + 100f,
             screen.xMax - 10f, screen.yMax - 110f);
         panelCount = 0;
-        IncludePanelBounds(uiGame.goalPanel?.rect, parent);
         UIDarkFogMonitor monitor = uiGame.dfMonitor;
         IncludePanelBounds(monitor?.contentRect, parent,
             monitor?.scrollRect?.viewport ?? monitor?.entryGroup);
+        float top = panelCount == 0 ? safe.yMax : Mathf.Min(safe.yMax, PanelBounds[0].yMin - 10f);
+        IncludePanelBounds(uiGame.goalPanel?.rect, parent);
         UIMechaLab lab = uiGame.mechaLab;
         // 与原版每项50像素的目标高度一致；提前为展开预留空间，避免跟随Lerp逐像素下移。
         float labHeight = lab == null ? 0f : lab.minBgSize + 50f * (lab.labItems?.Count ?? 0);
@@ -58,18 +59,25 @@ internal static class ExplorationSignalHud {
         IncludePanelBounds(uiGame.researchQueue?.trans, parent);
         IncludePanelBounds(uiGame.researchQueue?.techTip?.panelRect, parent);
 
-        float bottom = safe.yMax + 10f;
-        float right = safe.xMin;
-        for (int i = 0; i < panelCount; i++) {
-            bottom = Mathf.Min(bottom, PanelBounds[i].yMin);
-            right = Mathf.Max(right, PanelBounds[i].xMax);
-        }
         float left = monitor?.baseGroupLabel != null
             ? GetPanelBounds(monitor.baseGroupLabel, parent).xMin - GetPanelBounds(Rows[0].TitleRect, rootRect).xMin
             : screen.xMin + 22f;
-        Vector2 position = new(Mathf.Max(safe.xMin, left), Mathf.Min(safe.yMax, bottom - 10f));
+        Vector2 position = new(Mathf.Max(safe.xMin, left), top);
+        // 只给与探索条实际相交的面板让位。左侧研究面板展开时，右侧仍可紧接黑雾条。
+        for (int i = 0; i < panelCount;) {
+            Rect panel = PanelBounds[i];
+            if (position.x < panel.xMax + 10f && position.x + HudWidth > panel.xMin - 10f
+                && position.y > panel.yMin - 10f && position.y - HudHeight < panel.yMax + 10f) {
+                position.y = panel.yMin - 10f;
+                i = 0;
+            } else {
+                i++;
+            }
+        }
         float scale = GetAvailableScale(position, safe);
         if (scale < 1f) {
+            float right = safe.xMin;
+            for (int i = 0; i < panelCount; i++) { right = Mathf.Max(right, PanelBounds[i].xMax); }
             position = new Vector2(right + 10f, safe.yMax);
             scale = GetAvailableScale(position, safe);
         }
@@ -86,14 +94,6 @@ internal static class ExplorationSignalHud {
             }
         }
         if (scale <= 0f) { return; }
-        Vector2 current = new(screen.xMin + rootRect.anchoredPosition.x,
-            screen.yMax + rootRect.anchoredPosition.y);
-        // 只保留纵向缓动余量，横向必须跟随原版标题，不能因距离小而锁在旧的左侧位置。
-        if (Mathf.Abs(position.x - current.x) < 0.5f
-            && Mathf.Abs(position.y - current.y) <= monitor.groupLabelHeight + monitor.entryHeight
-            && GetAvailableScale(current, safe) >= scale) {
-            position = current;
-        }
         rootRect.localScale = new Vector3(scale, scale, 1f);
         rootRect.anchoredPosition = new Vector2(position.x - screen.xMin, position.y - screen.yMax);
     }
