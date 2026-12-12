@@ -23,8 +23,11 @@ public static class ItemAvailability {
     /// <summary>从主题采集、黑雾掉落、FE奖励和外部显式来源启动，交替展开普通与高级配方。</summary>
     internal static void Rebuild(IEnumerable<WorldviewRecipe> advancedRecipes) {
         HashSet<int> available = [];
-        void Add(int id) { if (id > 0 && id < 12000 && LDB.items.Exist(id)) { available.Add(id); } }
-        void AddVein(int id) { Add(LDB.veins.Select(id)?.MiningItem ?? 0); }
+        void Add(int id) { if (id > 0 && LDB.items.Exist(id)) { available.Add(id); } }
+        void AddVein(int id) {
+            VeinProto vein = LDB.veins.Select(id);
+            if (vein != null) { Add(vein.MiningItem); }
+        }
         foreach (int id in ExternalSources) { Add(id); }
         // FE脚本奖励及献祭提供的真实来源，不依赖本目录中的自复制配方。
         foreach (int id in new[] { IFE通用原胚, IFE残片, IFE记忆源点, IFE基础矿物塔, IFE基础解析塔, I沙土 }) { Add(id); }
@@ -60,21 +63,41 @@ public static class ItemAvailability {
         RecipeProto[] ordinary = LDB.recipes.dataArray.Where(recipe => recipe.Type != ERecipeType.None
             && !AdvancedRecipeCatalog.IsAdvancedProto(recipe.ID) && recipe.Items != null && recipe.Results != null).ToArray();
         WorldviewRecipe[] advanced = advancedRecipes.ToArray();
+        // 输入只增不减：已触发配方不会因后续新增来源再产出新物品，按配方跳过重复展开。
+        bool[] ordinaryDone = new bool[ordinary.Length];
+        bool[] advancedDone = new bool[advanced.Length];
         bool changed;
         do {
             int before = available.Count;
-            foreach (RecipeProto recipe in ordinary) {
-                if (!recipe.Items.All(available.Contains)) { continue; }
+            // 展开顺序决定首个可达集合：先普通配方，再高级配方，最后发电机燃料产物。
+            for (int r = 0; r < ordinary.Length; r++) {
+                if (ordinaryDone[r]) { continue; }
+                RecipeProto recipe = ordinary[r];
+                bool inputsAvailable = true;
+                for (int i = 0; i < recipe.Items.Length; i++) {
+                    if (!available.Contains(recipe.Items[i])) { inputsAvailable = false; break; }
+                }
+                if (!inputsAvailable) { continue; }
+                ordinaryDone[r] = true;
                 for (int i = 0; i < recipe.Results.Length; i++) {
                     if (i < recipe.ResultCounts.Length && recipe.ResultCounts[i] > 0) { Add(recipe.Results[i]); }
                 }
             }
-            foreach (WorldviewRecipe recipe in advanced) {
-                if (!recipe.Inputs.All(input => available.Contains(input.ItemId))) { continue; }
+            for (int r = 0; r < advanced.Length; r++) {
+                if (advancedDone[r]) { continue; }
+                WorldviewRecipe recipe = advanced[r];
+                bool inputsAvailable = true;
+                foreach (WorldviewRecipeInput input in recipe.Inputs) {
+                    if (!available.Contains(input.ItemId)) { inputsAvailable = false; break; }
+                }
+                if (!inputsAvailable) { continue; }
+                advancedDone[r] = true;
                 foreach (WorldviewRecipeOutput output in recipe.Products) { if (output.Count > 0) { Add(output.ItemId); } }
             }
             foreach (ItemProto item in LDB.items.dataArray) {
-                if (available.Contains(item.ID) && item.prefabDesc?.powerProductId > 0) { Add(item.prefabDesc.powerProductId); }
+                if (available.Contains(item.ID) && item.prefabDesc?.powerProductId > 0) {
+                    Add(item.prefabDesc.powerProductId);
+                }
             }
             changed = before != available.Count;
         } while (changed);

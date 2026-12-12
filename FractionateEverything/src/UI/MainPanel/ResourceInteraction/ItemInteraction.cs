@@ -28,6 +28,7 @@ public static class ItemInteraction {
     private const int ColumnCount = 8;
     private const int ItemsPerPage = RowCount * ColumnCount;
     private const int FilterColumnCount = 4;
+    private const float RefreshInterval = 0.15f;
     private static readonly (EItemType type, string labelKey)[] ItemTypeFilters = [
         (EItemType.Resource, "自然资源"),
         (EItemType.Material, "材料"),
@@ -51,7 +52,6 @@ public static class ItemInteraction {
     private static readonly HashSet<int> FractionateGroupItemIds =
         new(FractionateGroupItemIdGroups.SelectMany(group => group));
 
-    private static RectTransform window;
     private static RectTransform tab;
 
     private static ConfigEntry<bool> ShowNotStoredItemEntry;
@@ -69,6 +69,13 @@ public static class ItemInteraction {
     private static Text _capacityText;
     private static readonly MyImageButton[] expansionIcons = new MyImageButton[6];
     private static readonly Text[] expansionLabels = new Text[6];
+    private static ItemProto[] sortedItems;
+    private static ItemProto[] itemCatalog;
+    private static readonly List<(ItemProto item, long count)> displayItems = [];
+    private static float nextRefresh;
+    private static (int mask, int language)? renderedExpansion;
+    private static (int itemId, long count, long capacity, int language)? renderedCapacity;
+    private static (int page, int total, int language)? renderedPage;
     private static bool ShowNotStoredItem => ShowNotStoredItemEntry.Value;
 
     public static void LoadConfig(ConfigFile configFile) {
@@ -81,9 +88,12 @@ public static class ItemInteraction {
     }
 
     public static void CreateUI(MyWindow wnd, RectTransform trans) {
-        window = trans;
         tab = trans;
         CreateUIInternal(wnd, trans);
+        nextRefresh = 0f;
+        renderedExpansion = null;
+        renderedCapacity = null;
+        renderedPage = null;
     }
 
     private static void CreateUIInternal(MyWindow wnd, RectTransform parent) {
@@ -162,7 +172,8 @@ public static class ItemInteraction {
         for (int i = 0; i < expansionIcons.Length; i++) {
             int index = i;
             nodes.Add(Grid(pos: (0, i), rows: [Px(30f), Px(20f)], children: [
-                ImageButtonNode(size: 28f, onBuilt: button => expansionIcons[index] = button,
+                ImageButtonNode(proto: LDB.items.Select(MainProgressMatrixIds[i]), size: 28f,
+                    onBuilt: button => expansionIcons[index] = button,
                     pos: (0, 0), objectName: $"expansion-matrix-{i}"),
                 TextNode("", fontSize: 10, anchor: TextAnchor.MiddleCenter,
                     onBuilt: text => expansionLabels[index] = text, pos: (1, 0), objectName: $"expansion-state-{i}"),
@@ -174,8 +185,12 @@ public static class ItemInteraction {
     private static IReadOnlyList<LayoutNode> BuildFilterNodes() {
         var nodes = new List<LayoutNode> {
             CheckBoxNode(ShowNotStoredItemEntry, "显示未存储的物品",
+                onBuilt: cb => cb.OnChecked += () => RefreshUI(force: true),
                 pos: (0, 0), span: (1, 2), objectName: "item-interaction-show-empty"),
-            ButtonNode("FE.Metadata.Exchange", onClick: MetadataExchangeSync.Request,
+            ButtonNode("FE.Metadata.Exchange", onClick: () => {
+                MetadataExchangeSync.Request();
+                RefreshUI(force: true);
+            },
                 onBuilt: button => {
                     _metadataExchangeButton = button;
                     button.tips.tipTitle = "FE.Metadata.Exchange".Translate();
@@ -195,6 +210,7 @@ public static class ItemInteraction {
                     cb.OnChecked += () => {
                         SaveSelectedFilterMask();
                         _currentPage = 0;
+                        RefreshUI(force: true);
                     };
                 },
                 pos: (row + 1, col), objectName: $"item-interaction-filter-{filterIndex}"));
@@ -206,6 +222,7 @@ public static class ItemInteraction {
                 cb.OnChecked += () => {
                     SaveSelectedFilterMask();
                     _currentPage = 0;
+                    RefreshUI(force: true);
                 };
             },
             pos: (3, 3), objectName: "item-interaction-filter-fractionate"));
@@ -231,7 +248,7 @@ public static class ItemInteraction {
                 nodes.Add(ImageButtonNode(size: 40f,
                     onBuilt: btn => {
                         btnItems[r, c] = btn
-                            .WithTakeItemClickEvent()
+                            .WithClickEvent(() => MoveItem(btn, true), () => MoveItem(btn, false))
                             .WithDeselectOnHover(true, () => SelectedItemID = 0);
                     },
                     pos: (r, c), objectName: $"item-interaction-item-{r}-{c}"));
@@ -241,10 +258,22 @@ public static class ItemInteraction {
         return nodes;
     }
 
-    public static void UpdateUI() {
+    private static void MoveItem(MyImageButton button, bool leftClick) {
+        ClickToMoveModDataItem(button.ProtoID, leftClick);
+        RefreshUI(force: true);
+    }
+
+    public static void UpdateUI() => RefreshUI(force: false);
+
+    private static void RefreshUI(bool force) {
         if (tab == null || !tab.gameObject.activeInHierarchy) {
             return;
         }
+
+        float now = Time.unscaledTime;
+        int language = Localization.CurrentLanguageIndex;
+        if (!force && now < nextRefresh && renderedPage?.language == language) { return; }
+        nextRefresh = now + RefreshInterval;
 
         _metadataExchangeButton.button.interactable = GetModDataItemCount(IFE实体元数据) > 0;
         List<(ItemProto item, long count)> items = GetDisplayItems();
@@ -275,22 +304,38 @@ public static class ItemInteraction {
             btnItems[row, col].gameObject.SetActive(false);
         }
 
+        UpdateSummary(hoveredItemId, language);
+        UpdatePagination(totalPages, language);
+    }
+
+    private static void UpdateSummary(int hoveredItemId, int language) {
         int activeMatrices = SubspaceExpansion.GetActiveMatrixMask();
-        for (int stage = 0; stage < expansionIcons.Length; stage++) {
-            bool active = (activeMatrices & (1 << stage)) != 0;
-            expansionIcons[stage].Proto = LDB.items.Select(MainProgressMatrixIds[stage]);
-            expansionIcons[stage].Selected = active;
-            expansionLabels[stage].text = active ? "FE.Storage.Active".Translate() : "";
+        var expansion = (activeMatrices, language);
+        if (renderedExpansion != expansion) {
+            renderedExpansion = expansion;
+            string activeLabel = "FE.Storage.Active".Translate();
+            for (int stage = 0; stage < expansionIcons.Length; stage++) {
+                bool active = (activeMatrices & (1 << stage)) != 0;
+                expansionIcons[stage].Selected = active;
+                string label = active ? activeLabel : string.Empty;
+                if (expansionLabels[stage].text != label) { expansionLabels[stage].text = label; }
+            }
         }
+
+        long count = hoveredItemId > 0 ? GetModDataItemCount(hoveredItemId) : 0;
+        long capacity = hoveredItemId == 0 ? 0 : GrowthTechnologyManager.UltimateCapacity ? -1 : GetItemCapacity(hoveredItemId);
+        var summary = (hoveredItemId, count, capacity, language);
+        if (renderedCapacity == summary) { return; }
+        renderedCapacity = summary;
         _capacityText.text = (hoveredItemId > 0
-            ? string.Format("FE.Storage.ItemCapacity".Translate(), LDB.items.Select(hoveredItemId)?.name ?? "?", GetModDataItemCount(hoveredItemId),
-                GrowthTechnologyManager.UltimateCapacity ? "∞" : GetItemCapacity(hoveredItemId).ToString("N0"))
+            ? string.Format("FE.Storage.ItemCapacity".Translate(), LDB.items.Select(hoveredItemId)?.name ?? "?", count,
+                capacity < 0 ? "∞" : capacity.ToString("N0"))
             : "以下物品在分馏亚空间的存储量为：".Translate()).WithColor(Gray);
-        UpdatePagination(totalPages);
     }
 
     private static void SearchSpecifiedItem(float y) {
         ClearAllGroupFilters();
+        RefreshUI(force: true);
 
         //物品选取窗口左上角的X值（anchoredPosition是中心点）
         float popupX = tab.anchoredPosition.x - tab.rect.width / 2;
@@ -308,13 +353,20 @@ public static class ItemInteraction {
             if (index >= 0) {
                 _currentPage = index / ItemsPerPage;
             }
+            RefreshUI(force: true);
         }, true, item => true);
     }
 
     private static List<(ItemProto item, long count)> GetDisplayItems() {
-        List<(ItemProto, long)> itemCountList = [];
+        ItemProto[] catalog = LDB.items.dataArray;
+        if (!ReferenceEquals(itemCatalog, catalog)) {
+            sortedItems = catalog.OrderBy(item => itemValue[item.ID]).ToArray();
+            itemCatalog = catalog;
+        }
+        displayItems.Clear();
         bool hasSelectedFilter = HasSelectedGroupFilter();
-        foreach (ItemProto item in LDB.items.dataArray) {
+        bool showNotStored = ShowNotStoredItem;
+        foreach (ItemProto item in sortedItems) {
             long count = GetModDataItemCount(item.ID);
             bool inFractionateGroup = FractionateGroupItemIds.Contains(item.ID);
             bool matchFractionateGroup = _fractionateGroupCheckBox != null
@@ -327,12 +379,12 @@ public static class ItemInteraction {
             if (!ShouldDisplayItemByFilter(item, matchFractionateGroup, hasSelectedFilter)) {
                 continue;
             }
-            if (!matchFractionateGroup && count <= 0 && !ShowNotStoredItem) {
+            if (!matchFractionateGroup && count <= 0 && !showNotStored) {
                 continue;
             }
-            itemCountList.Add((item, count));
+            displayItems.Add((item, count));
         }
-        return itemCountList.OrderBy(tuple => itemValue[tuple.Item1.ID]).ToList();
+        return displayItems;
     }
 
     /// <summary>
@@ -413,13 +465,18 @@ public static class ItemInteraction {
             return;
         }
         _currentPage--;
+        RefreshUI(force: true);
     }
 
     private static void NextPage() {
         _currentPage++;
+        RefreshUI(force: true);
     }
 
-    private static void UpdatePagination(int totalPages) {
+    private static void UpdatePagination(int totalPages, int language) {
+        var page = (_currentPage, totalPages, language);
+        if (renderedPage == page) { return; }
+        renderedPage = page;
         if (_pageIndicator != null) {
             _pageIndicator.text = string.Format("第{0}页 / 共{1}页".Translate(), _currentPage + 1, totalPages);
         }
@@ -445,6 +502,7 @@ public static class ItemInteraction {
         SelectedItemID = 0;
         _currentPage = 0;
         ClearAllGroupFilters();
+        nextRefresh = 0f;
     }
 
     #endregion

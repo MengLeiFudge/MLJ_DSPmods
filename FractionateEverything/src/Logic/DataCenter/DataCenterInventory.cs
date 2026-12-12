@@ -97,14 +97,27 @@ public static class DataCenterInventory {
 
     public static void IntoOtherSave() {
         lock (centerItemCount) {
-            Array.Clear(centerItemCount, 0, centerItemCount.Length);
-            Array.Clear(centerItemInc, 0, centerItemInc.Length);
-            ManualExtractCount = 0;
-            ManualUploadCount = 0;
-            SubspaceExpansion.IntoOtherSave();
+            ResetInventoryFieldsUnlocked();
             MaterialLeases.ClearWorld();
-            snapshotDirty = false;
         }
+    }
+
+    /// <summary>
+    /// 仅清空亚空间快照相关的库存与统计字段，保留联机客户端活跃的取料租约。
+    /// </summary>
+    internal static void ResetForMultiplayerSnapshot() {
+        lock (centerItemCount) {
+            ResetInventoryFieldsUnlocked();
+        }
+    }
+
+    private static void ResetInventoryFieldsUnlocked() {
+        Array.Clear(centerItemCount, 0, centerItemCount.Length);
+        Array.Clear(centerItemInc, 0, centerItemInc.Length);
+        ManualExtractCount = 0;
+        ManualUploadCount = 0;
+        SubspaceExpansion.IntoOtherSave();
+        snapshotDirty = false;
     }
 
     /// <summary>
@@ -251,13 +264,18 @@ public static class DataCenterInventory {
         newCount = 0;
         count = Math.Max(0L, count);
         inc = Math.Max(0L, Math.Min(inc, MaxIncForCount(count)));
-        if (count == 0 || itemId <= 0 || itemId >= centerItemCount.Length || LDB.items.Select(itemId) == null) {
+        if (count == 0 || (uint)itemId >= (uint)centerItemCount.Length || itemId == 0) {
             return new(count, inc, 0, 0);
         }
         if (itemId == I沙土) {
-            long stored = Math.Min(count, long.MaxValue - GameMain.mainPlayer.sandCount);
-            GameMain.mainPlayer.sandCount += stored;
-            return new(count, inc, stored, 0);
+            lock (centerItemCount) {
+                long stored = Math.Min(count, long.MaxValue - GameMain.mainPlayer.sandCount);
+                GameMain.mainPlayer.sandCount += stored;
+                return new(count, inc, stored, 0);
+            }
+        }
+        if (!IsUploadableItem(itemId)) {
+            return new(count, inc, 0, 0);
         }
         lock (centerItemCount) {
             long capacity = source == StorageSource.Manual ? long.MaxValue : GetItemCapacity(itemId);
@@ -323,6 +341,26 @@ public static class DataCenterInventory {
         }
     }
 
+    private static readonly double[] itemBaseCapacityCache = new double[12000];
+    private static readonly float[] itemBaseCapacityCachedValue = new float[12000];
+
+    private static double GetItemBaseCapacity(int itemId) {
+        float currentValue = itemValue[itemId];
+        double cached = Volatile.Read(ref itemBaseCapacityCache[itemId]);
+        if (cached > 0d && Volatile.Read(ref itemBaseCapacityCachedValue[itemId]) == currentValue) {
+            return cached;
+        }
+        ItemProto item = LDB.items.Select(itemId);
+        int stackSize = Math.Max(1, item?.StackSize ?? 1);
+        double baseline = 10d * stackSize;
+        if (item?.BuildMode == 0 && currentValue > 0f && currentValue < maxValue) {
+            baseline = Math.Max(baseline, 10000d / Math.Max(1d, Math.Log10(currentValue + 1d)));
+        }
+        Volatile.Write(ref itemBaseCapacityCachedValue[itemId], currentValue);
+        Volatile.Write(ref itemBaseCapacityCache[itemId], baseline);
+        return baseline;
+    }
+
     /// <summary>
     /// 按价值折算基础件数并乘永久容量倍率，建筑和未知估值保留十组底线。
     /// </summary>
@@ -335,13 +373,7 @@ public static class DataCenterInventory {
         if (GrowthTechnologyManager.UltimateCapacity) {
             return long.MaxValue / 10L;
         }
-        ItemProto item = LDB.items.Select(itemId);
-        int stackSize = Math.Max(1, item?.StackSize ?? 1);
-        double baseline = 10d * stackSize;
-        double value = itemValue[itemId];
-        if (item?.BuildMode == 0 && value > 0 && value < maxValue) {
-            baseline = Math.Max(baseline, 10000d / Math.Max(1d, Math.Log10(value + 1d)));
-        }
+        double baseline = GetItemBaseCapacity(itemId);
         return (long)Math.Min(long.MaxValue / 10d, Math.Floor(baseline * SubspaceExpansion.CapacityScale));
     }
 
@@ -389,6 +421,20 @@ public static class DataCenterInventory {
         }
     }
 
+    /// <summary>无锁读取亚空间单物品数量快照，供高频只读计数场景避免与工厂/交互站线程争锁。</summary>
+    internal static long GetModDataItemCountFast(int itemId) {
+        if (itemId == I沙土) {
+            if (GameMain.data?.history != null && GameMain.data.history.HasFeatureKey(1100001) && GameMain.sandboxToolsEnabled) {
+                return long.MaxValue;
+            }
+            return GameMain.mainPlayer?.sandCount ?? 0L;
+        }
+        if ((uint)itemId >= (uint)centerItemCount.Length || itemId == 0) {
+            return 0L;
+        }
+        return Volatile.Read(ref centerItemCount[itemId]);
+    }
+
     /// <summary>可供取物的自由库存；装配预留仍留在仓储中，但不再计入可用材料。</summary>
     public static long GetAvailableItemCount(int itemId, out long inc) {
         inc = 0;
@@ -397,9 +443,7 @@ public static class DataCenterInventory {
         lock (centerItemCount) {
             long free = centerItemCount[itemId];
             if (free == 0) { return 0; }
-            long total = centerItemCount[itemId], points = centerItemInc[itemId];
-            inc = points / total >= 4 ? split_inc(ref total, ref points, free)
-                : Math.Min(points, SaturatingMulNonNegative(free, 4));
+            inc = centerItemInc[itemId];
             return free;
         }
     }

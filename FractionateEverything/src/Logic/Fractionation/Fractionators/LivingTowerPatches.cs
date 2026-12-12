@@ -34,9 +34,12 @@ public static class LivingTowerPatches {
     [HarmonyPatch(typeof(ConstructionModuleComponent), nameof(ConstructionModuleComponent.PreLaunchDrone))]
     private static void ConstructionModule_PreLaunchDrone_Prefix(ConstructionModuleComponent __instance,
         PlanetFactory factory) {
-        if (__instance.repairTargets == null) { return; }
-        for (int i = __instance.repairTargets.Length - 1; i >= 0; i--) {
-            int id = __instance.repairTargets[i].objectId;
+        var targets = __instance.repairTargets;
+        if (targets == null || targets.Length == 0 || targets[0].objectId == 0) { return; }
+        int end = 0;
+        while (end < targets.Length && targets[end].objectId != 0) { end++; }
+        for (int i = end - 1; i >= 0; i--) {
+            int id = targets[i].objectId;
             if (id <= 0 || id >= factory.constructionSystem.constructStats.buffer.Length) { continue; }
             ref ConstructStat stat = ref factory.constructionSystem.constructStats.buffer[id];
             if (!IsAdvancedTowerEntity(factory, stat.entityId)) { continue; }

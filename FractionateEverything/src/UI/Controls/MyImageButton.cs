@@ -35,6 +35,7 @@ public class MyImageButton : MonoBehaviour {
     public bool Selected {
         get => _selected;
         set {
+            if (_selected == value) return;
             _selected = value;
             backgroundImage.color = _selected ? selectedColor : normalColor;
             // 通知按钮组
@@ -48,6 +49,7 @@ public class MyImageButton : MonoBehaviour {
     public Proto Proto {
         get => _proto;
         set {
+            if (ReferenceEquals(_proto, value)) return;
             if (value is ItemProto item) {
                 _proto = value;
                 Sprite sprite = item.iconSprite;
@@ -219,6 +221,8 @@ public class MyImageButton : MonoBehaviour {
         return this;
     }
 
+    private long? _lastCount;
+
     private void SetCountText(string countStr) {
         if (countText == null) {
             return;
@@ -229,18 +233,23 @@ public class MyImageButton : MonoBehaviour {
     }
 
     public void SetCount(long count) {
+        if (_lastCount == count) return;
+        _lastCount = count;
         SetCountText(count.FormatKMG());
     }
 
     public void SetCount(float count) {
+        _lastCount = null;
         SetCountText(count.FormatF());
     }
 
     public void SetCount(double count) {
+        _lastCount = null;
         SetCountText(count.FormatD());
     }
 
     public void ClearCountText() {
+        _lastCount = null;
         SetCountText(null);
     }
 

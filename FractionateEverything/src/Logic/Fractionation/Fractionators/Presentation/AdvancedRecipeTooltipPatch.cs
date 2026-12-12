@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
+using System.Runtime.CompilerServices;
 
 using HarmonyLib;
 using UnityEngine;
@@ -17,14 +18,23 @@ namespace FE.Logic.Fractionation.Fractionators.Presentation;
 
 /// <summary>用运行配方显示成功轮数值与原版加速说明，保持普通配方提示。</summary>
 public static class AdvancedRecipeTooltipPatch {
+    private static readonly ConditionalWeakTable<UIRecipeEntry, Text[]> CandidateChanceTexts = new();
+
     [HarmonyPostfix]
     [HarmonyPatch(typeof(UIRecipeEntry), nameof(UIRecipeEntry.SetRecipe))]
     private static void UIRecipeEntry_SetRecipe_Postfix(UIRecipeEntry __instance, RecipeProto recipe) {
-        foreach (var icon in __instance.icons) {
-            Transform chance = icon.transform.Find("fe-candidate-chance");
-            if (chance != null) { chance.gameObject.SetActive(false); }
-        }
         WorldviewRecipe advanced = AdvancedRecipeCatalog.GetRecipe(recipe.ID);
+        bool showChances = advanced?.Kind == WorldviewRecipeKind.Replacement;
+        int visibleChances = showChances ? Math.Min(7, Math.Min(advanced.ProductArray.Length,
+            Math.Min(__instance.countTexts.Length, __instance.icons.Length))) : 0;
+        CandidateChanceTexts.TryGetValue(__instance, out Text[] chances);
+        if (chances != null) {
+            for (int i = visibleChances; i < chances.Length; i++) {
+                if (chances[i] != null) { chances[i].gameObject.SetActive(false); }
+            }
+        } else if (visibleChances > 0) {
+            chances = CandidateChanceTexts.GetValue(__instance, static entry => new Text[entry.icons.Length]);
+        }
         if (advanced == null) { return; }
         int buildingId = GetBuildingId(advanced);
         int slot = 0;
@@ -33,11 +43,11 @@ public static class AdvancedRecipeTooltipPatch {
             if (slot >= 7 || slot >= __instance.countTexts.Length) { break; }
             Text count = __instance.countTexts[slot++];
             count.text = advanced.GetOutputPerSuccess(output).ToString("0.###");
-            if (advanced.Kind == WorldviewRecipeKind.Replacement) {
-                Transform icon = __instance.icons[slot - 1].transform;
-                Text chance = icon.Find("fe-candidate-chance")?.GetComponent<Text>();
+            if (slot <= visibleChances) {
+                Text chance = chances[slot - 1];
                 if (chance == null) {
-                    chance = UnityEngine.Object.Instantiate(count, icon);
+                    chance = UnityEngine.Object.Instantiate(count, __instance.icons[slot - 1].transform);
+                    chances[slot - 1] = chance;
                     chance.name = "fe-candidate-chance";
                     chance.rectTransform.anchorMin = chance.rectTransform.anchorMax = new Vector2(0f, 1f);
                     chance.rectTransform.pivot = new Vector2(0f, 1f);

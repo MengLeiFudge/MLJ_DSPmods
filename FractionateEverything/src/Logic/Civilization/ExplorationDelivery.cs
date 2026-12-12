@@ -85,14 +85,19 @@ public static partial class ExplorationManager {
         }
     }
 
+    private static void ResetDeliverySession() {
+        deliveryGalaxy = null;
+        notifiedDeliveryMark = completedLocalDeliveryMark = 0;
+        notifiedDeliveryRemaining = -1;
+    }
+
     /// <summary>按秒寻找当前交付节点；只有进入或差额变化时提示，不在原地重复弹窗。</summary>
     private static void ProcessAutomaticDelivery() {
         Player player = GameMain.mainPlayer;
         if (player?.package == null) { return; }
         if (!ReferenceEquals(deliveryGalaxy, GameMain.galaxy)) {
+            ResetDeliverySession();
             deliveryGalaxy = GameMain.galaxy;
-            notifiedDeliveryMark = completedLocalDeliveryMark = 0;
-            notifiedDeliveryRemaining = -1;
         }
         if (MemoryDeliverySync.PumpPending()) { return; }
         if (!player.isAlive || player.respawning) { notifiedDeliveryMark = 0; return; }

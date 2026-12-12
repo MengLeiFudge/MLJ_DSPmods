@@ -69,30 +69,11 @@ public static class BasicAnalysisTower {
     /// <summary>
     /// 应用该分馏塔的模型材质和颜色配置。
     /// </summary>
-    public static void SetMaterial() {
-        Material m_main = new(model.prefabDesc.lodMaterials[0][0]) { color = color };
-        Material m_black = model.prefabDesc.lodMaterials[0][1];
-        Material m_glass = model.prefabDesc.lodMaterials[0][2];
-        Material m_glass1 = model.prefabDesc.lodMaterials[0][3];
-        Material m_lod = new(model.prefabDesc.lodMaterials[1][0]) { color = color };
-        Material m_lod2 = new(model.prefabDesc.lodMaterials[2][0]) { color = color };
-        model.prefabDesc.materials = [m_main, m_black];
-        model.prefabDesc.lodMaterials = [
-            [m_main, m_black, m_glass, m_glass1],
-            [m_lod, m_black, m_glass, m_glass1],
-            [m_lod2, m_black, m_glass, m_glass1],
-            null,
-        ];
-    }
+    public static void SetMaterial() => FractionatorManager.ApplyTowerMaterial(model, color);
 
     /// <summary>
     /// 按当前固定原型参数刷新该分馏塔的生命值和能耗。
     /// </summary>
-    public static void UpdateHpAndEnergy() {
-        ModelProto fractionatorModel = LDB.models.Select(M分馏塔);
-        model.HpMax = fractionatorModel.HpMax;
-        workEnergyPerTick = (long)(fractionatorModel.prefabDesc.workEnergyPerTick * EnergyRatio);
-        idleEnergyPerTick = (long)(fractionatorModel.prefabDesc.idleEnergyPerTick * EnergyRatio);
-    }
+    public static void UpdateHpAndEnergy() => FractionatorManager.ApplyTowerHpAndEnergy(model, EnergyRatio, disableHpRecover: false);
 
 }

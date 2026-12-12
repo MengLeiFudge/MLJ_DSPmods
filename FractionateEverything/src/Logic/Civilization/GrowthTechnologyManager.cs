@@ -106,8 +106,12 @@ public static class GrowthTechnologyManager {
     /// <summary>获取高级转化塔特质科技等级，范围 0..6。</summary>
     public static int AdvancedConversionTraitLevel => Volatile.Read(ref conversionTraitLevel);
 
+    /// <summary>堆叠节点已按静态表完成一次配置；后续外部改表由 FinalizeResearchCosts 重算。</summary>
+    private static bool stackProgressionConfigured;
+
     /// <summary>配置紫糖两级与绿糖三级堆叠，五个稳定身份连续排列。</summary>
     public static void ConfigureStackProgression() {
+        if (stackProgressionConfigured && StackTechs[1] != null && StackTechs[5] != null) { return; }
         for (int level = 1; level <= 5; level++) {
             TechProto tech = StackTechs[level] ?? LDB.techs.Select(TFE分馏堆叠成长 + level);
             if (tech == null) { continue; }
@@ -118,13 +122,14 @@ public static class GrowthTechnologyManager {
             tech.MaxLevel = tech.Level;
             tech.PreTechs = level == 1 ? [] : [TFE分馏堆叠成长 + level - 1];
             ResearchCosts[tech.ID] = (stage, budget, increment);
-            MatrixResearchCosts.Apply(tech, stage, budget, increment);
+            MatrixResearchCosts.Apply(tech, stage, budget, increment, includePrerequisites: false);
             ApplyGrowthPrerequisites(tech);
             GrowthTechPositions[tech.ID] = (3, level - 1);
             tech.Position = GetGrowthTechPosition(3, level - 1);
             tech.IsHiddenTech = true;
             tech.IsObsolete = false;
         }
+        stackProgressionConfigured = true;
         RefreshStackTechLinks();
     }
 
@@ -167,7 +172,8 @@ public static class GrowthTechnologyManager {
         if (IsTaskTechnology(techId)) {
             return ResearchManager.CurrentMatrixStage >= AbilityTasks.GetStage(techId) || GameMain.history?.TechUnlocked(techId) == true;
         }
-        if (!IsTechnologyNodeActive(techId) || !TryGetTechnologyContentId(techId, out string contentId)) {
+        // 内容判断是纯 switch，先排除非 FE 节点，避免原型查表。
+        if (!TryGetTechnologyContentId(techId, out string contentId) || !IsTechnologyNodeActive(techId)) {
             return false;
         }
         if (techId is TFE行星内物流交互 or TFE星际物流交互) {
@@ -185,8 +191,9 @@ public static class GrowthTechnologyManager {
     /// <returns>满足原版物流资格或当前矩阵阶段及全部前置、但尚未恢复的节点为true。</returns>
     public static bool IsTechnologyPreview(int techId) {
         GameHistoryData history = GameMain.history;
-        if (history == null || !IsTechnologyNodeActive(techId) || !TryGetTechnologyContentId(techId, out string contentId)
-            || IsTaskTechnology(techId) || history.TechUnlocked(techId) || IsTechnologyDiscovered(techId)) {
+        if (history == null || !TryGetTechnologyContentId(techId, out string contentId)
+            || !IsTechnologyNodeActive(techId) || IsTaskTechnology(techId) || history.TechUnlocked(techId)
+            || IsTechnologyDiscovered(techId)) {
             return false;
         }
         if (techId is TFE行星内物流交互 or TFE星际物流交互) {
@@ -195,8 +202,19 @@ public static class GrowthTechnologyManager {
         TechProto tech = LDB.techs.Select(techId);
         int stage = GetResearchStage(techId);
         return stage > 0 && stage <= ResearchManager.CurrentMatrixStage
-            && (tech.PreTechs == null || tech.PreTechs.All(history.TechUnlocked))
-            && (tech.PreTechsImplicit == null || tech.PreTechsImplicit.All(history.TechUnlocked));
+            && AreAllUnlocked(tech.PreTechs, history) && AreAllUnlocked(tech.PreTechsImplicit, history);
+    }
+
+    /// <summary>逐个核对前置科技是否已完成，避免界面刷新时分配委托。</summary>
+    /// <param name="techIds">显式或隐式前置身份。</param>
+    /// <param name="history">当前存档历史。</param>
+    /// <returns>全部完成或没有前置时为true。</returns>
+    private static bool AreAllUnlocked(int[] techIds, GameHistoryData history) {
+        if (techIds == null) { return true; }
+        foreach (int techId in techIds) {
+            if (!history.TechUnlocked(techId)) { return false; }
+        }
+        return true;
     }
 
     /// <summary>
@@ -398,7 +416,8 @@ public static class GrowthTechnologyManager {
         tech.Level = levelDefinition.Level;
         tech.MaxLevel = levelDefinition.MaxLevel;
         ResearchCosts[tech.ID] = (stage, matrixCost, levelDefinition.LinearCostIncrement);
-        MatrixResearchCosts.Apply(tech, stage, matrixCost, levelDefinition.LinearCostIncrement);
+        MatrixResearchCosts.Apply(tech, stage, matrixCost, levelDefinition.LinearCostIncrement,
+            includePrerequisites: false);
         ApplyGrowthPrerequisites(tech);
         tech.AddItems = [];
         tech.AddItemCounts = [];
@@ -421,6 +440,7 @@ public static class GrowthTechnologyManager {
 
     /// <summary>在其他模组改表结束后刷新成本、矩阵前置和物流科技的依赖关系。</summary>
     public static void FinalizeResearchCosts() {
+        MatrixResearchCosts.InvalidatePrerequisiteCache();
         foreach (var entry in ResearchCosts) {
             TechProto tech = LDB.techs.Select(entry.Key);
             MatrixResearchCosts.Apply(tech, entry.Value.Stage, entry.Value.Budget, entry.Value.Increment);
@@ -473,15 +493,29 @@ public static class GrowthTechnologyManager {
         foreach (int techId in affectedTechIds) {
             LDB.techs.Select(techId)?.Preload2();
         }
+        // 一次遍历原版科技目录建立后置关系，避免为每个受影响前置重复扫描全表。
+        HashSet<int> affected = [.. affectedTechIds];
+        Dictionary<int, List<int>> postsByPrerequisite = [];
+        foreach (TechProto candidate in LDB.techs.dataArray) {
+            if (candidate?.IsObsolete != false || candidate.PreTechs == null) { continue; }
+            foreach (int prerequisiteId in candidate.PreTechs) {
+                if (!affected.Contains(prerequisiteId)) { continue; }
+                if (!postsByPrerequisite.TryGetValue(prerequisiteId, out List<int> posts)) {
+                    postsByPrerequisite[prerequisiteId] = posts = [];
+                }
+                posts.Add(candidate.ID);
+            }
+        }
         foreach (int techId in affectedTechIds) {
             TechProto prerequisite = LDB.techs.Select(techId);
             if (prerequisite == null) {
                 continue;
             }
-            prerequisite.postTechArray = LDB.techs.dataArray
-                .Where(candidate => candidate?.IsObsolete == false && candidate.PreTechs?.Contains(techId) == true)
-                .ToArray();
+            prerequisite.postTechArray = postsByPrerequisite.TryGetValue(techId, out List<int> posts)
+                ? posts.Select(id => LDB.techs.Select(id)).ToArray()
+                : [];
         }
+        TechnologyTreePatch.InvalidateManagedConnCache();
     }
 
     /// <summary>读取多级节点已经完成的等级，未研究节点的初始 curLevel 不算完成。</summary>

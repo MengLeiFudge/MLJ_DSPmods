@@ -1,4 +1,6 @@
-﻿using FE.Logic.Station;
+﻿using System.Threading;
+using FE.Logic.Station;
+using HarmonyLib;
 using NebulaAPI;
 using NebulaAPI.Networking;
 using NebulaAPI.Packets;
@@ -6,8 +8,26 @@ using static FE.Utils.Utils;
 
 namespace FE.Compatibility.Nebula;
 
-/// <summary>站点上传下载设置由主机合并单方向修改，并通过既有全量快照同步。</summary>
+/// <summary>站点上传下载设置由主机合并单方向修改，并通过文明快照中的槽位块同步。</summary>
 public static class StationModeSync {
+    private static int dirty;
+
+    internal static bool TakeDirty() => Interlocked.Exchange(ref dirty, 0) != 0;
+
+    internal static void Initialize() {
+        var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".StationModeSync");
+        var postfix = new HarmonyMethod(typeof(StationModeSync), nameof(MarkDirty));
+        harmony.Patch(AccessTools.Method(typeof(StationManager), nameof(StationManager.SetSlotModes)), postfix: postfix);
+        harmony.Patch(AccessTools.Method(typeof(StationManager), nameof(StationManager.RemoveSlotModes)), postfix: postfix);
+    }
+
+    // 蓝图粘贴和拆除也会改变槽位状态，沿现有站点入口收集变更。
+    private static void MarkDirty() {
+        if (NebulaMultiplayerModAPI.IsMultiplayerActive && !NebulaMultiplayerModAPI.IsClient) {
+            Volatile.Write(ref dirty, 1);
+        }
+    }
+
     /// <summary>提交当前窗口的单方向选项，不携带或修改库存。</summary>
     public static void Request(PlanetFactory factory, StationComponent station, int slot, bool upload, int value) {
         if (factory == null || station == null) { return; }
@@ -31,7 +51,10 @@ public static class StationModeSync {
         StationComponent station = factory.transport.stationPool[entity.stationId];
         if (station?.entityId != packet.Entity || packet.Slot < 0 || packet.Slot >= station.storage.Length) { return; }
         StationManager.ApplySlotDirection(packet.Planet, packet.Entity, packet.Slot, packet.Upload, packet.Value);
-        NebulaMultiplayerModAPI.BroadcastCivilizationState();
+        if (!TakeDirty()) { return; }
+        // 立即下发完整槽位块，也覆盖本秒尚未广播的站点变更。
+        NebulaMultiplayerModAPI.BroadcastCivilizationState(civilizationDirty: false, dataCenterDirty: false,
+            stationModesDirty: true);
     }
 }
 

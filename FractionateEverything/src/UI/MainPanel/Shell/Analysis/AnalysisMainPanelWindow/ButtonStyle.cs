@@ -362,10 +362,9 @@ public partial class AnalysisMainPanelWindow {
         uiButtonClickHandlers[button] = newHandler;
 
         if (button.button != null) {
+            // UIButton.OnPointerClick 与 Unity Button.OnPointerClick 会在同一次左键点击下独立触发，
+            // 仅保留 UIButton.onClick 避免点击双触发并确保拖拽防误触生效。
             button.button.onClick.RemoveAllListeners();
-            if (onClick != null) {
-                button.button.onClick.AddListener(() => onClick());
-            }
         }
     }
 
@@ -455,25 +454,6 @@ public partial class AnalysisMainPanelWindow {
             }
 
             button.highlighted = i == selectedSubpageIndex;
-        }
-    }
-
-    private void RefreshSwitchMainPanelButtonLabel() {
-        Transform buttonText = switchMainPanelButton?.transform.Find("button-text");
-        if (buttonText == null) {
-            return;
-        }
-
-        string label = MainWindow.GetSwitchMainPanelButtonLabel(FEMainPanelType.Analysis);
-        var localizer = buttonText.GetComponent<Localizer>();
-        if (localizer != null) {
-            localizer.stringKey = label;
-            localizer.translation = label.Translate();
-        }
-
-        var text = buttonText.GetComponent<Text>();
-        if (text != null) {
-            text.text = label.Translate();
         }
     }
 }

@@ -27,9 +27,47 @@ internal readonly struct StorageReceipt {
         Stored = stored;
         Converted = converted;
         Rejected = offered - stored - converted;
-        StoredInc = offered > 0 ? (long)((decimal)stored / offered * inc) : 0L;
-        long acceptedInc = offered > 0 ? (long)((decimal)(stored + converted) / offered * inc) : 0L;
-        ConvertedInc = acceptedInc - StoredInc;
-        RejectedInc = inc - acceptedInc;
+        if (offered <= 0L || inc <= 0L) {
+            StoredInc = 0L;
+            ConvertedInc = 0L;
+            RejectedInc = 0L;
+        } else if (stored == offered) {
+            StoredInc = inc;
+            ConvertedInc = 0L;
+            RejectedInc = 0L;
+        } else if (stored == 0L && converted == offered) {
+            StoredInc = 0L;
+            ConvertedInc = inc;
+            RejectedInc = 0L;
+        } else if (stored == 0L && converted == 0L) {
+            StoredInc = 0L;
+            ConvertedInc = 0L;
+            RejectedInc = inc;
+        } else {
+            long accepted = stored + converted;
+            StoredInc = ScaleIncFloor(inc, stored, offered);
+            long acceptedInc = ScaleIncFloor(inc, accepted, offered);
+            ConvertedInc = acceptedInc - StoredInc;
+            RejectedInc = inc - acceptedInc;
+        }
+    }
+
+    private static long ScaleIncFloor(long inc, long part, long total) {
+        if (part <= 0L || inc <= 0L || total <= 0L) {
+            return 0L;
+        }
+        if (part >= total) {
+            return inc;
+        }
+        long quotient = inc / total;
+        long remainder = inc % total;
+        if (total <= int.MaxValue) {
+            return quotient * part + (remainder * part) / total;
+        }
+        if (remainder <= 1_000_000_000_000L && part <= 1_000_000_000_000L) {
+            return quotient * part + (long)((decimal)remainder * part / total);
+        }
+        long scaled = quotient * part + (long)((decimal)remainder / total * part);
+        return Math.Min(inc, scaled);
     }
 }

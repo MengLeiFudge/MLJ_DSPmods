@@ -27,8 +27,8 @@ public static class FeatureSaveRegistry {
             ("UI", MainWindow.Import),
             ("Station", StationManager.Import)
         );
-        VanillaRecipeManager.SyncRuntimeStateAfterImport();
         CivilizationModule.AfterImport();
+        VanillaRecipeManager.RefreshComputedTimes();
     }
 
     public static void Export(BinaryWriter w) {
@@ -42,13 +42,13 @@ public static class FeatureSaveRegistry {
         );
     }
 
-    public static void IntoOtherSave() {
+    public static void IntoOtherSave(bool forImport = false) {
         RecipeManager.IntoOtherSave();
-        VanillaRecipeManager.IntoOtherSave();
         StackingManager.IntoOtherSave();
         FractionatorManager.IntoOtherSave();
         DataCenterInventory.IntoOtherSave();
         CivilizationModule.IntoOtherSave();
+        VanillaRecipeManager.IntoOtherSave(refreshExecuteData: !forImport);
         MainWindow.IntoOtherSave();
         StationManager.IntoOtherSave();
     }

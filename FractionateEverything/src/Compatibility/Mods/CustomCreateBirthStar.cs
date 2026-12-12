@@ -1,6 +1,5 @@
 ﻿using System.Reflection;
 using BepInEx.Bootstrap;
-using HarmonyLib;
 
 namespace FE.Compatibility.Mods;
 
@@ -18,8 +17,6 @@ public static class CustomCreateBirthStar {
             return;
         }
         assembly = pluginInfo.Instance.GetType().Assembly;
-        var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.CustomCreateBirthStar");
-        harmony.PatchAll(typeof(CustomCreateBirthStar));
         CheckPlugins.LogInfo("CustomCreateBirthStar Compat finish.");
     }
 }

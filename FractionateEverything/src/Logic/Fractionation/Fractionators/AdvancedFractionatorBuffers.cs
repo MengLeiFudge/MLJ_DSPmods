@@ -129,41 +129,63 @@ public static partial class AdvancedFractionatorRuntime {
     private static bool TryReceiveCargo(AdvancedFractionatorState state, WorldviewRecipe recipe,
         CargoTraffic cargoTraffic, int beltId, bool passthrough, bool hasFlowOutput) {
         CargoPath path = cargoTraffic.GetCargoPath(cargoTraffic.beltPool[beltId].segPathId);
-        // 窥看与拿起共用路径锁，按当前数量决定整批去向，不预留剩余件数。
+        int itemId;
+        int food;
+        int input;
+        bool needsCirculationSpace;
+        byte stack;
+        byte inc;
+        // 窥看与拿起共用路径锁，按当前数量决定整批去向；拿起货物后立即释放传送带锁再更新字典缓存。
         lock (path.buffer) {
             int cargoId = path.GetCargoIdAtRear();
             if (cargoId < 0) { return false; }
             Cargo incoming = cargoTraffic.container.cargoPool[cargoId];
-            int itemId = incoming.item;
+            itemId = incoming.item;
             int count = incoming.stack;
             if (itemId <= 0 || count <= 0) { return false; }
             bool reactionInput = !passthrough && recipe?.ContainsInput(itemId) == true;
-            // 矩阵兼作反应物时，只在断粮且没有备用时留一件点燃，后续货物优先进入配方。
-            int foodRoom = reactionInput ? state.DigestingEnergy <= 0d && SumCounts(state.Foods) == 0 ? 1 : 0
-                : Math.Max(0, FoodCapacity - SumCounts(state.Foods));
-            int food = CanTakeFood(state, itemId) ? Math.Min(count, foodRoom) : 0;
-            bool foreignFood = !reactionInput && IsFoodItem(itemId) && !CanTakeFood(state, itemId);
-            int input = !passthrough && !foreignFood && GetCount(state.Inputs, itemId) < GetInputCapacity(recipe, itemId)
+            bool isFood = IsFoodItem(itemId);
+            bool foreignFood = false;
+            food = 0;
+            if (isFood) {
+                bool canTakeFood = CanTakeFood(state, itemId);
+                if (canTakeFood) {
+                    int foodCount = SumCounts(state.Foods);
+                    // 矩阵兼作反应物时，只在断粮且没有备用时留一件点燃，后续货物优先进入配方。
+                    int foodRoom = reactionInput
+                        ? (state.DigestingEnergy <= 0d && foodCount == 0 ? 1 : 0)
+                        : Math.Max(0, FoodCapacity - foodCount);
+                    food = Math.Min(count, foodRoom);
+                } else {
+                    foreignFood = !reactionInput;
+                }
+            }
+            input = !passthrough && !foreignFood && GetCount(state.Inputs, itemId) < GetInputCapacity(recipe, itemId)
                 ? count - food : 0;
             int flow = count - food - input;
-            int flowCount = GetCount(state.FlowOutputs, itemId);
-            bool needsCirculationSpace = flow > 0 && flowCount >= OutputCapacity;
+            int flowCount = flow > 0 ? GetCount(state.FlowOutputs, itemId) : 0;
+            needsCirculationSpace = flow > 0 && flowCount >= OutputCapacity;
             if (needsCirculationSpace && (!hasFlowOutput || state.CirculationIntakePending
                 || flowCount + flow > MaximumBufferCapacity)) { return false; }
-            if (cargoTraffic.TryPickItemAtRear(beltId, itemId, null, out byte stack, out byte inc) <= 0) { return false; }
-            int remainingCount = stack;
-            int remainingInc = inc;
-            MoveIncoming(ref remainingCount, ref remainingInc, state.Foods, state.FoodInc, itemId, food);
-            if (input > 0) {
-                state.InputCargo.TryGetValue(itemId, out double cargo);
-                state.InputCargo[itemId] = cargo + input / (double)stack;
-                MoveIncoming(ref remainingCount, ref remainingInc, state.Inputs, state.InputInc, itemId, input);
-            }
-            MoveIncoming(ref remainingCount, ref remainingInc, state.FlowOutputs, state.FlowOutputInc, itemId, remainingCount);
-            state.CirculationIntakePending |= needsCirculationSpace;
-            state.SnapshotDirty = true;
-            return true;
+            if (cargoTraffic.TryPickItemAtRear(beltId, itemId, null, out stack, out inc) <= 0) { return false; }
         }
+
+        int remainingCount = stack;
+        int remainingInc = inc;
+        if (food > 0) {
+            MoveIncoming(ref remainingCount, ref remainingInc, state.Foods, state.FoodInc, itemId, food);
+        }
+        if (input > 0) {
+            state.InputCargo.TryGetValue(itemId, out double cargo);
+            state.InputCargo[itemId] = cargo + input / (double)stack;
+            MoveIncoming(ref remainingCount, ref remainingInc, state.Inputs, state.InputInc, itemId, input);
+        }
+        if (remainingCount > 0) {
+            MoveIncoming(ref remainingCount, ref remainingInc, state.FlowOutputs, state.FlowOutputInc, itemId, remainingCount);
+        }
+        state.CirculationIntakePending |= needsCirculationSpace;
+        state.SnapshotDirty = true;
+        return true;
     }
 
 }

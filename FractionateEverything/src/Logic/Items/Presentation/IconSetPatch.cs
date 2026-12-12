@@ -38,8 +38,8 @@ public static class IconSetPatch {
         __instance.signalIconIndexBuffer = new(60000, 4, ComputeBufferType.Default);
         __instance.itemIconDescBuffer = new(25000, 4, ComputeBufferType.Default);
         __instance.spriteIndexMap = new();
-        __instance.texture.SetPixels(new Color[4000000]);
-        __instance.texture.Apply();
+        __instance.texture.SetPixels32(new Color32[4000000]);
+        __instance.texture.Apply(false);
         List<TextIconMapping.IconConfig> iconConfigList = new();
         uint num1 = 0;
         ItemProto[] dataArray1 = LDB.items.dataArray;
@@ -98,6 +98,14 @@ public static class IconSetPatch {
                             80/*0x50*/, __instance.texture, 0, 0, num8 * 80/*0x50*/, num9 * 80/*0x50*/);
                     }
                     __instance.spriteIndexMap[iconSprite] = num7;
+                }
+                if (!string.IsNullOrEmpty(veinProto.IconTag)) {
+                    int num10 = (int)num7 % 25;
+                    int num11 = (int)num7 / 25;
+                    TextIconMapping.IconConfig iconConfig = new TextIconMapping.IconConfig(veinProto.name,
+                        veinProto.IconTag, new(num10 / 25f, num11 / 25f),
+                        new((num10 + 1) / 25f, (num11 + 1) / 25f), new(24f, 24f), true);
+                    iconConfigList.Add(iconConfig);
                 }
             }
             __instance.veinIconIndex[dataArray2[index].ID] = num7;

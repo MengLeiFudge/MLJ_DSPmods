@@ -11,6 +11,7 @@ namespace FE.Logic.Civilization;
 /// </summary>
 public static class PermanentProfileStore {
     private static ConfigEntry<string> completedWorlds;
+    private static GameDesc recordedWorld;
     private static readonly HashSet<string> CompletedWorldIds = new(StringComparer.Ordinal);
 
     /// <summary>已记录的独立世界数量，旧版是否玩过标记不参与计算。</summary>
@@ -20,6 +21,7 @@ public static class PermanentProfileStore {
     public static void Bind(ConfigFile config) {
         completedWorlds = config.Bind("Progression", "CompletedWorlds", "",
             "完成丰碑终局的世界身份；每个世界只计一次，本次更新前的游玩标记不计入通关次数。");
+        recordedWorld = null;
         CompletedWorldIds.Clear();
         foreach (string id in completedWorlds.Value.Split([';'], StringSplitOptions.RemoveEmptyEntries)) {
             CompletedWorldIds.Add(id);
@@ -34,14 +36,16 @@ public static class PermanentProfileStore {
             || GameMain.history?.createWithSandboxMode == true) {
             ResearchManager.DisqualifyCompletion();
         }
-        if (completedWorlds == null || game == null || !ResearchManager.CanRecordCompletion) { return false; }
+        if (completedWorlds == null || game == null || ReferenceEquals(recordedWorld, game)
+            || !ResearchManager.CanRecordCompletion) { return false; }
         string worldId = game.seedKey64.ToString(CultureInfo.InvariantCulture) + ":"
             + game.creationTime.Ticks.ToString(CultureInfo.InvariantCulture);
-        if (CompletedWorldIds.Contains(worldId)) { return false; }
+        if (CompletedWorldIds.Contains(worldId)) { recordedWorld = game; return false; }
         string value = string.Join(";", CompletedWorldIds.Append(worldId).OrderBy(id => id, StringComparer.Ordinal));
         completedWorlds.Value = value;
         completedWorlds.ConfigFile.Save();
         CompletedWorldIds.Add(worldId);
+        recordedWorld = game;
         CivilizationModule.QueueNotification("生命工业传承已记录".Translate());
         return true;
     }

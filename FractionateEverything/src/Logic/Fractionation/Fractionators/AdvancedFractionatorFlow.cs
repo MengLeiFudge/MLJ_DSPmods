@@ -12,6 +12,7 @@ public static partial class AdvancedFractionatorRuntime {
     /// <returns>主料已推进且能共同配对的完整轮数；是否允许反应由调用方检查。</returns>
     private static int AdvanceInputFlows(AdvancedFractionatorState state, WorldviewRecipe recipe, double speed,
         double cargoRate, bool passthrough) {
+        if (state.Inputs.Count == 0) { return 0; }
         double demand = 0d;
         foreach (var pair in state.Inputs) {
             if (pair.Value <= 0 || GetCount(state.FlowOutputs, pair.Key) >= OutputCapacity) { continue; }
@@ -48,7 +49,7 @@ public static partial class AdvancedFractionatorRuntime {
     }
 
     /// <summary>侧面输入带提供全塔共享的货物/秒上限；无输入带时允许手工库存按单带能力排空。</summary>
-    private static double GetInputCargoRate(FractionatorComponent fractionator, CargoTraffic traffic) {
+    private static double GetInputCargoRate(in FractionatorComponent fractionator, CargoTraffic traffic) {
         double rate = 0d;
         if (fractionator.belt1 > 0 && !fractionator.isOutput1) { rate += traffic.beltPool[fractionator.belt1].speed * 6d; }
         if (fractionator.belt2 > 0 && !fractionator.isOutput2) { rate += traffic.beltPool[fractionator.belt2].speed * 6d; }
@@ -57,6 +58,7 @@ public static partial class AdvancedFractionatorRuntime {
 
     /// <summary>未配对的已推进物原样侧流；正常主料留一轮储备，旧输入和堵塞直通不留储备。</summary>
     private static bool DrainUnpairedInputs(AdvancedFractionatorState state, WorldviewRecipe recipe, bool passthrough) {
+        if (state.Inputs.Count == 0) { return false; }
         bool moved = false;
         var pending = state.UnprocessedInputIds;
         pending.Clear();

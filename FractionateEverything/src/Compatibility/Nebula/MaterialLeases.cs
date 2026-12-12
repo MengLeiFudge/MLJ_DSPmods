@@ -2,7 +2,9 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Linq.Expressions;
 using System.Reflection;
+using System.Threading;
 using HarmonyLib;
 using FE.Logic.DataCenter;
 using NebulaAPI;
@@ -25,9 +27,12 @@ public static class MaterialLeases {
     private static readonly Dictionary<INebulaConnection, Dictionary<string, Lease>> host = [];
     private static readonly Dictionary<int, Lease> client = [];
     private static readonly HashSet<string> closed = [];
+    private static readonly Queue<string> closedOrder = [];
+    private const int MaximumClosedLeases = 4096;
+    private static int activeHostConnectionCount;
     private const int MaximumQuota = 1000000;
     private static bool ready;
-    private static PropertyInfo processingEnabled;
+    private static Func<object, bool> processingEnabled;
     private static FieldInfo pendingPackets;
 
     /// <summary>断线返还必须晚于Nebula排空既有可靠消息，不能凭超时提前收回可能已使用的额度。</summary>
@@ -35,9 +40,13 @@ public static class MaterialLeases {
         if (ready) { return; }
         Type processor = AccessTools.TypeByName("NebulaModel.Networking.Serialization.NebulaNetPacketProcessor");
         MethodInfo method = processor == null ? null : AccessTools.Method(processor, "ProcessPacketQueue");
-        processingEnabled = processor == null ? null : AccessTools.Property(processor, "EnablePacketProcessing");
+        PropertyInfo enabled = processor == null ? null : AccessTools.Property(processor, "EnablePacketProcessing");
         pendingPackets = processor == null ? null : AccessTools.Field(processor, "pendingPackets");
-        if (method == null || processingEnabled == null || pendingPackets == null) { LogWarning("未找到Nebula消息排空入口，客户端取料额度未启用。"); return; }
+        if (method == null || enabled?.GetGetMethod(true) == null || enabled.PropertyType != typeof(bool)
+            || pendingPackets == null) { LogWarning("未找到Nebula消息排空入口，客户端取料额度未启用。"); return; }
+        var instance = Expression.Parameter(typeof(object));
+        processingEnabled = Expression.Lambda<Func<object, bool>>(
+            Expression.Property(Expression.Convert(instance, processor), enabled), instance).Compile();
         new Harmony(PluginInfo.PLUGIN_GUID + ".MaterialLeases").Patch(method,
             prefix: new HarmonyMethod(typeof(MaterialLeases), nameof(CaptureDisconnected)),
             postfix: new HarmonyMethod(typeof(MaterialLeases), nameof(ReleaseDisconnected)));
@@ -45,8 +54,9 @@ public static class MaterialLeases {
     }
     private static void CaptureDisconnected(object __instance, out List<INebulaConnection> __state) {
         __state = null;
-        if (NebulaMultiplayerModAPI.IsClient || !ReferenceEquals(__instance, NebulaModAPI.MultiplayerSession?.Network?.PacketProcessor)
-            || processingEnabled.GetValue(__instance) is not true) { return; }
+        if (Volatile.Read(ref activeHostConnectionCount) == 0 || NebulaMultiplayerModAPI.IsClient
+            || !ReferenceEquals(__instance, NebulaModAPI.MultiplayerSession?.Network?.PacketProcessor)
+            || !processingEnabled(__instance)) { return; }
         lock (DataCenterInventory.centerItemCount) {
             if (host.Count == 0) { return; }
             foreach (INebulaConnection connection in host.Keys) {
@@ -58,7 +68,7 @@ public static class MaterialLeases {
         }
     }
     private static void ReleaseDisconnected(object __instance, List<INebulaConnection> __state) {
-        if (__state is not { Count: > 0 } || processingEnabled.GetValue(__instance) is not true
+        if (__state is not { Count: > 0 } || !processingEnabled(__instance)
             || pendingPackets.GetValue(__instance) is not System.Collections.ICollection queue) { return; }
         lock (queue) {
             if (queue.Count != 0) { return; }
@@ -68,6 +78,7 @@ public static class MaterialLeases {
                     foreach (Lease lease in leases.Values) { Refund(lease); }
                     host.Remove(connection);
                 }
+                Volatile.Write(ref activeHostConnectionCount, host.Count);
             }
         }
     }
@@ -91,6 +102,7 @@ public static class MaterialLeases {
         if (!ready || !NebulaMultiplayerModAPI.IsClient || !PackageAccessRules.TechItemInteractionUnlocked || count <= 0
             || item is <= 0 or >= 12000 || item == I沙土 || !LDB.items.Exist(item) || !PackageAccessRules.CanDownloadFromDataCenter(item)) { return; }
         MaterialLeasePacket request = null;
+        bool hasManual;
         lock (DataCenterInventory.centerItemCount) {
             if (!client.TryGetValue(item, out Lease lease)) {
                 lease = new() { Id = Guid.NewGuid().ToString("N"), Item = item, Sent = -300 };
@@ -99,6 +111,7 @@ public static class MaterialLeases {
             if (lease.Closing) { return; }
             lease.Touched = GameMain.gameTick;
             if (manual) { lease.Manual = Math.Min(MaximumQuota, count); }
+            hasManual = lease.Manual > 0;
             int desired = (int)Math.Min(MaximumQuota, lease.Spent + (long)Math.Max(count, Math.Max(1, LDB.items.Select(item).StackSize)));
             if (lease.Total < desired && GameMain.gameTick - lease.Sent >= 30) {
                 lease.Requested = Math.Max(lease.Requested, desired); lease.Sent = GameMain.gameTick;
@@ -106,7 +119,7 @@ public static class MaterialLeases {
             }
         }
         if (request != null) { Send(request); }
-        CompleteManual(item);
+        if (manual || hasManual) { CompleteManual(item); }
     }
 
     /// <summary>只能扣已授物料；不读取共享库存副本、不凭欠额发货，增产点随实际件数拆分。</summary>
@@ -145,26 +158,31 @@ public static class MaterialLeases {
     private static void Send(MaterialLeasePacket packet) => NebulaModAPI.MultiplayerSession.Network.SendPacket(packet);
 
     internal static void Pump() {
-        if (NebulaMultiplayerModAPI.IsClient) {
-            var outgoing = new List<MaterialLeasePacket>();
-            lock (DataCenterInventory.centerItemCount) {
-                foreach (Lease lease in client.Values) {
-                    if (!lease.Closing && (GameMain.gameTick - lease.Touched >= 300 || lease.Spent == MaximumQuota)) {
-                        lease.Closing = true; lease.Manual = 0; lease.Sent = -300;
-                    }
-                    if (GameMain.gameTick - lease.Sent < 300) { continue; }
-                    if (lease.Closing) { outgoing.Add(Packet(lease, 3)); lease.Sent = GameMain.gameTick; }
-                    else if (lease.Requested > lease.Total) {
-                        MaterialLeasePacket packet = Packet(lease, 0); packet.Wanted = lease.Requested;
-                        outgoing.Add(packet); lease.Sent = GameMain.gameTick;
-                    }
+        if (!NebulaMultiplayerModAPI.IsClient) { return; }
+        List<MaterialLeasePacket> outgoing = null;
+        List<int> pendingManual = null;
+        lock (DataCenterInventory.centerItemCount) {
+            if (client.Count == 0) { return; }
+            long tick = GameMain.gameTick;
+            foreach (Lease lease in client.Values) {
+                if (!lease.Closing && (tick - lease.Touched >= 300 || lease.Spent == MaximumQuota)) {
+                    lease.Closing = true; lease.Manual = 0; lease.Sent = -300;
+                }
+                if (lease.Manual > 0) { (pendingManual ??= []).Add(lease.Item); }
+                if (tick - lease.Sent < 300) { continue; }
+                if (lease.Closing) {
+                    (outgoing ??= []).Add(Packet(lease, 3)); lease.Sent = tick;
+                } else if (lease.Requested > lease.Total) {
+                    MaterialLeasePacket packet = Packet(lease, 0); packet.Wanted = lease.Requested;
+                    (outgoing ??= []).Add(packet); lease.Sent = tick;
                 }
             }
-            foreach (MaterialLeasePacket packet in outgoing) { Send(packet); }
-            int[] pendingManual;
-            lock (DataCenterInventory.centerItemCount) { pendingManual = client.Values.Where(lease => lease.Manual > 0).Select(lease => lease.Item).ToArray(); }
-            foreach (int item in pendingManual) { CompleteManual(item); }
         }
+        if (outgoing != null) {
+            foreach (MaterialLeasePacket packet in outgoing) { Send(packet); }
+        }
+        if (pendingManual == null) { return; }
+        foreach (int item in pendingManual) { CompleteManual(item); }
     }
 
     private static void Refund(Lease lease) {
@@ -172,7 +190,10 @@ public static class MaterialLeases {
             // 额度原本来自已存在的库存，不受玩法容量约束，也不因外部物品暂未加载而丢弃。
             Restore(lease.Item, lease.Remaining, lease.RemainingInc);
         }
-        closed.Add(lease.Id);
+        if (closed.Add(lease.Id)) {
+            closedOrder.Enqueue(lease.Id);
+            if (closedOrder.Count > MaximumClosedLeases) { closed.Remove(closedOrder.Dequeue()); }
+        }
     }
     /// <summary>交付未接收的已核销额度退回自由库存；调用方须先以交付流水去重。</summary>
     internal static void ReturnConsumed(int item, int count, int inc) {
@@ -193,31 +214,60 @@ public static class MaterialLeases {
             || packet.Item is <= 0 or >= 12000 || packet.Item == I沙土) { return; }
         MaterialLeasePacket result;
         lock (DataCenterInventory.centerItemCount) {
-            if (closed.Contains(packet.Id)) { connection.SendPacket(new MaterialLeasePacket { World = packet.World, Id = packet.Id, Item = packet.Item, Action = 4 }); return; }
-            if (!host.TryGetValue(connection, out var leases)) { leases = []; host.Add(connection, leases); }
-            if (!leases.TryGetValue(packet.Id, out Lease lease)) {
-                if (packet.Action != 0 || packet.Spent != 0 || packet.SpentInc != 0 || leases.Count >= 256 || NebulaMultiplayerModAPI.GetPlayer(connection) == null
-                    || leases.Values.Any(other => other.Item == packet.Item) || !PackageAccessRules.TechItemInteractionUnlocked
-                    || !PackageAccessRules.CanDownloadFromDataCenter(packet.Item)) { return; }
-                lease = new() { Id = packet.Id, Item = packet.Item }; leases.Add(packet.Id, lease);
+            if (closed.Contains(packet.Id)) {
+                result = new MaterialLeasePacket { World = packet.World, Id = packet.Id, Item = packet.Item, Action = 4 };
+            } else {
+                host.TryGetValue(connection, out var leases);
+                if (leases == null || !leases.TryGetValue(packet.Id, out Lease lease)) {
+                    if (packet.Action == 3) {
+                        // 主机未登记此租约（如曾被静默拒绝或已清理），直接回发关闭确认，避免客户端卡在 Closing 持续重发。
+                        result = new MaterialLeasePacket { World = packet.World, Id = packet.Id, Item = packet.Item, Action = 4 };
+                    } else {
+                        if (packet.Action != 0 || packet.Wanted is < 1 or > MaximumQuota || packet.Spent != 0 || packet.SpentInc != 0
+                            || NebulaMultiplayerModAPI.GetPlayer(connection) == null
+                            || leases != null && (leases.Count >= 256 || leases.Values.Any(other => other.Item == packet.Item)) || !PackageAccessRules.TechItemInteractionUnlocked
+                            || !PackageAccessRules.CanDownloadFromDataCenter(packet.Item)) { return; }
+                        if (leases == null) {
+                            leases = [];
+                            host.Add(connection, leases);
+                            Volatile.Write(ref activeHostConnectionCount, host.Count);
+                        }
+                        lease = new() { Id = packet.Id, Item = packet.Item }; leases.Add(packet.Id, lease);
+                        result = HandleLeasePacketUnlocked(packet, leases, lease);
+                        if (result == null) { return; }
+                    }
+                } else {
+                    result = HandleLeasePacketUnlocked(packet, leases, lease);
+                    if (result == null) { return; }
+                    if (leases.Count == 0) {
+                        host.Remove(connection);
+                        Volatile.Write(ref activeHostConnectionCount, host.Count);
+                    }
+                }
             }
-            if (lease.Item != packet.Item || packet.Spent < lease.Spent || packet.Spent > lease.Total
-                || packet.SpentInc < lease.SpentInc || packet.SpentInc > lease.Inc
-                || packet.SpentInc > (long)packet.Spent * 10 || lease.Inc - packet.SpentInc > (long)(lease.Total - packet.Spent) * 10
-                || packet.Spent == lease.Spent && packet.SpentInc != lease.SpentInc) { return; }
-            bool newlyUsed = packet.Spent > lease.Spent;
-            lease.Spent = packet.Spent; lease.SpentInc = packet.SpentInc;
-            if (newlyUsed && packet.Action == 2 && packet.Manual) { DataCenterInventory.RecordManualExtract(); }
-            if (packet.Action == 3) {
-                Refund(lease); leases.Remove(packet.Id); result = Packet(lease, 4);
-            } else if (packet.Action == 0) {
-                if (packet.Wanted < 1 || packet.Wanted > MaximumQuota) { return; }
-                int additional = Math.Max(0, packet.Wanted - lease.Total);
-                int actual = DataCenterInventory.TakeItemFromModData(packet.Item, additional, out int points);
-                lease.Total += actual; lease.Inc += points; result = Packet(lease, 1);
-            } else { return; }
         }
         connection.SendPacket(result);
+    }
+
+    private static MaterialLeasePacket HandleLeasePacketUnlocked(
+        MaterialLeasePacket packet, Dictionary<string, Lease> leases, Lease lease) {
+        if (lease.Item != packet.Item || packet.Spent < lease.Spent || packet.Spent > lease.Total
+            || packet.SpentInc < lease.SpentInc || packet.SpentInc > lease.Inc
+            || packet.SpentInc > (long)packet.Spent * 10 || lease.Inc - packet.SpentInc > (long)(lease.Total - packet.Spent) * 10
+            || packet.Spent == lease.Spent && packet.SpentInc != lease.SpentInc) { return null; }
+        bool newlyUsed = packet.Spent > lease.Spent;
+        lease.Spent = packet.Spent; lease.SpentInc = packet.SpentInc;
+        if (newlyUsed && packet.Action == 2 && packet.Manual) { DataCenterInventory.RecordManualExtract(); }
+        if (packet.Action == 3) {
+            Refund(lease); leases.Remove(packet.Id); return Packet(lease, 4);
+        }
+        if (packet.Action == 0) {
+            if (packet.Wanted < 1 || packet.Wanted > MaximumQuota) { return null; }
+            int additional = Math.Max(0, packet.Wanted - lease.Total);
+            int actual = DataCenterInventory.TakeItemFromModData(packet.Item, additional, out int points);
+            lease.Total += actual; lease.Inc += points; return Packet(lease, 1);
+        }
+        return null;
     }
 
     internal static void ReceiveClient(MaterialLeasePacket packet) {
@@ -267,12 +317,17 @@ public static class MaterialLeases {
             if (!NebulaMultiplayerModAPI.IsClient) { Restore(item, amount, inc); }
         }
     }
-    public static void BeforeImport() { if (!NebulaMultiplayerModAPI.IsClient) { lock (DataCenterInventory.centerItemCount) { host.Clear(); closed.Clear(); } } }
-    public static void ClearWorld() { lock (DataCenterInventory.centerItemCount) { host.Clear(); client.Clear(); closed.Clear(); } }
+    private static void ClearHostState() {
+        host.Clear(); closed.Clear(); closedOrder.Clear();
+        Volatile.Write(ref activeHostConnectionCount, 0);
+    }
+
+    public static void BeforeImport() { if (!NebulaMultiplayerModAPI.IsClient) { lock (DataCenterInventory.centerItemCount) { ClearHostState(); } } }
+    public static void ClearWorld() { lock (DataCenterInventory.centerItemCount) { ClearHostState(); client.Clear(); } }
     public static void EndSession() {
         lock (DataCenterInventory.centerItemCount) {
             if (!NebulaMultiplayerModAPI.IsClient) { foreach (Lease lease in host.Values.SelectMany(leases => leases.Values)) { Refund(lease); } }
-            host.Clear(); client.Clear(); closed.Clear();
+            ClearHostState(); client.Clear();
         }
     }
 }

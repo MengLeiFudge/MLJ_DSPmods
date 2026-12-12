@@ -163,7 +163,8 @@ public static class ItemManager {
             && r.Items.Length == r.ItemCounts.Length && r.Results.Length == r.ResultCounts.Length
             && r.Items.All(id => id > 0 && id < itemValue.Length && LDB.items.Exist(id))
             && r.Results.All(id => id > 0 && id < itemValue.Length && LDB.items.Exist(id)));
-        var recipes = iEnumerable.ToArray();
+        RecipeProto[] recipes = iEnumerable.ToArray();
+        NetRecipe[] netRecipes = BuildNetRecipes(recipes);
 
         // 按依赖传播至不再变化；最多按物品数遍历，避免循环配方让启动计算无法结束。
         bool changed;
@@ -173,46 +174,15 @@ public static class ItemManager {
             changed = false;
             iteration++;
 
-            foreach (var recipe in recipes) {
-                // 复制配方数据
-                List<int> inputIDs = recipe.Items.ToList();
-                List<int> outputIDs = recipe.Results.ToList();
-                List<int> inputCounts = recipe.ItemCounts.ToList();
-                List<int> outputCounts = recipe.ResultCounts.ToList();
-                // 抵消输入输出中的相同物品
-                bool haveSameItem;
-                do {
-                    haveSameItem = false;
-                    for (int i = 0; i < inputIDs.Count; i++) {
-                        for (int j = 0; j < outputIDs.Count; j++) {
-                            if (inputIDs[i] == outputIDs[j]) {
-                                // 比较数量大小并抵消
-                                if (inputCounts[i] > outputCounts[j]) {
-                                    inputCounts[i] -= outputCounts[j];
-                                    outputIDs.RemoveAt(j);
-                                    outputCounts.RemoveAt(j);
-                                } else if (inputCounts[i] < outputCounts[j]) {
-                                    outputCounts[j] -= inputCounts[i];
-                                    inputIDs.RemoveAt(i);
-                                    inputCounts.RemoveAt(i);
-                                } else {
-                                    // 数量相等，完全抵消
-                                    inputIDs.RemoveAt(i);
-                                    inputCounts.RemoveAt(i);
-                                    outputIDs.RemoveAt(j);
-                                    outputCounts.RemoveAt(j);
-                                }
-                                haveSameItem = true;
-                                break;
-                            }
-                        }
-                        if (haveSameItem) break;
-                    }
-                } while (haveSameItem);
-
+            foreach (NetRecipe net in netRecipes) {
+                int[] inputIds = net.InputIds;
+                int[] inputCounts = net.InputCounts;
+                int[] outputIds = net.OutputIds;
+                int[] outputCounts = net.OutputCounts;
                 // 检查输入物品是否都有已知价值
                 bool canProcess = true;
-                foreach (int itemId in inputIDs) {
+                for (int i = 0; i < inputIds.Length; i++) {
+                    int itemId = inputIds[i];
                     if (!(itemValue[itemId] > 0f && itemValue[itemId] < maxValue)) {
                         canProcess = false;
                         break;
@@ -222,41 +192,43 @@ public static class ItemManager {
 
                 // 计算这种产物的单位价值
                 float unitValue;
-                if (recipe.Type == ERecipeType.Fractionate) {
-                    if (inputIDs.Count != 1 || outputIDs.Count != 1) {
+                if (net.Recipe.Type == ERecipeType.Fractionate) {
+                    if (inputIds.Length != 1 || outputIds.Length != 1) {
                         // 无法处理非A=>B的分馏配方
-                        LogWarning($"无法处理非A=>B的分馏配方：{recipe.Name}({recipe.ID})，"
-                                   + $"inputIDs.Count={inputIDs.Count}，outputIDs.Count={outputIDs.Count}");
+                        LogWarning($"无法处理非A=>B的分馏配方：{net.Recipe.Name}({net.Recipe.ID})，"
+                                   + $"inputIDs.Count={inputIds.Length}，outputIDs.Count={outputIds.Length}");
                         continue;
                     }
                     // 分馏配方的原料数目、产物数目表示比例，需要用其他方式计算价值
-                    float produceProb = recipe.ResultCounts[0] / (float)recipe.ItemCounts[0];
+                    float produceProb = net.Recipe.ResultCounts[0] / (float)net.Recipe.ItemCounts[0];
                     // 假设1%概率对应的时间价值为1个原材料的1.5倍，p概率对应1.5/(p/0.01)，即0.015/p
-                    unitValue = itemValue[inputIDs[0]] * (1 + 0.015f / produceProb);
+                    unitValue = itemValue[inputIds[0]] * (1 + 0.015f / produceProb);
                 } else {
-                    int outputUnits = outputCounts.Sum();
+                    int outputUnits = 0;
+                    for (int i = 0; i < outputCounts.Length; i++) { outputUnits += outputCounts[i]; }
                     if (outputUnits <= 0) continue;
-                    unitValue = GetManufacturingValue(recipe, inputIDs, inputCounts, outputUnits);
+                    unitValue = GetManufacturingValue(net.Recipe.TimeSpend, inputIds, inputCounts, outputUnits);
                 }
 
                 if (!(unitValue > 0f && unitValue < maxValue)) { continue; }
-                // 更新输出物品价值（取最小值）
-                foreach (int itemId in outputIDs) {
-                    if (!MineralValues.HasNaturalValue(itemId) && unitValue < itemValue[itemId]) {
-                        itemValue[itemId] = unitValue;
-                        if (OrbitalRing.Enable) {
-                            if (itemId == IOR蓄电器) {
-                                itemValue[IOR蓄电器满] = unitValue * 2;
-                            } else if (itemId == IOR蓄电器mk2) {
-                                itemValue[IOR蓄电器mk2满] = unitValue * 2;
-                            }
-                        } else {
-                            if (itemId == I蓄电器) {
-                                itemValue[I蓄电器满] = unitValue * 2;
-                            }
+                // 更新输出物品价值（取最小值）；首次可达项不受相对容差限制。
+                for (int i = 0; i < outputIds.Length; i++) {
+                    int itemId = outputIds[i];
+                    if (MineralValues.HasNaturalValue(itemId)) { continue; }
+                    float current = itemValue[itemId];
+                    // 循环配方只接受相对 1e-5 以上的实质改进，避免无限收敛。
+                    if (current > 0f && current < maxValue && !(current - unitValue > 1e-5f * current)) { continue; }
+                    itemValue[itemId] = unitValue;
+                    if (OrbitalRing.Enable) {
+                        if (itemId == IOR蓄电器) {
+                            itemValue[IOR蓄电器满] = unitValue * 2;
+                        } else if (itemId == IOR蓄电器mk2) {
+                            itemValue[IOR蓄电器mk2满] = unitValue * 2;
                         }
-                        changed = true;
+                    } else if (itemId == I蓄电器) {
+                        itemValue[I蓄电器满] = unitValue * 2;
                     }
+                    changed = true;
                 }
             }
         } while (changed && iteration < LDB.items.dataArray.Length);
@@ -314,7 +286,7 @@ public static class ItemManager {
             if (recipe == null || recipe.Type == ERecipeType.Fractionate
                 || recipe.Items.Any(input => input <= 0 || input >= itemValue.Length
                     || !(itemValue[input] > 0f && itemValue[input] < maxValue))) { continue; }
-            itemValue[id] = GetManufacturingValue(recipe, recipe.Items, recipe.ItemCounts, recipe.ResultCounts.Sum());
+            itemValue[id] = GetManufacturingValue(recipe.TimeSpend, recipe.Items, recipe.ItemCounts, recipe.ResultCounts.Sum());
         }
         // 丰碑弹药按最终投入估值；FE物品缺少来源属于定义错误，不能混入外部兜底。
         MonumentCatalog.ApplyValues();
@@ -334,17 +306,110 @@ public static class ItemManager {
     }
 
     /// <summary>将普通制造的原料与时间成本按净产物件数均摊；时间成本沿用统一经验系数。</summary>
-    /// <param name="recipe">提供加工时间的生产配方。</param>
+    /// <param name="timeSpend">配方加工时间。</param>
     /// <param name="inputIds">已抵消同物料回流后的原料身份。</param>
     /// <param name="inputCounts">与原料身份一一对应的数量。</param>
     /// <param name="outputUnits">净产物总件数。</param>
     /// <returns>每件平均价值；没有净产物时保留未解标记。</returns>
-    private static float GetManufacturingValue(RecipeProto recipe, IReadOnlyList<int> inputIds, IReadOnlyList<int> inputCounts, int outputUnits) {
+    private static float GetManufacturingValue(float timeSpend, int[] inputIds, int[] inputCounts, int outputUnits) {
         if (outputUnits <= 0) { return maxValue; }
         float inputValue = 0f;
-        for (int i = 0; i < inputIds.Count; i++) { inputValue += inputCounts[i] * itemValue[inputIds[i]]; }
-        float timeValue = recipe.TimeSpend / 60f * (0.03f * inputValue + 1.5f);
+        for (int i = 0; i < inputIds.Length; i++) { inputValue += inputCounts[i] * itemValue[inputIds[i]]; }
+        float timeValue = timeSpend / 60f * (0.03f * inputValue + 1.5f);
         return (inputValue + timeValue) / outputUnits;
+    }
+
+    /// <summary>一次性抵消配方中的同物料回流，得到净投入与净产出；传播阶段只读这些数组。</summary>
+    /// <param name="recipes">已通过估值资格筛选的配方。</param>
+    /// <returns>与配方一一对应的净配方。</returns>
+    private static NetRecipe[] BuildNetRecipes(RecipeProto[] recipes) {
+        int maxInputs = 0;
+        int maxOutputs = 0;
+        foreach (RecipeProto recipe in recipes) {
+            maxInputs = Math.Max(maxInputs, recipe.Items.Length);
+            maxOutputs = Math.Max(maxOutputs, recipe.Results.Length);
+        }
+        int[] inputIds = new int[maxInputs];
+        int[] inputCounts = new int[maxInputs];
+        int[] outputIds = new int[maxOutputs];
+        int[] outputCounts = new int[maxOutputs];
+        NetRecipe[] result = new NetRecipe[recipes.Length];
+        for (int r = 0; r < recipes.Length; r++) {
+            RecipeProto recipe = recipes[r];
+            int inputLength = recipe.Items.Length;
+            int outputLength = recipe.Results.Length;
+            Array.Copy(recipe.Items, inputIds, inputLength);
+            Array.Copy(recipe.ItemCounts, inputCounts, inputLength);
+            Array.Copy(recipe.Results, outputIds, outputLength);
+            Array.Copy(recipe.ResultCounts, outputCounts, outputLength);
+            // 抵消输入输出中的相同物品，余料保留在原位置
+            bool haveSameItem;
+            do {
+                haveSameItem = false;
+                for (int i = 0; i < inputLength && !haveSameItem; i++) {
+                    for (int j = 0; j < outputLength; j++) {
+                        if (inputIds[i] != outputIds[j]) { continue; }
+                        // 比较数量大小并抵消
+                        if (inputCounts[i] > outputCounts[j]) {
+                            inputCounts[i] -= outputCounts[j];
+                            outputLength = RemoveEntry(outputIds, outputCounts, outputLength, j);
+                        } else if (inputCounts[i] < outputCounts[j]) {
+                            outputCounts[j] -= inputCounts[i];
+                            inputLength = RemoveEntry(inputIds, inputCounts, inputLength, i);
+                        } else {
+                            // 数量相等，完全抵消
+                            inputLength = RemoveEntry(inputIds, inputCounts, inputLength, i);
+                            outputLength = RemoveEntry(outputIds, outputCounts, outputLength, j);
+                        }
+                        haveSameItem = true;
+                        break;
+                    }
+                }
+            } while (haveSameItem);
+            result[r] = new NetRecipe(recipe, inputIds, inputCounts, inputLength, outputIds, outputCounts, outputLength);
+        }
+        return result;
+    }
+
+    /// <summary>已抵消同物料回流的配方净投入与净产出。</summary>
+    private sealed class NetRecipe {
+        public readonly RecipeProto Recipe;
+        public readonly int[] InputIds;
+        public readonly int[] InputCounts;
+        public readonly int[] OutputIds;
+        public readonly int[] OutputCounts;
+
+        public NetRecipe(RecipeProto recipe, int[] inputIds, int[] inputCounts, int inputLength,
+            int[] outputIds, int[] outputCounts, int outputLength) {
+            Recipe = recipe;
+            InputIds = Trim(inputIds, inputLength);
+            InputCounts = Trim(inputCounts, inputLength);
+            OutputIds = Trim(outputIds, outputLength);
+            OutputCounts = Trim(outputCounts, outputLength);
+        }
+
+        /// <summary>复制有效部分，避免后续配方覆盖共享缓冲。</summary>
+        private static int[] Trim(int[] source, int length) {
+            if (length <= 0) { return []; }
+            int[] result = new int[length];
+            Array.Copy(source, result, length);
+            return result;
+        }
+    }
+
+    /// <summary>就地删除一项并保持其余原料或产物的先后次序；返回新的有效长度。</summary>
+    /// <param name="ids">待压缩的物品 ID 缓冲。</param>
+    /// <param name="counts">与物品 ID 一一对应的数量缓冲。</param>
+    /// <param name="length">当前有效长度。</param>
+    /// <param name="index">要删除的位置。</param>
+    /// <returns>删除后的有效长度。</returns>
+    private static int RemoveEntry(int[] ids, int[] counts, int length, int index) {
+        int moveCount = length - index - 1;
+        if (moveCount > 0) {
+            Array.Copy(ids, index + 1, ids, index, moveCount);
+            Array.Copy(counts, index + 1, counts, index, moveCount);
+        }
+        return length - 1;
     }
 
     #endregion
@@ -431,6 +496,19 @@ public static class ItemManager {
         //         正常                              false        tech
         //黑雾特有材料（UnlockKey=-2），或资源        false        null
         // 找不到主制作配方的对应科技                 true         null
+        // 预建“物品→含该物品的配方的最低前置矩阵”映射，避免逐物品扫描全部配方。
+        int[] recipeTopMatrix = new int[itemToMatrix.Length];
+        foreach (RecipeProto recipe in LDB.recipes.dataArray) {
+            if (recipe == null || recipe.preTech == null || recipe.Items == null) { continue; }
+            int recipeMatrix = GetTechTopMatrixID(recipe.preTech);
+            if (recipeMatrix <= 0) { continue; }
+            foreach (int itemId in recipe.Items) {
+                if (itemId <= 0 || itemId >= recipeTopMatrix.Length) { continue; }
+                if (recipeTopMatrix[itemId] == 0 || recipeMatrix < recipeTopMatrix[itemId]) {
+                    recipeTopMatrix[itemId] = recipeMatrix;
+                }
+            }
+        }
         foreach (var item in LDB.items.dataArray) {
             if (item == null || item.ID <= 0 || item.ID >= itemToMatrix.Length) {
                 continue;
@@ -459,25 +537,9 @@ public static class ItemManager {
                 topMatrixID = item.UnlockKey == -2 ? I黑雾矩阵 : I电磁矩阵;
             } else {
                 //主制作配方无前置科技（铁块），或没有主制作配方
-                //此时尝试从其他配方的原料确认该物品可能的层级。如果仍未找到，归到黑雾矩阵
-                List<RecipeProto> recipes = LDB.recipes.dataArray
-                    .Where(r => r.Items.Contains(item.ID)).ToList();
-                if (recipes.Count == 0) {
-                    topMatrixID = I黑雾矩阵;
-                } else {
-                    topMatrixID = int.MaxValue;
-                    foreach (RecipeProto recipe in recipes) {
-                        if (recipe.preTech != null) {
-                            int id = GetTechTopMatrixID(recipe.preTech);
-                            if (id > 0 && id < topMatrixID) {
-                                topMatrixID = id;
-                            }
-                        }
-                    }
-                    if (topMatrixID == int.MaxValue) {
-                        topMatrixID = I黑雾矩阵;
-                    }
-                }
+                //此时用预建的配方映射确认该物品可能的层级。如果仍未找到，归到黑雾矩阵
+                int recipeMatrix = recipeTopMatrix[item.ID];
+                topMatrixID = recipeMatrix > 0 ? recipeMatrix : I黑雾矩阵;
             }
             itemToMatrix[item.ID] = topMatrixID;
         }
@@ -515,14 +577,19 @@ public static class ItemManager {
         itemToMatrix[IFE记忆源点] = I电磁矩阵;
     }
 
+    /// <summary>按科技所需矩阵求最高层级；缺失或不存在的属性按无矩阵处理。</summary>
+    /// <param name="tech">待分类的科技原型。</param>
+    /// <returns>最高矩阵 ID；无矩阵或科技为空时为 0。</returns>
     public static int GetTechTopMatrixID(TechProto tech) {
-        if (tech.IsHiddenTech || tech.Items.Contains(I黑雾矩阵)) {
+        if (tech == null) { return 0; }
+        if (tech.IsHiddenTech || tech.Items != null && tech.Items.Contains(I黑雾矩阵)) {
             return I黑雾矩阵;
         }
         int topMatrixID = 0;
-        for (int j = 0; j < tech.Items.Length; j++) {
+        for (int j = 0; j < (tech.Items?.Length ?? 0); j++) {
             int matrixID = tech.Items[j];
-            if (LDB.items.Select(matrixID).Type == EItemType.Matrix) {
+            ItemProto matrix = LDB.items.Select(matrixID);
+            if (matrix != null && matrix.Type == EItemType.Matrix) {
                 matrixID = matrixID switch {
                     IGB玻色矩阵 => I能量矩阵,
                     IGB耗散矩阵 => I信息矩阵,

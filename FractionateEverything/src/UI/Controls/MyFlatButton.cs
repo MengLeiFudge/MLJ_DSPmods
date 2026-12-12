@@ -34,6 +34,7 @@ public class MyFlatButton : MonoBehaviour {
         }
 
         btn.button.onClick.RemoveAllListeners();
+        go.SetActive(false);
         _baseObject = go;
     }
 

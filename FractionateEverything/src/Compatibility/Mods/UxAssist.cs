@@ -1,6 +1,5 @@
 ﻿using System.Reflection;
 using BepInEx.Bootstrap;
-using HarmonyLib;
 
 namespace FE.Compatibility.Mods;
 
@@ -18,8 +17,6 @@ public static class UxAssist {
             return;
         }
         assembly = pluginInfo.Instance.GetType().Assembly;
-        var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.UxAssist");
-        harmony.PatchAll(typeof(UxAssist));
         CheckPlugins.LogInfo("UxAssist Compat finish.");
     }
 }

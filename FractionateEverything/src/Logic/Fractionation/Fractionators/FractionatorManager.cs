@@ -2,6 +2,7 @@
 using System.IO;
 using FE.Logic.Enhancements.Stacking;
 using HarmonyLib;
+using UnityEngine;
 using static FE.Logic.Fractionation.Fractionators.ProcessManager;
 using static FE.Utils.Utils;
 
@@ -23,6 +24,32 @@ public static class FractionatorManager {
         AdvancedMineralTower.Create();
         AdvancedInteractionTower.Create();
         AdvancedConversionTower.Create();
+    }
+
+    internal static void ApplyTowerMaterial(ModelProto model, Color color) {
+        Material main = new(model.prefabDesc.lodMaterials[0][0]) { color = color };
+        Material black = model.prefabDesc.lodMaterials[0][1];
+        Material glass = model.prefabDesc.lodMaterials[0][2];
+        Material glassDetail = model.prefabDesc.lodMaterials[0][3];
+        Material lod = new(model.prefabDesc.lodMaterials[1][0]) { color = color };
+        Material lod2 = new(model.prefabDesc.lodMaterials[2][0]) { color = color };
+        model.prefabDesc.materials = [main, black];
+        model.prefabDesc.lodMaterials = [
+            [main, black, glass, glassDetail],
+            [lod, black, glass, glassDetail],
+            [lod2, black, glass, glassDetail],
+            null,
+        ];
+    }
+
+    internal static void ApplyTowerHpAndEnergy(ModelProto model, float energyRatio, bool disableHpRecover) {
+        ModelProto fractionatorModel = LDB.models.Select(M分馏塔);
+        model.HpMax = fractionatorModel.HpMax;
+        if (disableHpRecover) {
+            model.HpRecover = 0;
+        }
+        model.prefabDesc.workEnergyPerTick = (long)(fractionatorModel.prefabDesc.workEnergyPerTick * energyRatio);
+        model.prefabDesc.idleEnergyPerTick = (long)(fractionatorModel.prefabDesc.idleEnergyPerTick * energyRatio);
     }
 
     public static void SetFractionatorMaterial() {
@@ -148,30 +175,15 @@ public static class FractionatorManager {
     /// <summary>
     /// 读取分馏塔当前允许的处理堆叠上限；该值来自全局堆叠科技，不属于建筑等级。
     /// </summary>
-    public static int MaxStack(this ItemProto building) {
-        return building.ID switch {
-            IFE基础矿物塔 => BasicMineralTower.MaxStack,
-            IFE基础解析塔 => BasicAnalysisTower.MaxStack,
-            IFE高级矿物塔 => AdvancedMineralTower.MaxStack,
-            IFE高级交互塔 => AdvancedInteractionTower.MaxStack,
-            IFE高级转化塔 => AdvancedConversionTower.MaxStack,
-            _ => 1
-        };
-    }
+    public static int MaxStack(this ItemProto building) =>
+        building != null && FractionatorTowerCatalog.IsActiveFractionator(building.ID)
+            ? StackingManager.GetFractionatorMaxStack()
+            : 1;
 
     /// <summary>
     /// 读取分馏塔的固定增产点倍率。
     /// </summary>
-    public static float PlrRatio(this ItemProto building) {
-        return building.ID switch {
-            IFE基础矿物塔 => BasicMineralTower.PlrRatio,
-            IFE基础解析塔 => BasicAnalysisTower.PlrRatio,
-            IFE高级矿物塔 => AdvancedMineralTower.PlrRatio,
-            IFE高级交互塔 => AdvancedInteractionTower.PlrRatio,
-            IFE高级转化塔 => AdvancedConversionTower.PlrRatio,
-            _ => 1.0f
-        };
-    }
+    public static float PlrRatio(this ItemProto building) => 1.0f;
 
     #region 模组存档接口实现
 

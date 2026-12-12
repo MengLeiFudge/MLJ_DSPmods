@@ -107,6 +107,11 @@ public sealed class WorldviewRecipe : BaseRecipe {
 
     private readonly Dictionary<int, WorldviewRecipeInput> inputByItemId = [];
     private readonly HashSet<int> productItemIds = [];
+    private readonly float totalOutputWeight;
+    private readonly double[] cumulativeOutputProbabilities;
+
+    /// <summary>研究快照同步发布的解锁缓存，供高级塔多线程热路径无锁 O(1) 读取。</summary>
+    internal volatile bool IsUnlockedCached;
 
     /// <summary>全部反应输入的固定顺序数组。</summary>
     internal WorldviewRecipeInput[] InputArray { get; }
@@ -156,6 +161,16 @@ public sealed class WorldviewRecipe : BaseRecipe {
         }
         foreach (WorldviewRecipeOutput output in ProductArray) {
             productItemIds.Add(output.ItemId);
+            totalOutputWeight += output.Weight;
+        }
+        if (kind == WorldviewRecipeKind.Replacement && ProductArray.Length > 0 && totalOutputWeight > 0f) {
+            cumulativeOutputProbabilities = new double[ProductArray.Length];
+            double cumulative = 0d;
+            for (int i = 0; i < ProductArray.Length; i++) {
+                cumulative += ProductArray[i].Weight / (double)totalOutputWeight;
+                cumulativeOutputProbabilities[i] = cumulative;
+            }
+            cumulativeOutputProbabilities[ProductArray.Length - 1] = 1d;
         }
     }
 
@@ -191,28 +206,27 @@ public sealed class WorldviewRecipe : BaseRecipe {
     /// <summary>每次成功选中该候选的概率；非转化配方同时产出所有定义产物。</summary>
     public float GetOutputProbability(WorldviewRecipeOutput output) {
         if (Kind != WorldviewRecipeKind.Replacement) { return 1f; }
-        float total = 0f;
-        foreach (WorldviewRecipeOutput candidate in ProductArray) { total += candidate.Weight; }
-        return total > 0f ? output.Weight / total : 0f;
+        return totalOutputWeight > 0f ? output.Weight / totalOutputWeight : 0f;
     }
 
     /// <summary>长期平均产量，用于速率、图鉴和离线导出，不作为单次抽中产量。</summary>
     public float GetExpectedOutputPerSuccess(WorldviewRecipeOutput output) =>
         GetOutputPerSuccess(output) * GetOutputProbability(output);
 
-    /// <summary>一次成功独立选择一个候选，最后一项吸收浮点尾差。</summary>
+    /// <summary>一次成功独立选择一个候选，使用构造期预计算的累积概率表 O(K) 抽取，最后一项吸收浮点尾差。</summary>
     internal WorldviewRecipeOutput SelectOutput(ref uint seed) {
         double roll = GetRandDouble(ref seed);
-        foreach (WorldviewRecipeOutput output in ProductArray) {
-            roll -= GetOutputProbability(output);
-            if (roll < 0d) { return output; }
+        if (cumulativeOutputProbabilities != null) {
+            for (int i = 0; i < cumulativeOutputProbabilities.Length; i++) {
+                if (roll < cumulativeOutputProbabilities[i]) { return ProductArray[i]; }
+            }
         }
         return ProductArray[ProductArray.Length - 1];
     }
 
     /// <inheritdoc />
     public override FractionationBatchResult GetOutputsBatchFast(ref uint seed, float pointsBonus,
-        float successBoost, int batchCount, int fluidInputIncAvg, ref int fluidInputInc,
+        float successBoost, int batchCount, int batchInputInc, ref int fluidInputInc,
         ProductOutputBuffer outputs) {
         outputs.Clear();
         if (batchCount <= 0) {
@@ -223,14 +237,17 @@ public sealed class WorldviewRecipe : BaseRecipe {
             AnalysisBatchResult result = ResearchManager.ProcessAnalysisBatch(InputID, batchCount, ref seed);
             int returnedCount = batchCount - result.ConsumedCount - result.ReturnedSampleCount;
             if (result.ProductCount > 0) { outputs.Add(true, result.ProductItemId, result.ProductCount); }
-            fluidInputInc -= fluidInputIncAvg * batchCount;
+            fluidInputInc = Math.Max(0, fluidInputInc - batchInputInc);
+            int passThroughInc = batchInputInc > 0 && returnedCount > 0
+                ? (int)((long)batchInputInc * returnedCount / batchCount)
+                : 0;
             return new FractionationBatchResult {
                 InputRemoveCount = batchCount,
                 ConsumedRegisterCount = result.ConsumedCount,
                 SuccessCount = result.SuccessCount,
                 ReturnedProductCount = result.ReturnedSampleCount,
                 PassThroughCount = returnedCount,
-                PassThroughInc = fluidInputIncAvg * returnedCount,
+                PassThroughInc = passThroughInc,
             };
         }
 
@@ -247,13 +264,16 @@ public sealed class WorldviewRecipe : BaseRecipe {
             outputs.Add(true, InputID, RollExpected(ref seed, successCount * perSuccess));
         }
 
-        fluidInputInc -= fluidInputIncAvg * batchCount;
+        fluidInputInc = Math.Max(0, fluidInputInc - batchInputInc);
+        int mineralPassThroughInc = batchInputInc > 0 && passThroughCount > 0
+            ? (int)((long)batchInputInc * passThroughCount / batchCount)
+            : 0;
         return new FractionationBatchResult {
             InputRemoveCount = batchCount,
             ConsumedRegisterCount = successCount,
             SuccessCount = successCount,
             PassThroughCount = passThroughCount,
-            PassThroughInc = fluidInputIncAvg * passThroughCount,
+            PassThroughInc = mineralPassThroughInc,
         };
     }
 

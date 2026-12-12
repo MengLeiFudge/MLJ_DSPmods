@@ -70,29 +70,10 @@ public static class AdvancedMineralTower {
     /// <summary>
     /// 应用高级矿物塔材质。
     /// </summary>
-    public static void SetMaterial() {
-        Material main = new(model.prefabDesc.lodMaterials[0][0]) { color = color };
-        Material black = model.prefabDesc.lodMaterials[0][1];
-        Material glass = model.prefabDesc.lodMaterials[0][2];
-        Material glassDetail = model.prefabDesc.lodMaterials[0][3];
-        Material lod = new(model.prefabDesc.lodMaterials[1][0]) { color = color };
-        Material lod2 = new(model.prefabDesc.lodMaterials[2][0]) { color = color };
-        model.prefabDesc.materials = [main, black];
-        model.prefabDesc.lodMaterials = [
-            [main, black, glass, glassDetail],
-            [lod, black, glass, glassDetail],
-            [lod2, black, glass, glassDetail],
-            null,
-        ];
-    }
+    public static void SetMaterial() => FractionatorManager.ApplyTowerMaterial(model, color);
 
     /// <summary>
     /// 同步生命值并关闭电网能耗。
     /// </summary>
-    public static void UpdateHpAndEnergy() {
-        ModelProto fractionatorModel = LDB.models.Select(M分馏塔);
-        model.HpMax = fractionatorModel.HpMax;
-        workEnergyPerTick = 0;
-        idleEnergyPerTick = 0;
-    }
+    public static void UpdateHpAndEnergy() => FractionatorManager.ApplyTowerHpAndEnergy(model, 0f, disableHpRecover: true);
 }

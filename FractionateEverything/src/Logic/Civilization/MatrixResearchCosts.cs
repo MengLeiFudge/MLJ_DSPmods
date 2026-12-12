@@ -1,4 +1,5 @@
 ﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 
 namespace FE.Logic.Civilization;
@@ -27,7 +28,9 @@ internal static class MatrixResearchCosts {
     /// <param name="stage">从零开始的FE阶段。</param>
     /// <param name="budget">首级最大单种材料预算。</param>
     /// <param name="increment">每后续等级增加的单种材料预算。</param>
-    public static void Apply(TechProto tech, int stage, int budget, int increment = 0) {
+    /// <param name="includePrerequisites">注册阶段传false，跳过材料前置查表，由最终重算统一补齐。</param>
+    public static void Apply(TechProto tech, int stage, int budget, int increment = 0,
+        bool includePrerequisites = true) {
         TechProto reference = GetReference(stage);
         int maxPoints = reference.ItemPoints.Max();
         long firstHash = (long)Math.Ceiling(Math.Max(1, budget) * 3600d / maxPoints);
@@ -40,21 +43,35 @@ internal static class MatrixResearchCosts {
         tech.PropertyOverrideItems = (int[])tech.Items.Clone();
         tech.PropertyItemCounts = tech.ItemPoints.Select(points =>
             checked((int)Math.Ceiling(firstHash * (double)points / 3600d))).ToArray();
-        tech.PreTechsImplicit = GetMatrixPrerequisites(tech.Items);
+        if (includePrerequisites) {
+            tech.PreTechsImplicit = GetMatrixPrerequisites(tech.Items);
+        }
     }
 
     /// <summary>读取所有科研材料的制造前置，兼容非连续ID和模组新增矩阵。</summary>
     /// <param name="items">实际科研材料。</param>
     /// <returns>去重后的材料解锁科技，不包含不存在的零ID。</returns>
-    private static int[] GetMatrixPrerequisites(int[] items) => items
-        .SelectMany(itemId => {
-            ItemProto item = LDB.items.Select(itemId);
-            if (item?.preTech != null) { return new[] { item.preTech.ID }; }
-            int[] recipes = LDB.recipes.dataArray.Where(recipe => recipe?.Results?.Contains(itemId) == true)
-                .Select(recipe => recipe.ID).ToArray();
-            return LDB.techs.dataArray.Where(tech => tech?.UnlockRecipes?.Any(recipes.Contains) == true)
-                .Select(tech => tech.ID).ToArray();
-        }).Distinct().OrderBy(id => id).ToArray();
+    private static int[] GetMatrixPrerequisites(int[] items) {
+        string key = string.Join(",", items.OrderBy(id => id));
+        if (PrerequisiteCache.TryGetValue(key, out int[] cached)) { return (int[])cached.Clone(); }
+        int[] prerequisites = items
+            .SelectMany(itemId => {
+                ItemProto item = LDB.items.Select(itemId);
+                if (item?.preTech != null) { return new[] { item.preTech.ID }; }
+                int[] recipes = LDB.recipes.dataArray.Where(recipe => recipe?.Results?.Contains(itemId) == true)
+                    .Select(recipe => recipe.ID).ToArray();
+                return LDB.techs.dataArray.Where(tech => tech?.UnlockRecipes?.Any(recipes.Contains) == true)
+                    .Select(tech => tech.ID).ToArray();
+            }).Distinct().OrderBy(id => id).ToArray();
+        PrerequisiteCache[key] = prerequisites;
+        return (int[])prerequisites.Clone();
+    }
+
+    /// <summary>材料组合到前置科技的缓存；原型表被外部模组修改后必须丢弃。</summary>
+    private static readonly Dictionary<string, int[]> PrerequisiteCache = [];
+
+    /// <summary>丢弃材料前置缓存；各注册阶段完成或外部模组改表后调用。</summary>
+    public static void InvalidatePrerequisiteCache() => PrerequisiteCache.Clear();
 
     /// <summary>仅替换既有科技的阶段材料，保留其原本预算、研究工作量和解锁效果。</summary>
     /// <param name="tech">既有科技。</param>

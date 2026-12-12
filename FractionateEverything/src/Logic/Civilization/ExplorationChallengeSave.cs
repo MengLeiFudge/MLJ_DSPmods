@@ -67,6 +67,7 @@ public static partial class ExplorationManager {
                 if (machine.Produced > c.Required) { throw new InvalidDataException("挑战设备记录无效。"); }
             }
             Challenges.Add(c.MarkId, c);
+            SyncActiveChallengeCountUnsafe();
         }, 2);
     }
 
@@ -103,8 +104,9 @@ public static partial class ExplorationManager {
                 c.Machines.Add(id, (entity, produced));
             }
             Challenges.Add(c.MarkId, c);
+            SyncActiveChallengeCountUnsafe();
         }
     }
 
-    private static void ClearChallenges() { Challenges.Clear(); ExplorationChallengeFacts.Clear(); }
+    private static void ClearChallenges() { Challenges.Clear(); SyncActiveChallengeCountUnsafe(); ExplorationChallengeFacts.Clear(); }
 }

@@ -53,10 +53,9 @@ public static class TowerRecipeTooltipPatch {
             }
             return recipes;
         }
-        foreach (WorldviewRecipe recipe in RecipeManager.GetRecipesProducing(item.ID)) {
-            if (recipe.Kind != WorldviewRecipeKind.TowerCultivation
-                || !ResearchManager.IsContentUnlocked(recipe.StableId)) { continue; }
-            RecipeProto proto = LDB.recipes.Select(AdvancedRecipeCatalog.GetProtoId(recipe.PersistentId));
+        IReadOnlyList<WorldviewRecipe> producingRecipes = RecipeManager.GetRecipesProducing(item.ID);
+        for (int i = 0; i < producingRecipes.Count; i++) {
+            RecipeProto proto = GetUnlockedCultivationProto(producingRecipes[i]);
             if (proto != null) { recipes.Add(proto); }
         }
         return recipes;
@@ -65,12 +64,21 @@ public static class TowerRecipeTooltipPatch {
     /// <summary>制造来源与当前可见配方一致，高级塔仅指向高级交互塔的培育配方。</summary>
     private static RecipeProto GetVisibleMaincraft(ItemProto item) {
         if (FractionatorTowerCatalog.IsAdvancedTower(item.ID)) {
-            List<RecipeProto> recipes = GetVisibleRecipes(item);
-            return recipes.Count > 0 ? recipes[0] : null;
+            if (GameMain.history == null) { return null; }
+            IReadOnlyList<WorldviewRecipe> producingRecipes = RecipeManager.GetRecipesProducing(item.ID);
+            for (int i = 0; i < producingRecipes.Count; i++) {
+                RecipeProto proto = GetUnlockedCultivationProto(producingRecipes[i]);
+                if (proto != null) { return proto; }
+            }
+            return null;
         }
         return FractionatorTowerCatalog.IsBasicTower(item.ID) && !IsUnlocked(item.maincraft)
             ? null : item.maincraft;
     }
+
+    private static RecipeProto GetUnlockedCultivationProto(WorldviewRecipe recipe) =>
+        recipe.Kind == WorldviewRecipeKind.TowerCultivation && ResearchManager.IsContentUnlocked(recipe.StableId)
+            ? LDB.recipes.Select(AdvancedRecipeCatalog.GetProtoId(recipe.PersistentId)) : null;
 
     /// <summary>锁定的基础塔不显示手工制造标签，高级塔始终沿用禁止手工制造的规则。</summary>
     private static RecipeProto GetVisibleHandcraft(ItemProto item) {

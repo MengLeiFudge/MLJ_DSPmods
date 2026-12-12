@@ -48,6 +48,29 @@ public static class FractionatorOutputState {
         private bool fullProductCacheValid;
         private int fullProductCacheThreshold;
         private bool fullProductCacheValue;
+        private int availabilityCacheVersion = -1;
+        private BaseRecipe availabilityCacheRecipe;
+        private bool availabilityCacheValue;
+        /// <summary>重建产物列表时在实例锁内复用的临时缓冲，避免饥饿传送带高频 LINQ 分配。</summary>
+        internal readonly List<ProductOutputInfo> ScratchRetainedProducts = [];
+
+        /// <summary>
+        /// 按配方可用表版本号缓存当前配方是否可运行，避免基础塔每帧执行两次 HashSet 查找。
+        /// </summary>
+        public bool IsRecipeAvailable(BaseRecipe recipe) {
+            if (recipe == null) {
+                return false;
+            }
+            int version = RecipeAvailabilityStore.Version;
+            if (availabilityCacheVersion == version && ReferenceEquals(availabilityCacheRecipe, recipe)) {
+                return availabilityCacheValue;
+            }
+            bool available = RecipeAvailabilityStore.IsAvailable(recipe);
+            availabilityCacheVersion = version;
+            availabilityCacheRecipe = recipe;
+            availabilityCacheValue = available;
+            return available;
+        }
 
         /// <summary>
         /// 按配方类型和输入物品读取分馏配方。
@@ -172,7 +195,7 @@ public static class FractionatorOutputState {
         /// </summary>
         public readonly object SyncRoot = new();
         /// <summary>
-        /// 保存该星球按实体 ID 索引的分馏塔扩展状态。
+        /// 保存该星球按分馏组件 ID（fractionator.id）索引的扩展状态，避免按 entityPool.Length 分配大体积 LOH 稀疏数组。
         /// </summary>
         public FractionatorExtraState[] States = new FractionatorExtraState[length];
         /// <summary>
@@ -188,7 +211,7 @@ public static class FractionatorOutputState {
     [ThreadStatic] private static int cachedOutputStateGeneration;
     [ThreadStatic] private static FractionatorExtraStateArray cachedOutputStateArray;
 
-    private static FractionatorExtraState[] EnsureOutputStateArray(int planetId, int entityId,
+    private static FractionatorExtraState[] EnsureOutputStateArray(int planetId, int fractionatorId,
         PlanetFactory factory = null) {
         int generation = Volatile.Read(ref outputStateArrayGeneration);
         FractionatorExtraStateArray cachedArray = cachedOutputStateArray;
@@ -196,13 +219,14 @@ public static class FractionatorOutputState {
             && cachedOutputStatePlanetId == planetId
             && cachedOutputStateVersion == cachedArray.Version
             && cachedOutputStateGeneration == generation
-            && (uint)entityId < (uint)cachedArray.States.Length) {
+            && (uint)fractionatorId < (uint)cachedArray.States.Length) {
             return cachedArray.States;
         }
 
-        int minLength = entityId + 1;
-        if (factory?.entityPool != null && factory.entityPool.Length > minLength) {
-            minLength = factory.entityPool.Length;
+        int minLength = fractionatorId + 1;
+        int poolLength = factory?.factorySystem?.fractionatorPool?.Length ?? 0;
+        if (poolLength > minLength) {
+            minLength = poolLength;
         }
         minLength = Math.Max(minLength, 64);
 
@@ -212,8 +236,9 @@ public static class FractionatorOutputState {
         int version;
         lock (stateArray.SyncRoot) {
             states = stateArray.States;
-            if (states.Length <= entityId) {
-                Array.Resize(ref states, minLength);
+            if (states.Length <= fractionatorId) {
+                int grown = Math.Max(minLength, Math.Max(64, states.Length * 2));
+                Array.Resize(ref states, grown);
                 stateArray.States = states;
                 stateArray.Version++;
             }
@@ -225,6 +250,21 @@ public static class FractionatorOutputState {
         cachedOutputStateGeneration = generation;
         cachedOutputStateArray = stateArray;
         return states;
+    }
+
+    private static void ClearAllPlanetArrays() {
+        foreach (FractionatorExtraStateArray stateArray in outputStateArraysByPlanet.Values) {
+            lock (stateArray.SyncRoot) {
+                stateArray.States = [];
+                stateArray.Version++;
+            }
+        }
+        outputStateArraysByPlanet.Clear();
+        Interlocked.Increment(ref outputStateArrayGeneration);
+        cachedOutputStatePlanetId = 0;
+        cachedOutputStateVersion = 0;
+        cachedOutputStateGeneration = 0;
+        cachedOutputStateArray = null;
     }
 
     /// <summary>
@@ -249,18 +289,12 @@ public static class FractionatorOutputState {
             );
             if (key.Planet <= 0 || key.Entity <= 0 || key.Entity == int.MaxValue) { return; }
             outputDic[key] = state;
-            EnsureOutputStateArray(key.Planet, key.Entity)[key.Entity] = state;
         });
     }
 
     public static void OutputExtendImportLegacy(BinaryReader r) {
         outputDic.Clear();
-        outputStateArraysByPlanet.Clear();
-        Interlocked.Increment(ref outputStateArrayGeneration);
-        cachedOutputStatePlanetId = 0;
-        cachedOutputStateVersion = 0;
-        cachedOutputStateGeneration = 0;
-        cachedOutputStateArray = null;
+        ClearAllPlanetArrays();
         int fractionatorNum = r.ReadInt32();
         for (int i = 0; i < fractionatorNum; i++) {
             int planetId = r.ReadInt32();
@@ -277,7 +311,6 @@ public static class FractionatorOutputState {
                 state.Products.Add(new(isMainOutput, outputId, outputCount));
             }
             outputDic.TryAdd((planetId, entityId), state);
-            EnsureOutputStateArray(planetId, entityId)[entityId] = state;
         }
     }
 
@@ -317,12 +350,7 @@ public static class FractionatorOutputState {
     /// </summary>
     public static void OutputExtendIntoOtherSave() {
         outputDic.Clear();
-        outputStateArraysByPlanet.Clear();
-        Interlocked.Increment(ref outputStateArrayGeneration);
-        cachedOutputStatePlanetId = 0;
-        cachedOutputStateVersion = 0;
-        cachedOutputStateGeneration = 0;
-        cachedOutputStateArray = null;
+        ClearAllPlanetArrays();
     }
 
     /// <summary>
@@ -333,7 +361,7 @@ public static class FractionatorOutputState {
     /// <returns>该塔唯一的可变扩展产物缓存。</returns>
     public static List<ProductOutputInfo> GetProducts(this FractionatorComponent fractionator,
         PlanetFactory factory) {
-        return fractionator.GetExtraState(factory).Products;
+        return GetExtraState(in fractionator, factory).Products;
     }
 
     /// <summary>
@@ -348,14 +376,24 @@ public static class FractionatorOutputState {
     }
 
     /// <summary>
-    /// 读取或创建指定分馏塔的扩展运行状态（保证字典与行星数组指向同一原子单实例）。
+    /// 读取或创建指定分馏塔的扩展运行状态（兼容既有扩展调用）。
     /// </summary>
     public static FractionatorExtraState GetExtraState(this FractionatorComponent fractionator,
+        PlanetFactory factory) => GetExtraState(in fractionator, factory);
+
+    /// <summary>
+    /// 按只读引用读取或创建分馏塔扩展运行状态，避免热路径复制 120 字节结构体，并按 fractionator.id 索引行星数组。
+    /// </summary>
+    public static FractionatorExtraState GetExtraState(in FractionatorComponent fractionator,
         PlanetFactory factory) {
         int planetId = factory.planetId;
+        int fractionatorId = fractionator.id;
         int entityId = fractionator.entityId;
-        FractionatorExtraState[] states = EnsureOutputStateArray(planetId, entityId, factory);
-        FractionatorExtraState state = Volatile.Read(ref states[entityId]);
+        if (fractionatorId <= 0) {
+            return outputDic.GetOrAdd((planetId, entityId), static _ => new FractionatorExtraState());
+        }
+        FractionatorExtraState[] states = EnsureOutputStateArray(planetId, fractionatorId, factory);
+        FractionatorExtraState state = Volatile.Read(ref states[fractionatorId]);
         if (state != null) {
             return state;
         }
@@ -363,8 +401,8 @@ public static class FractionatorOutputState {
         state = outputDic.GetOrAdd((planetId, entityId), static _ => new FractionatorExtraState());
         if (outputStateArraysByPlanet.TryGetValue(planetId, out FractionatorExtraStateArray stateArray)) {
             lock (stateArray.SyncRoot) {
-                if (entityId < stateArray.States.Length) {
-                    stateArray.States[entityId] = state;
+                if ((uint)fractionatorId < (uint)stateArray.States.Length) {
+                    Volatile.Write(ref stateArray.States[fractionatorId], state);
                 }
             }
         }
@@ -374,28 +412,23 @@ public static class FractionatorOutputState {
     /// <summary>
     /// 清除指定实体对应的分馏塔扩展状态。
     /// </summary>
-    public static void ClearExtraState(PlanetFactory factory, int entityId) {
+    public static void ClearExtraState(PlanetFactory factory, int entityId, int fractionatorId = 0) {
         if (factory == null || entityId <= 0) {
             return;
         }
+        if (fractionatorId <= 0 && factory.entityPool != null
+            && (uint)entityId < (uint)factory.entityPool.Length
+            && factory.entityPool[entityId].id == entityId) {
+            fractionatorId = factory.entityPool[entityId].fractionatorId;
+        }
         int planetId = factory.planetId;
         outputDic.TryRemove((planetId, entityId), out _);
-        if (outputStateArraysByPlanet.TryGetValue(planetId, out FractionatorExtraStateArray stateArray)) {
+        if (fractionatorId > 0
+            && outputStateArraysByPlanet.TryGetValue(planetId, out FractionatorExtraStateArray stateArray)) {
             lock (stateArray.SyncRoot) {
                 FractionatorExtraState[] states = stateArray.States;
-                if (entityId < states.Length) {
-                    states[entityId] = null;
-                }
-            }
-        }
-        if (cachedOutputStatePlanetId == planetId
-            && cachedOutputStateArray != null
-            && cachedOutputStateGeneration == Volatile.Read(ref outputStateArrayGeneration)) {
-            lock (cachedOutputStateArray.SyncRoot) {
-                FractionatorExtraState[] states = cachedOutputStateArray.States;
-                if (cachedOutputStateVersion == cachedOutputStateArray.Version
-                    && entityId < states.Length) {
-                    states[entityId] = null;
+                if ((uint)fractionatorId < (uint)states.Length) {
+                    Volatile.Write(ref states[fractionatorId], null);
                 }
             }
         }
@@ -409,6 +442,14 @@ public static class FractionatorStateCleanup {
     [HarmonyPrefix]
     [HarmonyPatch(typeof(PlanetFactory), nameof(PlanetFactory.RemoveEntityWithComponents))]
     private static void PlanetFactory_RemoveEntityWithComponents_Prefix(PlanetFactory __instance, int id) {
-        FractionatorOutputState.ClearExtraState(__instance, id);
+        if (__instance?.entityPool == null || (uint)id >= (uint)__instance.entityPool.Length) {
+            return;
+        }
+        ref EntityData entity = ref __instance.entityPool[id];
+        if (entity.id != id || entity.fractionatorId <= 0
+            || !FractionatorTowerCatalog.IsBasicTower(entity.protoId)) {
+            return;
+        }
+        FractionatorOutputState.ClearExtraState(__instance, id, entity.fractionatorId);
     }
 }

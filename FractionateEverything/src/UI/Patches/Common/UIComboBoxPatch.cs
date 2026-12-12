@@ -27,11 +27,11 @@ public static class UIComboBoxPatch {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(UIComboBox), nameof(UIComboBox.OnDisable))]
     private static void UIComboBox_OnDisable_Postfix(UIComboBox __instance) {
-        if (__instance == null || __instance.m_DropDownList == null) {
+        if (ReferenceEquals(__instance, null)) {
             return;
         }
 
-        RestoreDropdownParent(__instance, __instance.m_DropDownList);
+        RestoreDropdownParent(__instance);
     }
 
     /// <summary>
@@ -46,7 +46,7 @@ public static class UIComboBoxPatch {
         if (comboBox.isDroppedDown) {
             MoveComboBoxToTopLayer(comboBox, dropdownTransform);
         } else {
-            RestoreDropdownParent(comboBox, dropdownTransform);
+            RestoreDropdownParent(comboBox);
         }
     }
 
@@ -74,12 +74,13 @@ public static class UIComboBoxPatch {
         dropdownTransform.SetAsLastSibling();
     }
 
-    private static void RestoreDropdownParent(UIComboBox comboBox, RectTransform dropdownTransform) {
+    private static void RestoreDropdownParent(UIComboBox comboBox) {
         if (!DropdownStates.TryGetValue(comboBox, out DropdownPortalState state)) {
             return;
         }
 
         DropdownStates.Remove(comboBox);
+        if (comboBox == null) { return; }
         RectTransform comboTransform = comboBox.transform as RectTransform;
         if (state.Parent == null || comboTransform == null) {
             return;

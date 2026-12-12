@@ -37,6 +37,7 @@ public static class ExplorationChallengeFacts {
 
     internal static void SetTargets((int Planet, int Recipe, (int, int)[] Machines)[] entries, bool combat = false) {
         watchCombat = combat;
+        if (entries.Length == 0) { targets = []; return; }
         targets = entries.Select(entry => {
             PlanetFactory factory = GameMain.galaxy?.PlanetById(entry.Planet)?.factory;
             var statistics = GameMain.statistics?.production?.factoryStatPool;
@@ -61,8 +62,14 @@ public static class ExplorationChallengeFacts {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(FactorySystem), nameof(FactorySystem.NewAssemblerComponent))]
     private static void FactorySystem_NewAssemblerComponent_Postfix(FactorySystem __instance, int entityId, int __result) {
-        if (NebulaMultiplayerModAPI.IsClient || __result <= 0 || !targets.Any(t => t.Planet == __instance.planet.id)) { return; }
-        Facts.Enqueue(new(ChallengeFactKind.Build, __instance.planet.id, __result, entityId, 0, 0, default));
+        Target[] snapshot = targets;
+        if (snapshot.Length == 0 || NebulaMultiplayerModAPI.IsClient || __result <= 0) { return; }
+        int planet = __instance.planet.id;
+        for (int i = 0; i < snapshot.Length; i++) {
+            if (snapshot[i].Planet != planet) { continue; }
+            Facts.Enqueue(new(ChallengeFactKind.Build, planet, __result, entityId, 0, 0, default));
+            break;
+        }
     }
 
     /// <summary>制造台本轮完成前的产物缓存；无匹配挑战时为默认值。</summary>
@@ -76,8 +83,10 @@ public static class ExplorationChallengeFacts {
     private static void AssemblerComponent_InternalUpdate_Prefix(ref AssemblerComponent __instance,
         int[] productRegister, out ProductionCapture __state) {
         __state = default;
-        if (targets.Length == 0 || NebulaMultiplayerModAPI.IsClient || __instance.produced == null || __instance.produced.Length == 0) { return; }
-        foreach (Target target in targets) {
+        Target[] snapshot = targets;
+        if (snapshot.Length == 0 || NebulaMultiplayerModAPI.IsClient || __instance.produced == null || __instance.produced.Length == 0) { return; }
+        for (int i = 0; i < snapshot.Length; i++) {
+            Target target = snapshot[i];
             if (target.Recipe == __instance.recipeId && ReferenceEquals(target.Register, productRegister)
                 && target.Machines.Contains((__instance.id, __instance.entityId))) {
                 __state = new(target.Planet, __instance.produced[0]); return;

@@ -17,15 +17,23 @@ internal static class MonumentReceivers {
     private static readonly object Sync = new();
     private static readonly Dictionary<(int Planet, int Entity), Credit> Credits = [];
     private static HashSet<(int Planet, int Entity)> valid = [];
+    private static HashSet<(int Planet, int Entity)> refreshBuffer = [];
+    private static string speedFormat;
+    private static string speedText;
+    private static double displayedRate = double.NaN;
+    private static bool needsReceiverCleanup = true;
     private static double share;
     private static bool dirty;
 
     /// <summary>每秒建立只读候选快照，并自动校准空仓接收站与星系巨构类型的一致性。</summary>
     internal static void Refresh() {
         if (NebulaMultiplayerModAPI.IsClient) { return; }
-        HashSet<(int Planet, int Entity)> next = [];
+        if (!MonumentManager.HasAnyMonumentStar && valid.Count == 0 && !needsReceiverCleanup) { return; }
+        var next = refreshBuffer;
+        next.Clear();
         GameData data = GameMain.data;
         if (data?.factories == null) { return; }
+        needsReceiverCleanup = false;
         for (int f = 0; f < data.factoryCount; f++) {
             PlanetFactory factory = data.factories[f];
             PowerSystem power = factory?.powerSystem;
@@ -46,21 +54,30 @@ internal static class MonumentReceivers {
                         && receiver.currentStrength > 0f) {
                         next.Add((factory.planetId, receiver.entityId));
                     }
-                } else if (receiver.productId == IFE丰碑结晶 && receiver.productCount < 1f) {
-                    receiver.productId = 0;
-                    receiver.productCount = 0f;
-                    lock (Sync) { dirty = true; }
+                } else if (receiver.productId == IFE丰碑结晶) {
+                    if (receiver.productCount < 1f) {
+                        receiver.productId = 0;
+                        receiver.productCount = 0f;
+                        lock (Sync) { dirty = true; }
+                    } else {
+                        // 切回戴森球后保留已产结晶，等玩家取完再恢复空仓模式。
+                        needsReceiverCleanup = true;
+                    }
                 }
             }
         }
         lock (Sync) {
+            double nextShare = next.Count > 0 ? MonumentManager.MaterialRate / next.Count / 60d : 0d;
+            dirty |= share != nextShare || !valid.SetEquals(next);
+            refreshBuffer = valid;
             valid = next;
-            share = next.Count > 0 ? MonumentManager.MaterialRate / next.Count / 60d : 0d;
+            share = nextShare;
         }
     }
 
     /// <summary>星系在戴森球与分馏丰碑之间切换时，同步该星系内空仓射线接收站的产物归属。</summary>
     internal static void SyncStarReceivers(int starId) {
+        needsReceiverCleanup = true;
         GameData data = GameMain.data;
         if (data?.factories == null) { return; }
         bool monumentStar = MonumentManager.IsMonumentStar(starId);
@@ -191,7 +208,8 @@ internal static class MonumentReceivers {
             __instance.gammaMode2Button.button.interactable = true;
             __instance.gammaMode1Button.highlighted = receiver.productId == 0;
             __instance.gammaMode2Button.highlighted = isCrystal;
-            __instance.gammaDysonText.text = "FE.Monument.Title".Translate();
+            string title = "FE.Monument.Title".Translate();
+            if (__instance.gammaDysonText.text != title) { __instance.gammaDysonText.text = title; }
         }
         if (isCrystal) {
             ItemProto crystal = LDB.items.Select(IFE丰碑结晶);
@@ -199,15 +217,24 @@ internal static class MonumentReceivers {
             __instance.productIcon.enabled = crystal != null;
             __instance.productUIButton.tips.itemId = crystal?.ID ?? 0;
             __instance.productButton.interactable = crystal != null;
-            if (receiver.productCount >= 20f) {
-                __instance.productSpeedText.text = "产物堆积".Translate();
-                __instance.productSpeedText.color = __instance.powerColor2;
+            bool full = receiver.productCount >= 20f;
+            string text;
+            if (full) {
+                text = "产物堆积".Translate();
             } else {
-                __instance.productSpeedText.text = string.Format("FE.Monument.PerMinute".Translate(),
-                    GetRate(__instance.factory.planetId, receiver.entityId));
-                __instance.productSpeedText.color = __instance.powerColor0;
+                string format = "FE.Monument.PerMinute".Translate();
+                double rate = GetRate(__instance.factory.planetId, receiver.entityId);
+                if (displayedRate != rate || speedFormat != format) {
+                    speedText = string.Format(format, rate);
+                    speedFormat = format;
+                    displayedRate = rate;
+                }
+                text = speedText;
             }
-            __instance.gammaReqText.text = "—";
+            if (__instance.productSpeedText.text != text) { __instance.productSpeedText.text = text; }
+            Color color = full ? __instance.powerColor2 : __instance.powerColor0;
+            if (__instance.productSpeedText.color != color) { __instance.productSpeedText.color = color; }
+            if (__instance.gammaReqText.text != "—") { __instance.gammaReqText.text = "—"; }
         }
     }
 
@@ -224,7 +251,7 @@ internal static class MonumentReceivers {
             double accumulated = credit.Fraction + share * Math.Min(1d, receiver.currentStrength);
             double whole = Math.Floor(accumulated);
             credit.Fraction = accumulated - whole;
-            dirty = true;
+            if (whole > 0d) { dirty = true; }
             return Math.Min(whole, Math.Max(0d, 20d - receiver.productCount));
         }
     }
@@ -284,7 +311,7 @@ internal static class MonumentReceivers {
     [HarmonyPrefix]
     [HarmonyPatch(typeof(PowerSystem), nameof(PowerSystem.RemoveGeneratorComponent))]
     private static void PowerSystem_RemoveGeneratorComponent_Prefix(PowerSystem __instance, int id) {
-        if (id <= 0 || id >= __instance.genCursor) { return; }
+        if (id <= 0 || id >= __instance.genCursor || !__instance.genPool[id].gamma) { return; }
         lock (Sync) { dirty |= Credits.Remove((__instance.planet.id, __instance.genPool[id].entityId)); }
     }
 
@@ -413,5 +440,8 @@ internal static class MonumentReceivers {
         }
     }
 
-    internal static void IntoOtherSave() { lock (Sync) { Credits.Clear(); valid.Clear(); share = 0d; dirty = false; } }
+    internal static void IntoOtherSave() {
+        lock (Sync) { Credits.Clear(); valid.Clear(); share = 0d; dirty = false; }
+        needsReceiverCleanup = true;
+    }
 }

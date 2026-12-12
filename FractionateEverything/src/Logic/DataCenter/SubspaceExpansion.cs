@@ -1,5 +1,6 @@
 ﻿using System;
 using System.IO;
+using System.Threading;
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
 using FE.Logic.Items;
@@ -23,17 +24,20 @@ public static class SubspaceExpansion {
     /// <summary>自动入库超额物料的不可逆价值累计；每分钟折算一次永久扩容。</summary>
     private static double overflowValue;
     private static double overflowGain;
+    private static double cachedCapacityScale = 1d;
     private static long lastSecond = long.MinValue;
     private static bool snapshotDirty;
 
-    /// <summary>当前永久容量倍率，初始为1，停供不会下降。</summary>
-    public static double CapacityScale { get { lock (Sync) { return GetScaleUnsafe(); } } }
+    /// <summary>当前永久容量倍率，初始为1，停供不会下降；热路径无锁读取避免与库存锁嵌套。</summary>
+    public static double CapacityScale => Volatile.Read(ref cachedCapacityScale);
 
     private static double GetScaleUnsafe() {
         double scale = 1d + overflowGain;
         foreach (double gain in Gains) { scale += gain; }
         return Math.Min(MaximumScale, scale);
     }
+
+    private static void PublishScaleUnsafe() => Volatile.Write(ref cachedCapacityScale, GetScaleUnsafe());
 
     /// <summary>仅登记已从自动来源扣除的超额物料价值；不生成任何可提取实体。</summary>
     internal static void AddOverflowValue(double value) {
@@ -103,7 +107,7 @@ public static class SubspaceExpansion {
                 snapshotDirty |= gain != overflowGain;
                 overflowGain = gain;
             }
-            if (GetScaleUnsafe() >= MaximumScale) { return; }
+            if (GetScaleUnsafe() >= MaximumScale) { PublishScaleUnsafe(); return; }
             for (int stage = 0; stage < Supplies.Length; stage++) {
                 if (Supplies[stage] <= 0) { continue; }
                 Supplies[stage]--;
@@ -113,6 +117,7 @@ public static class SubspaceExpansion {
                     Math.Sqrt(shifted * shifted + (1 << stage) / 30d) - 11d);
                 snapshotDirty = true;
             }
+            PublishScaleUnsafe();
         }
     }
 
@@ -178,6 +183,7 @@ public static class SubspaceExpansion {
                     }, 12000);
                 })
             );
+            PublishScaleUnsafe();
         }
     }
 
@@ -206,6 +212,7 @@ public static class SubspaceExpansion {
             lastSecond = second;
             Array.Copy(supplies, Supplies, supplies.Length);
             snapshotDirty = false;
+            PublishScaleUnsafe();
         }
     }
 
@@ -218,6 +225,7 @@ public static class SubspaceExpansion {
             lastSecond = long.MinValue;
             Array.Clear(Supplies, 0, Supplies.Length);
             snapshotDirty = false;
+            PublishScaleUnsafe();
         }
     }
 

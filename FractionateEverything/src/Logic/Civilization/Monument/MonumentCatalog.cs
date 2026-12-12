@@ -110,6 +110,7 @@ internal static class MonumentCatalog {
         }
         identityConfig.Value = string.Join(";", saved.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key}:{pair.Value}"));
         identityConfig.ConfigFile.Save();
+        cachedIdentityHash = null;
         var rocketRecipe = new WorldviewRecipe("monument-rocket", 399999, "FE.Monument.Rocket",
             ERecipe.AdvancedConversion, WorldviewRecipeKind.Monument, 0.08f,
             [new(IFE实体元数据, 1), new(I小型运载火箭, 1)], [new(IFE丰碑火箭, 1)]) { ResearchStage = 6, AnalysisItemId = IFE实体元数据 };
@@ -147,12 +148,15 @@ internal static class MonumentCatalog {
         RefreshNames();
     }
 
+    private static string cachedIdentityHash;
+
     /// <summary>握手与存档共用稳定身份签名，不允许同一物品编号被双方解释成不同矩阵。</summary>
     internal static string IdentityHash {
         get {
+            if (cachedIdentityHash != null) { return cachedIdentityHash; }
             using var hash = SHA256.Create();
             string mapping = string.Join(";", SailSources.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key}:{pair.Value}"));
-            return BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(mapping))).Replace("-", "");
+            return cachedIdentityHash = BitConverter.ToString(hash.ComputeHash(Encoding.UTF8.GetBytes(mapping))).Replace("-", "");
         }
     }
 
@@ -173,10 +177,13 @@ internal static class MonumentCatalog {
         }
     }
 
-    internal static bool TryGetSource(int itemId, out int matrixId) => SailSources.TryGetValue(itemId, out matrixId);
+    internal static bool TryGetSource(int itemId, out int matrixId) {
+        if ((uint)(itemId - 10000) >= 1800U) { matrixId = 0; return false; }
+        return SailSources.TryGetValue(itemId, out matrixId);
+    }
     internal static int GetRecipeProtoId(int persistentId) => persistentId == 399999 ? 1170
         : RecipeSources.FirstOrDefault(pair => pair.Value == persistentId - 400000).Key;
-    internal static bool IsSail(int itemId) => SailSources.ContainsKey(itemId);
+    internal static bool IsSail(int itemId) => (uint)(itemId - 10000) < 1800U && SailSources.ContainsKey(itemId);
     internal static bool IsMonumentItem(int itemId) => itemId is IFE丰碑火箭 or IFE丰碑结晶 || IsSail(itemId);
     internal static void AddRecipes() { foreach (WorldviewRecipe recipe in Recipes) { RecipeManager.AddRecipe(recipe); } }
 

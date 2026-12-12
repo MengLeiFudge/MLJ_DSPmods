@@ -47,7 +47,7 @@ public static class PilerStackPatch {
     /// <summary>六层后提升合并能力；旧档较大货物只保留原有层数，避免剩余缓存的byte增产点溢出。</summary>
     /// <param name="piler">当前集装机，缓存尚未扣除本次输出。</param>
     /// <returns>研究上限与已有两堆大小的最大值，不把旧货物继续叠高。</returns>
-    private static int GetStackLimit(ref PilerComponent piler) => Math.Max(StackingManager.GetCompatibleMaxStack(4),
+    private static int GetStackLimit(ref PilerComponent piler) => Math.Max(StackingManager.CachedCompatibleMaxStack4,
         Math.Max(piler.cacheCargoStack1, piler.cacheCargoStack2));
 
     /// <summary>增产点按与物品相同的合并上限分配。</summary>

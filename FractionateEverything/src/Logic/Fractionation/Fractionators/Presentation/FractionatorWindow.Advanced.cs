@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
 using CommonAPI.Systems;
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
@@ -55,6 +54,10 @@ public static partial class FractionatorWindow {
     private static readonly HashSet<int> basicSideProducts = [];
     private static readonly Dictionary<int, int> basicFlow = [];
     private static readonly Color DigestionMaskColor = new(0f, 0f, 0f, 0.62f);
+    private static readonly string[] PercentTexts = CreatePercentTexts();
+    // 仅主线程复用，供运行器的只读计算使用，避免复制业务实例本身或在实例锁内更新界面。
+    private static readonly AdvancedFractionatorState advancedRenderState = new();
+    private static (int ItemId, int Reserve, int Inc, int TotalReserve) advancedFoodSnapshot;
 
     /// <summary>四格固定几何；列表只保留本次显示身份，不持有业务库存。</summary>
     private sealed class AdvancedSection {
@@ -75,6 +78,15 @@ public static partial class FractionatorWindow {
         private float duration;
         private (double WeightedRate, float Duration)[] samples;
         private int sampleIndex;
+        private string formattedRate;
+        private int language;
+
+        internal void Reset() {
+            var buffer = samples;
+            this = default;
+            samples = buffer;
+            if (samples != null) { Array.Clear(samples, 0, samples.Length); }
+        }
 
         /// <summary>四个半秒样本形成约两秒滑动平均；零流量正常参与平均，空槽和物品切换立即重置。</summary>
         /// <param name="id">当前槽位物品，0表示无速率信息。</param>
@@ -82,13 +94,18 @@ public static partial class FractionatorWindow {
         /// <param name="finePrecision">食物与辅料低速显示两位有效数字，10及以上截取整数部分。</param>
         /// <returns>速率文字，空槽返回空字符串。</returns>
         internal string Update(int id, double perMinute, bool finePrecision = false) {
-            if (id <= 0) { this = default; return string.Empty; }
+            if (id <= 0) {
+                if (itemId != 0) { Reset(); }
+                return string.Empty;
+            }
             if (id != itemId) {
-                this = default;
+                Reset();
                 itemId = id;
                 displayedRate = perMinute;
-                samples = new (double, float)[RateSampleCount];
+                samples ??= new (double, float)[RateSampleCount];
             }
+            int currentLanguage = Localization.CurrentLanguageIndex;
+            bool refreshText = formattedRate == null || language != currentLanguage;
             float elapsed = Time.unscaledDeltaTime;
             weightedRate += perMinute * elapsed;
             duration += elapsed;
@@ -104,8 +121,13 @@ public static partial class FractionatorWindow {
                 displayedRate = totalRate / totalDuration;
                 weightedRate = 0d;
                 duration = 0f;
+                refreshText = true;
             }
-            return FormatRate(displayedRate, finePrecision);
+            if (refreshText) {
+                formattedRate = FormatRate(displayedRate, finePrecision);
+                language = currentLanguage;
+            }
+            return formattedRate;
         }
     }
 
@@ -117,6 +139,12 @@ public static partial class FractionatorWindow {
         advancedRecipeSlot = CreateAdvancedSlot(advancedRoot, 72f, 54f);
         advancedRecipeSlot.button.onClick += _ => OpenAdvancedPicker();
         advancedRecipeSlot.button.onRightClick += _ => ClearAdvancedRecipe();
+        advancedRecipeSlot.button.data = 0;
+        advancedRecipeSlot.go.SetActive(true);
+        advancedRecipeSlot.button.tips.itemCount = advancedRecipeSlot.button.tips.itemInc = 0;
+        foreach (Image arrow in advancedRecipeSlot.incArrows) {
+            if (arrow != null) { arrow.enabled = false; }
+        }
         advancedRecipeText = CreateAdvancedLabel(vanillaWindow.inputTitleText, advancedRoot, new Rect(108f, 30f, 178f, 48f));
         advancedRecipeText.horizontalOverflow = HorizontalWrapMode.Wrap;
         advancedFoodSlot = CreateAdvancedSlot(advancedRoot, WindowWidth / 2f, 134f);
@@ -279,6 +307,7 @@ public static partial class FractionatorWindow {
         rect.anchoredPosition = new Vector2(centerX, -centerY);
         slot.button.onClick -= advancedSlotTemplate.OnProductUIButtonClick;
         slot.button.tips.type = UIButton.ItemTipType.Item;
+        slot.countText.text = string.Empty;
         Color countColor = slot.countText.color;
         countColor.a = Math.Min(countColor.a, 0.4f);
         slot.countText.color = countColor;
@@ -286,9 +315,7 @@ public static partial class FractionatorWindow {
         return slot;
     }
 
-    private static void UpdateAdvancedControls(UIFractionatorWindow src, int buildingId, AdvancedFractionatorState state) {
-        bool advanced = FractionatorTowerCatalog.IsAdvancedTower(buildingId);
-        int recipeId = state?.SelectedRecipeId ?? src.factorySystem.fractionatorPool[src.fractionatorId].fluidId;
+    private static void UpdateAdvancedControls(UIFractionatorWindow src, bool advanced, int recipeId) {
         if (!ReferenceEquals(displayedFactory, src.factory) || displayedFractionatorId != src.fractionatorId
             || displayedRecipeId != recipeId) {
             CancelAdvancedPicker();
@@ -296,9 +323,11 @@ public static partial class FractionatorWindow {
             previousProducts.Clear();
             recentProducts.Clear();
             cacheSnapshotReady = false;
-            Array.Clear(advancedInputs.RateDisplays, 0, VisibleSlots);
-            Array.Clear(advancedProducts.RateDisplays, 0, VisibleSlots);
-            foodRateDisplay = default;
+            for (int i = 0; i < VisibleSlots; i++) {
+                advancedInputs.RateDisplays[i].Reset();
+                advancedProducts.RateDisplays[i].Reset();
+            }
+            foodRateDisplay.Reset();
         }
         displayedFactory = src.factory;
         displayedFractionatorId = src.fractionatorId;
@@ -308,7 +337,7 @@ public static partial class FractionatorWindow {
         advancedFoodTitle.gameObject.SetActive(advanced);
         advancedFoodRate.gameObject.SetActive(advanced);
         advancedFoodRemaining.gameObject.SetActive(advanced);
-        advancedDiscardHint.gameObject.SetActive(false);
+        if (!advanced) { advancedDiscardHint.gameObject.SetActive(false); }
     }
 
     private static void OpenAdvancedPicker() {
@@ -334,12 +363,40 @@ public static partial class FractionatorWindow {
             if (selected?.RecipeType != type) { return; }
             AdvancedRecipeSelectionSync.SetSelectedRecipeAndSync(factory, entityId, selected.PersistentId, manual: true);
         };
-        UIRecipePickerExtension.Popup(modRootRect.anchoredPosition + new Vector2(-300f, -135f),
-            advancedPickerCallback, proto => AdvancedRecipeCatalog.GetRecipe(proto.ID)?.RecipeType == type);
+        UIRecipePickerExtension.Popup(Vector2.zero, advancedPickerCallback,
+            proto => AdvancedRecipeCatalog.GetRecipe(proto.ID)?.RecipeType == type);
         UIRecipePicker picker = UIRoot.instance?.uiGame?.recipePicker;
         if (picker != null && picker.active && picker.onReturn == advancedPickerCallback) {
             picker.OnTypeButtonClick(tab分馏);
+            PositionAdvancedPicker(picker.pickerTrans);
         }
+    }
+
+    private static void PositionAdvancedPicker(RectTransform picker) {
+        if (picker == null || picker.parent is not RectTransform parent) { return; }
+        Canvas canvas = picker.GetComponentInParent<Canvas>()?.rootCanvas;
+        Camera camera = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
+        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, Vector2.zero, camera, out Vector2 bottomLeft)
+            || !RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, new Vector2(Screen.width, Screen.height),
+                camera, out Vector2 topRight)) { return; }
+
+        Rect windowBounds = GetWindowBoundsInParent(modRootRect, parent);
+        Rect pickerBounds = GetWindowBoundsInParent(picker, parent);
+        const float gap = 12f;
+        float leftSpace = windowBounds.xMin - bottomLeft.x;
+        float rightSpace = topRight.x - windowBounds.xMax;
+        bool openLeft = leftSpace >= pickerBounds.width + gap || leftSpace >= rightSpace;
+        float left = openLeft ? windowBounds.xMin - gap - pickerBounds.width : windowBounds.xMax + gap;
+        left = Mathf.Clamp(left, bottomLeft.x, Mathf.Max(bottomLeft.x, topRight.x - pickerBounds.width));
+        float top = Mathf.Clamp(windowBounds.yMax, Mathf.Min(topRight.y, bottomLeft.y + pickerBounds.height), topRight.y);
+        picker.anchoredPosition += new Vector2(left - pickerBounds.xMin, top - pickerBounds.yMax);
+    }
+
+    private static Rect GetWindowBoundsInParent(RectTransform window, RectTransform parent) {
+        window.GetWorldCorners(worldCorners);
+        Vector2 bottomLeft = parent.InverseTransformPoint(worldCorners[0]);
+        Vector2 topRight = parent.InverseTransformPoint(worldCorners[2]);
+        return Rect.MinMaxRect(bottomLeft.x, bottomLeft.y, topRight.x, topRight.y);
     }
 
     private static void ClearAdvancedRecipe() {
@@ -393,7 +450,7 @@ public static partial class FractionatorWindow {
             return;
         }
         int taken = AdvancedFractionatorRuntime.TakeInput(window.factory, window.fractionatorId, itemId, int.MaxValue, out int takenInc);
-        TransferAdvancedItems(player, itemId, taken, takenInc);
+        TransferSlotItems(player, itemId, taken, takenInc);
     }
 
     /// <summary>手持矩阵时补入备用，空手取备用；消化中的一件仍由独立长按流程处理。</summary>
@@ -416,11 +473,11 @@ public static partial class FractionatorWindow {
         if (!foodPressHadReserve) { return; }
         SetTransferredHandItems(player, 0, 0, 0);
         int taken = AdvancedFractionatorRuntime.TakeFood(window.factory, window.fractionatorId, itemId, out int inc);
-        TransferAdvancedItems(player, itemId, taken, inc);
+        TransferSlotItems(player, itemId, taken, inc);
     }
 
     /// <summary>快速转移沿用背包、亚空间及丢出路径；普通点击保持原增产点到手持。</summary>
-    private static void TransferAdvancedItems(Player player, int itemId, int count, int inc) {
+    private static void TransferSlotItems(Player player, int itemId, int count, int inc) {
         if (count <= 0) { return; }
         if (VFInput.control || VFInput.shift) {
             int added = player.TryAddItemToPackage(itemId, count, inc, throwTrash: true);
@@ -466,7 +523,7 @@ public static partial class FractionatorWindow {
             int inc = fractionator.fluidInputInc;
             fractionator.fluidInputCount = fractionator.fluidInputInc = 0;
             fractionator.fluidInputCargoCount = 0f;
-            TransferAdvancedItems(player, fractionator.fluidId, taken, inc);
+            TransferSlotItems(player, fractionator.fluidId, taken, inc);
         }
     }
 
@@ -491,22 +548,58 @@ public static partial class FractionatorWindow {
     private static void CancelDigestionDiscard() => digestionHoldState = null;
 
     /// <summary>由可见窗口更新驱动；松键、失焦、换件、补入备用或实例失效均取消，不重复销毁后续食物。</summary>
-    private static void UpdateDigestionDiscard(AdvancedFractionatorState state) {
+    private static void UpdateDigestionDiscard(AdvancedFractionatorState liveState, int totalReserve) {
         if (digestionHoldState == null) { return; }
-        if (!Input.GetMouseButton(0) || !Application.isFocused || !ReferenceEquals(state, digestionHoldState)
-            || state.DigestionVersion != digestionHoldVersion || sourceWindow?.active != true
-            || CountReserveFood(state) > 0 || state.DigestingEnergy <= 0d) {
+        if (!Input.GetMouseButton(0) || !Application.isFocused || !ReferenceEquals(liveState, digestionHoldState)
+            || advancedRenderState.DigestionVersion != digestionHoldVersion || sourceWindow?.active != true
+            || totalReserve > 0 || advancedRenderState.DigestingEnergy <= 0d) {
             CancelDigestionDiscard();
             return;
         }
         if (Time.unscaledTime - digestionHoldStart < 1f) { return; }
-        AdvancedFractionatorRuntime.DiscardDigestion(displayedFactory, displayedFractionatorId, state, digestionHoldVersion);
+        AdvancedFractionatorRuntime.DiscardDigestion(displayedFactory, displayedFractionatorId, liveState, digestionHoldVersion);
         CancelDigestionDiscard();
     }
 
-    private static void UpdateAdvancedUI(UIFractionatorWindow src, FractionatorComponent fractionator,
-        WorldviewRecipe recipe, AdvancedFractionatorState state) {
-        // 调用方持有实例锁；输入与流出共用同一顺序，残料放在配方项之后。
+    private static void CaptureAdvancedRenderState(AdvancedFractionatorState state) {
+        AdvancedFractionatorState snapshot = advancedRenderState;
+        lock (state) {
+            snapshot.SelectedRecipeId = state.SelectedRecipeId;
+            snapshot.ProcessingRate = state.ProcessingRate;
+            snapshot.DigestingItemId = state.DigestingItemId;
+            snapshot.DigestingEnergy = state.DigestingEnergy;
+            snapshot.DigestingInc = state.DigestingInc;
+            snapshot.DigestionVersion = state.DigestionVersion;
+            CopyRenderBuffer(state.Inputs, snapshot.Inputs);
+            CopyRenderBuffer(state.InputInc, snapshot.InputInc);
+            CopyRenderBuffer(state.InputRates, snapshot.InputRates);
+            CopyRenderBuffer(state.FlowOutputs, snapshot.FlowOutputs);
+            CopyRenderBuffer(state.FlowOutputInc, snapshot.FlowOutputInc);
+            CopyRenderBuffer(state.Products, snapshot.Products);
+            CopyRenderBuffer(state.ProductInc, snapshot.ProductInc);
+            bool digesting = state.DigestingEnergy > 0d;
+            int shownId = digesting ? state.DigestingItemId : 0;
+            int totalReserve = 0;
+            foreach (var pair in state.Foods) {
+                if (pair.Value <= 0) { continue; }
+                totalReserve += pair.Value;
+                if (!digesting && shownId == 0) { shownId = pair.Key; }
+            }
+            int reserve = shownId > 0 && state.Foods.TryGetValue(shownId, out int count) ? Math.Max(0, count) : 0;
+            int reserveInc = reserve > 0 && state.FoodInc.TryGetValue(shownId, out int inc) ? inc : 0;
+            advancedFoodSnapshot = (shownId, reserve, reserveInc, totalReserve);
+        }
+    }
+
+    private static void CopyRenderBuffer<T>(Dictionary<int, T> source, Dictionary<int, T> target) {
+        target.Clear();
+        foreach (var pair in source) { target.Add(pair.Key, pair.Value); }
+    }
+
+    private static void UpdateAdvancedUI(FractionatorComponent fractionator, int buildingId, WorldviewRecipe recipe,
+        AdvancedFractionatorState liveState) {
+        AdvancedFractionatorState state = advancedRenderState;
+        // 输入与流出共用同一顺序，残料放在配方项之后。
         advancedInputs.ItemIds.Clear();
         advancedFlow.ItemIds.Clear();
         advancedProducts.ItemIds.Clear();
@@ -528,48 +621,40 @@ public static partial class FractionatorWindow {
             }
         }
         AppendStoredIds(advancedProducts.ItemIds, state.Products);
-        int buildingId = src.factory.entityPool[fractionator.entityId].protoId;
-        UpdateAdvancedSection(advancedInputs, state, recipe, buildingId);
-        UpdateAdvancedSection(advancedFlow, state, recipe, buildingId);
-        UpdateAdvancedSection(advancedProducts, state, recipe, buildingId);
-        UpdateAdvancedFood(state, recipe, buildingId);
+        float success = recipe == null ? 0f : AdvancedFractionatorRuntime.GetSuccessProbability(recipe,
+            ResearchManager.GetAdvancedTowerSacrificeBoost(buildingId), state);
+        UpdateAdvancedSection(advancedInputs, state, recipe, buildingId, success);
+        UpdateAdvancedSection(advancedFlow, state, recipe, buildingId, success);
+        UpdateAdvancedSection(advancedProducts, state, recipe, buildingId, success);
+        UpdateAdvancedFood(liveState, recipe, buildingId);
         RecipeProto proto = recipe == null ? null : LDB.recipes.Select(AdvancedRecipeCatalog.GetProtoId(recipe.PersistentId));
-        RenderRecipe(proto, recipe?.DisplayName ?? "未选择配方".Translate());
+        RenderRecipe(proto?.iconSprite ?? UIRoot.instance?.uiGame?.labWindow?.defaultTechIcon,
+            recipe?.DisplayName ?? "未选择配方".Translate(), UIButton.ItemTipType.Recipe, proto == null ? 0 : -proto.ID);
     }
 
-    private static void RenderRecipe(RecipeProto proto, string title) {
-        RenderAdvancedSlot(advancedRecipeSlot, 0, 0, 0, ProductSlotKind.Main);
-        advancedRecipeSlot.icon.sprite = proto?.iconSprite ?? UIRoot.instance?.uiGame?.labWindow?.defaultTechIcon;
-        advancedRecipeSlot.icon.enabled = advancedRecipeSlot.icon.sprite != null;
-        advancedRecipeSlot.button.tips.itemId = proto == null ? 0 : -proto.ID;
-        advancedRecipeSlot.button.tips.type = UIButton.ItemTipType.Recipe;
+    private static void RenderRecipe(Sprite sprite, string title, UIButton.ItemTipType tipType, int tipId) {
+        advancedRecipeSlot.icon.sprite = sprite;
+        advancedRecipeSlot.icon.enabled = sprite != null;
+        advancedRecipeSlot.button.tips.itemId = tipId;
+        advancedRecipeSlot.button.tips.type = tipType;
         advancedRecipeText.text = title;
     }
 
     /// <summary>食物单格：图标取正在消化的矩阵（无则取备用），右下角只计与图标同种的备用，遮罩表示当前一件已消耗比例。</summary>
-    private static void UpdateAdvancedFood(AdvancedFractionatorState state, WorldviewRecipe recipe, int buildingId) {
+    private static void UpdateAdvancedFood(AdvancedFractionatorState liveState, WorldviewRecipe recipe, int buildingId) {
+        AdvancedFractionatorState state = advancedRenderState;
         bool digesting = state.DigestingEnergy > 0d;
-        int shownId = digesting ? state.DigestingItemId : 0;
-        if (!digesting) {
-            foreach (var pair in state.Foods) {
-                if (pair.Value > 0) { shownId = pair.Key; break; }
-            }
-        }
-        int reserveCount = shownId > 0 && state.Foods.TryGetValue(shownId, out int count) ? Math.Max(0, count) : 0;
-        int reserveInc = reserveCount > 0 && state.FoodInc.TryGetValue(shownId, out int inc) ? inc : 0;
-        int totalReserve = CountReserveFood(state);
+        (int shownId, int reserveCount, int reserveInc, int totalReserve) = advancedFoodSnapshot;
         // button.data 由此设为 shownId，点击取物与格内数字是同一种矩阵。
-        RenderAdvancedSlot(advancedFoodSlot, shownId, reserveCount, reserveInc, ProductSlotKind.Fluid);
-        advancedFoodSlot.countText.text = reserveCount > 0 ? reserveCount.ToString() : string.Empty;
-        advancedFoodSlot.button.tips.itemId = shownId;
+        RenderAdvancedSlot(advancedFoodSlot, shownId, reserveCount, reserveInc, ProductSlotKind.Fluid, showZeroCount: false);
         advancedFoodSlot.button.tips.itemCount = reserveCount > 0 ? reserveCount : digesting ? 1 : 0;
         float remaining = digesting ? AdvancedFractionatorRuntime.GetDigestionProgress(state) : 0f;
         SetDigestionMask(digesting ? 1f - remaining : 0f);
         double foodRate = AdvancedFractionatorRuntime.GetFoodRates(state, recipe, buildingId).ConsumptionPerMinute;
         advancedFoodRate.text = foodRateDisplay.Update(shownId, foodRate, finePrecision: true);
-        advancedFoodRemaining.text = $"{Math.Ceiling(remaining * 100d)}%";
+        advancedFoodRemaining.text = PercentTexts[Mathf.Clamp((int)Math.Ceiling(remaining * 100d), 0, 100)];
         advancedDiscardHint.gameObject.SetActive(digesting && totalReserve <= 0 && !NebulaMultiplayerModAPI.IsClient);
-        UpdateDigestionDiscard(state);
+        UpdateDigestionDiscard(liveState, totalReserve);
     }
 
     /// <summary>原版没有高级塔类型名称，展示配方以所属塔名替代“未知”制造来源。</summary>
@@ -592,7 +677,7 @@ public static partial class FractionatorWindow {
     }
 
     private static void UpdateAdvancedSection(AdvancedSection section, AdvancedFractionatorState state,
-        WorldviewRecipe recipe, int buildingId) {
+        WorldviewRecipe recipe, int buildingId, float success) {
         Dictionary<int, int> counts = section.Kind switch {
             ProductSlotKind.Fluid => state.Inputs, ProductSlotKind.Main => state.Products, _ => state.FlowOutputs,
         };
@@ -600,8 +685,6 @@ public static partial class FractionatorWindow {
             ProductSlotKind.Fluid => state.InputInc, ProductSlotKind.Side => state.FlowOutputInc, _ => state.ProductInc,
         };
         double rounds = state.ProcessingRate * 60d;
-        float success = recipe == null ? 0f : AdvancedFractionatorRuntime.GetSuccessProbability(recipe,
-            ResearchManager.GetAdvancedTowerSacrificeBoost(buildingId), state);
         for (int i = 0; i < VisibleSlots; i++) {
             int itemId = i < section.ItemIds.Count ? section.ItemIds[i] : 0;
             counts.TryGetValue(itemId, out int count);
@@ -612,7 +695,7 @@ public static partial class FractionatorWindow {
             double fullInputRate = 0d;
             int rateItemId = 0;
             bool finePrecision = false;
-            section.Satisfaction[i].text = string.Empty;
+            double satisfaction = -1d;
             if (itemId > 0 && recipe != null && section.Kind == ProductSlotKind.Fluid
                 && recipe.TryGetInput(itemId, out WorldviewRecipeInput input)) {
                 rateItemId = itemId;
@@ -624,24 +707,40 @@ public static partial class FractionatorWindow {
                 } else {
                     perMinute = rounds * input.Count * success
                         * AdvancedFractionatorRuntime.GetInputConsumeProbability(input, buildingId);
-                    SetSatisfaction(section.Satisfaction[i], count / (double)Math.Max(1, input.Count));
+                    satisfaction = count / (double)Math.Max(1, input.Count);
                 }
             } else if (itemId > 0 && recipe != null && section.Kind == ProductSlotKind.Main) {
                 rateItemId = itemId;
-                WorldviewRecipeOutput output = recipe.ProductArray.FirstOrDefault(candidate => candidate.ItemId == itemId);
-                perMinute = output == null ? 0d : rounds * success * recipe.GetExpectedOutputPerSuccess(output);
+                WorldviewRecipeOutput[] outputs = recipe.ProductArray;
+                for (int j = 0; j < outputs.Length; j++) {
+                    WorldviewRecipeOutput output = outputs[j];
+                    if (output.ItemId != itemId) { continue; }
+                    perMinute = rounds * success * recipe.GetExpectedOutputPerSuccess(output);
+                    break;
+                }
             }
             section.Rates[i].text = section.RateDisplays[i].Update(rateItemId, perMinute, finePrecision);
             if (fullInputRate > 0d) {
-                SetSatisfaction(section.Satisfaction[i], section.RateDisplays[i].DisplayedRate / fullInputRate);
+                satisfaction = section.RateDisplays[i].DisplayedRate / fullInputRate;
             }
+            SetSatisfaction(section.Satisfaction[i], satisfaction);
         }
+    }
+
+    private static string[] CreatePercentTexts() {
+        string[] values = new string[101];
+        for (int i = 0; i < values.Length; i++) { values[i] = $"{i}%"; }
+        return values;
     }
 
     /// <summary>满足度按各运行器提供的满速基准显示；颜色只改RGB，保留原版文字透明度。</summary>
     private static void SetSatisfaction(Text text, double value) {
+        if (value < 0d) {
+            text.text = string.Empty;
+            return;
+        }
         float fraction = (float)Math.Max(0d, Math.Min(1d, value));
-        text.text = fraction >= 1f ? "100%" : $"{Math.Floor(fraction * 100d):0}%";
+        text.text = PercentTexts[Mathf.Clamp((int)(fraction * 100d), 0, 100)];
         Color normal = advancedSlotTemplate.speedText.color;
         text.color = new Color(normal.r, normal.g * fraction, normal.b * fraction, normal.a);
     }
@@ -724,7 +823,8 @@ public static partial class FractionatorWindow {
             }
         }
         AppendStoredIds(advancedProducts.ItemIds, basicProducts);
-        double rate = fractionator.isWorking && power >= 0.1f && !interactionMode ? GetBasicProcessingRate(fractionator) * power : 0d;
+        double processingRate = GetBasicProcessingRate(fractionator);
+        double rate = fractionator.isWorking && power >= 0.1f && !interactionMode ? processingRate * power : 0d;
         // 满足度为当前缓存可支撑的加工速度占同堆叠满速的比例，与供电无关。
         double stack = fractionator.fluidInputCargoCount > 0.0001f
             ? fractionator.fluidInputCount / (double)fractionator.fluidInputCargoCount : 4d;
@@ -739,15 +839,20 @@ public static partial class FractionatorWindow {
             RenderAdvancedSlot(advancedFlow.Slots[i], inputId, i == 0 ? fractionator.fluidOutputCount : 0,
                 i == 0 ? fractionator.fluidOutputInc : 0, ProductSlotKind.Fluid);
             advancedInputs.Rates[i].text = advancedInputs.RateDisplays[i].Update(inputId, rate * 60d);
-            advancedInputs.Satisfaction[i].text = string.Empty;
-            if (inputId > 0) { SetSatisfaction(advancedInputs.Satisfaction[i], fullRate > 0d ? GetBasicProcessingRate(fractionator) / fullRate : 0d); }
+            SetSatisfaction(advancedInputs.Satisfaction[i], inputId == 0 ? -1d : fullRate > 0d ? processingRate / fullRate : 0d);
             advancedFlow.Rates[i].text = advancedFlow.Satisfaction[i].text = string.Empty;
             int productId = i < advancedProducts.ItemIds.Count ? advancedProducts.ItemIds[i] : 0;
             basicProducts.TryGetValue(productId, out int count);
             RenderAdvancedSlot(advancedProducts.Slots[i], productId, count, 0,
                 basicSideProducts.Contains(productId) ? ProductSlotKind.Side : ProductSlotKind.Main);
             advancedProducts.Satisfaction[i].text = string.Empty;
-            OutputInfo output = recipe?.OutputMain.FirstOrDefault(candidate => candidate.OutputID == productId);
+            OutputInfo output = null;
+            List<OutputInfo> outputs = recipe?.OutputMain;
+            for (int j = 0; outputs != null && j < outputs.Count; j++) {
+                if (outputs[j].OutputID != productId) { continue; }
+                output = outputs[j];
+                break;
+            }
             float outputPerSuccess = recipe is WorldviewRecipe { Kind: WorldviewRecipeKind.BasicMineral } mineral
                 ? mineral.GetOutputPerSuccess(mineral.ProductArray[0]) : output?.OutputCount ?? 0f;
             double ratio = !available || output == null ? 0d : recipe.RecipeType == ERecipe.BasicAnalysis
@@ -756,25 +861,34 @@ public static partial class FractionatorWindow {
             advancedProducts.Rates[i].text = advancedProducts.RateDisplays[i].Update(productId, rate * 60d * ratio);
         }
         // 基础塔配方由输入决定，只读显示；没有实体产物的解析结果继续由原版状态区说明。
-        RenderRecipe(null, (recipe as WorldviewRecipe)?.DisplayName ?? (interactionMode ? "交互模式" : "未选择配方").Translate());
-        advancedRecipeSlot.icon.sprite = fractionator.fluidId > 0 ? LDB.items.Select(fractionator.fluidId)?.iconSprite : null;
-        advancedRecipeSlot.icon.enabled = advancedRecipeSlot.icon.sprite != null;
-        advancedRecipeSlot.button.tips.type = UIButton.ItemTipType.Item;
-        advancedRecipeSlot.button.tips.itemId = fractionator.fluidId;
+        int fluidId = fractionator.fluidId;
+        RenderRecipe(fluidId > 0 ? LDB.items.Select(fluidId)?.iconSprite : null,
+            (recipe as WorldviewRecipe)?.DisplayName ?? (interactionMode ? "交互模式" : "未选择配方").Translate(),
+            UIButton.ItemTipType.Item, fluidId);
     }
 
-    private static void RenderAdvancedSlot(ProductSlot slot, int itemId, int count, int inc, ProductSlotKind kind) {
+    private static void RenderAdvancedSlot(ProductSlot slot, int itemId, int count, int inc, ProductSlotKind kind,
+        bool showZeroCount = true) {
         slot.go.SetActive(true);
         slot.kind = kind;
-        slot.button.data = itemId;
-        slot.icon.sprite = itemId > 0 ? LDB.items.Select(itemId)?.iconSprite : null;
-        slot.icon.enabled = slot.icon.sprite != null;
-        slot.countText.text = itemId > 0 ? count.ToString() : string.Empty;
-        slot.button.tips.itemId = itemId;
-        slot.button.tips.type = UIButton.ItemTipType.Item;
+        if (slot.renderedItemId != itemId) {
+            slot.renderedItemId = itemId;
+            slot.button.data = itemId;
+            slot.icon.sprite = itemId > 0 ? LDB.items.Select(itemId)?.iconSprite : null;
+            slot.icon.enabled = slot.icon.sprite != null;
+            slot.button.tips.itemId = itemId;
+        }
+        bool countVisible = itemId > 0 && (count > 0 || showZeroCount);
+        if (slot.renderedCount != count || slot.renderedCountVisible != countVisible) {
+            slot.renderedCount = count;
+            slot.renderedCountVisible = countVisible;
+            slot.countText.text = countVisible ? count.ToString() : string.Empty;
+        }
         slot.button.tips.itemCount = count;
         slot.button.tips.itemInc = inc;
         int level = count > 0 ? Cargo.fastIncArrowTable[Math.Min(10, Math.Max(0, inc / count))] : 0;
+        if (slot.renderedIncLevel == level) { return; }
+        slot.renderedIncLevel = level;
         for (int i = 0; i < slot.incArrows.Length; i++) {
             if (slot.incArrows[i] != null) { slot.incArrows[i].enabled = level >= i + 1; }
         }

@@ -33,6 +33,14 @@ public abstract class MyWindowManager {
         return win;
     }
 
+    /// <summary>
+    /// 注册已在外部创建的窗口实例，使其接受统一的初始化、更新与销毁调度。
+    /// </summary>
+    internal static void RegisterWindow(ManualBehaviour win) {
+        if (win == null || Windows.Contains(win)) return;
+        Windows.Add(win);
+    }
+
     public static void DestroyWindow(ManualBehaviour win) {
         if (win == null) return;
         Windows.Remove(win);

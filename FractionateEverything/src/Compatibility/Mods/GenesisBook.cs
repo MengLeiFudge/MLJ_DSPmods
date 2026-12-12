@@ -2,9 +2,9 @@
 using System.Reflection;
 using System.Reflection.Emit;
 using BepInEx.Bootstrap;
+using FE.Logic.Civilization;
 using HarmonyLib;
 using ProjectGenesis.Patches;
-using static FE.Utils.Utils;
 
 namespace FE.Compatibility.Mods;
 
@@ -46,29 +46,37 @@ public static class GenesisBook {
         IEnumerable<CodeInstruction> instructions, ILGenerator generator) {
         // 创世之书只对非 FE 科技执行快速解锁；FE 发现科技由自身流程管理。
         var matcher = new CodeMatcher(instructions);
-        //寻找: GameMain.data.history.TechUnlocked(proto.ID)
+        // 寻找: GameMain.data.history.TechUnlocked(proto.ID)
+        var dataField = AccessTools.Field(typeof(GameMain), nameof(GameMain.data));
+        var historyField = AccessTools.Field(typeof(GameData), nameof(GameData.history));
+        var idField = AccessTools.Field(typeof(TechProto), nameof(TechProto.ID));
+        var techUnlockedMethod = AccessTools.Method(typeof(GameHistoryData), nameof(GameHistoryData.TechUnlocked), [typeof(int)]);
         matcher.MatchForward(false,
-            new CodeMatch(OpCodes.Ldsfld),// GameMain.data
-            new CodeMatch(OpCodes.Ldfld),// .history
-            new CodeMatch(OpCodes.Ldloc_3),// proto
-            new CodeMatch(OpCodes.Ldfld),// .ID
-            new CodeMatch(OpCodes.Callvirt)// TechUnlocked
+            new CodeMatch(OpCodes.Ldsfld, dataField),
+            new CodeMatch(OpCodes.Ldfld, historyField),
+            new CodeMatch(ci => ci.IsLdloc()),
+            new CodeMatch(OpCodes.Ldfld, idField),
+            new CodeMatch(OpCodes.Callvirt, techUnlockedMethod)
         );
         if (matcher.IsInvalid) {
             CheckPlugins.LogError("Failed to find TechUnlocked call pattern");
             return instructions;
         }
-        //找到要跳转的标签
+        CodeInstruction loadProtoInstruction = matcher.InstructionAt(2).Clone();
+        // 找到要跳转的标签（兼容长短跳转）
         var matcher2 = matcher.Clone();
-        matcher2.MatchForward(false, new CodeMatch(OpCodes.Brtrue));
+        matcher2.MatchForward(false,
+            new CodeMatch(ci => ci.opcode == OpCodes.Brtrue || ci.opcode == OpCodes.Brtrue_S));
         if (matcher2.IsInvalid) {
             CheckPlugins.LogError("Failed to find Brtrue opcode");
             return instructions;
         }
-        // 在 GameMain.data.history.TechUnlocked 调用之前插入我们的检查
+        // 在 GameMain.data.history.TechUnlocked 调用之前插入我们的检查，并保留原入口跳转标签。
+        List<Label> entryLabels = matcher.Labels;
+        matcher.Labels = [];
         matcher.Insert(
-            new CodeInstruction(OpCodes.Ldloc_3),// proto
-            new CodeInstruction(OpCodes.Ldfld, AccessTools.Field(typeof(TechProto), nameof(TechProto.ID))),// proto.ID
+            loadProtoInstruction.WithLabels(entryLabels),// proto
+            new CodeInstruction(OpCodes.Ldfld, idField),// proto.ID
             new CodeInstruction(OpCodes.Call,
                 AccessTools.Method(typeof(GenesisBook), nameof(IsFracTech))),// IsFracTech(proto.ID)
             new CodeInstruction(matcher2.Opcode, matcher2.Operand)// 如果是分馏科技，直接跳过
@@ -77,12 +85,6 @@ public static class GenesisBook {
     }
 
     private static bool IsFracTech(int id) {
-        return id is >= TFE行星内物流交互 and <= TFE星际物流交互
-            or >= TFE分馏堆叠成长 + 1 and <= TFE分馏堆叠成长 + 5
-            or >= TFE高级矿物特质 + 1 and <= TFE高级矿物特质 + 6
-            or >= TFE高级交互特质 + 1 and <= TFE高级交互特质 + 6
-            or >= TFE高级转化特质 + 1 and <= TFE高级转化特质 + 6
-            or >= TFE亚空间能效 + 2 and <= TFE亚空间能效 + 5
-            or >= TFE交互站电力 + 1 and <= TFE交互站电力 + 5;
+        return GrowthTechnologyManager.TryGetTechnologyContentId(id, out _);
     }
 }

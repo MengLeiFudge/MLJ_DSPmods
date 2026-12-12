@@ -15,51 +15,30 @@ public static partial class MonitorStackPatch {
     private const int VanillaMonitorMaxCargoPerSecond = 120;
     private const int VanillaMonitorMaxTargetCargoBytes = 72000;
 
-    public static int GetMonitorMaxStack() => StackingManager.GetCompatibleMaxStack(VanillaMonitorMaxStack);
+    public static int GetMonitorMaxStack() => StackingManager.CachedCompatibleMaxStack4;
 
     public static int GetMonitorMaxCargoPerSecond() => VanillaMonitorMaxCargoPerSecond
                                                        / VanillaMonitorMaxStack
-                                                       * GetMonitorMaxStack();
+                                                       * StackingManager.CachedCompatibleMaxStack4;
 
     public static float GetMonitorMaxCargoPerSecondFloat() => GetMonitorMaxCargoPerSecond();
 
     public static int GetMonitorMaxTargetCargoBytes() => VanillaMonitorMaxTargetCargoBytes
                                                          / VanillaMonitorMaxStack
-                                                         * GetMonitorMaxStack();
-
-    [HarmonyFinalizer]
-    [HarmonyPatch(typeof(MonitorComponent), nameof(MonitorComponent.InternalUpdate))]
-    public static Exception MonitorComponent_InternalUpdate_Finalizer(
-        Exception __exception,
-        ref MonitorComponent __instance,
-        bool sandbox) {
-        if (__exception is not IndexOutOfRangeException
-            || !sandbox
-            || __instance.spawnItemOperator != 1
-            || __instance.cargoFilter <= 0) {
-            return __exception;
-        }
-
-        // 原版在沙盒生成物品时会分两次读取同一段货物槽位；
-        // 多线程货物流转下槽位可能在两次读取之间变化，导致 cargoPool 越界。
-        __instance.SetSpawnOperator(0);
-        LogWarning(
-            $"MonitorComponent.InternalUpdate: 已关闭异常监控器的沙盒生成模式，避免 cargoPool 越界崩溃。"
-            + $" monitorId={__instance.id}, entityId={__instance.entityId}, "
-            + $"targetBeltId={__instance.targetBeltId}, cargoFilter={__instance.cargoFilter}");
-        return null;
-    }
+                                                         * StackingManager.CachedCompatibleMaxStack4;
 
     [HarmonyTranspiler]
     [HarmonyPatch(typeof(MonitorComponent), nameof(MonitorComponent.InternalUpdate))]
     public static IEnumerable<CodeInstruction> MonitorComponent_InternalUpdate_Transpiler(
-        IEnumerable<CodeInstruction> instructions) {
-        return WidenSamples(ReplaceIntConstantWithCall(
+        IEnumerable<CodeInstruction> instructions, ILGenerator generator) {
+        IEnumerable<CodeInstruction> stackExpanded = ReplaceIntConstantWithCall(
             instructions,
             VanillaMonitorMaxStack,
             AccessTools.Method(typeof(MonitorStackPatch), nameof(GetMonitorMaxStack)),
             3,
-            "MonitorComponent.InternalUpdate max stack"), 6, 1, 2);
+            "MonitorComponent.InternalUpdate max stack");
+        IEnumerable<CodeInstruction> widened = WidenMonitorInternalUpdateSamples(stackExpanded, generator, 6, 1, 2);
+        return GuardSandboxSpawnCargoId(widened);
     }
 
     [HarmonyTranspiler]

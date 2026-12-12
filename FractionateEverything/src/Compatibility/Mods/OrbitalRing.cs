@@ -41,8 +41,6 @@ public static class OrbitalRing {
             getTutorialLayoutMethod = null;
             CheckPlugins.LogWarning("星环指引布局接口缺失或签名不兼容，已跳过指引布局适配。");
         }
-        var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.OrbitalRing");
-        harmony.PatchAll(typeof(OrbitalRing));
         CheckPlugins.LogInfo("OrbitalRing Compat finish.");
     }
 

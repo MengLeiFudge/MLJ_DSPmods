@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Reflection;
 using FE.UI.Foundation.Window;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -103,7 +102,6 @@ public partial class AnalysisMainPanelWindow : MyWindow {
 
     private RectTransform windowTrans;
     private RectTransform contentRootContainer;
-    private UIButton switchMainPanelButton;
     private readonly List<UIButton> topCategoryButtons = [];
     private readonly List<UIButton> leftSubpageButtons = [];
     private readonly Dictionary<UIButton, Action<int>> uiButtonClickHandlers = [];
@@ -126,7 +124,7 @@ public partial class AnalysisMainPanelWindow : MyWindow {
     private readonly List<ButtonPose> nativeLeftSubpageButtonPoses = [];
     private static readonly HashSet<string> hiddenNavigationLabels = new(StringComparer.Ordinal);
     private static int hiddenNavigationLabelLanguageIndex = -1;
-    private int currentPageHiddenNavigationLanguageIndex = -1;
+    private readonly Dictionary<RectTransform, int> sanitizedPageLanguageIndex = [];
     private readonly Dictionary<int, int> lastSelectedSubpageIndexByTopCategory = [];
     private UIButton nativeTopCategoryTemplateButton;
     private UIButton nativeTopCategoryHighlightStyleTemplateButton;
@@ -157,17 +155,7 @@ public partial class AnalysisMainPanelWindow : MyWindow {
         win.SetTitle(title);
         win._Create();
 
-        try {
-            var windowsField =
-                typeof(MyWindowManager).GetField("Windows", BindingFlags.Static | BindingFlags.NonPublic);
-            if (windowsField != null) {
-                var windowsList = (List<ManualBehaviour>)windowsField.GetValue(null);
-                windowsList.Add(win);
-            }
-        }
-        catch (Exception e) {
-            Debug.LogError($"Failed to register AnalysisMainPanelWindow to MyWindowManager: {e}");
-        }
+        MyWindowManager.RegisterWindow(win);
 
         if (MyWindowManager.Initialized) {
             win._Init(win.data);
@@ -231,7 +219,6 @@ public partial class AnalysisMainPanelWindow : MyWindow {
         base._OnOpen();
         ApplyStatWindowSize();
         RefreshTopCategoryButtonLayout();
-        RefreshSwitchMainPanelButtonLabel();
         if (selectedTopCategoryIndex == -1 && topCategoryButtons.Count > 0) {
             OnTopCategoryClick(0);
         } else {
@@ -241,13 +228,8 @@ public partial class AnalysisMainPanelWindow : MyWindow {
 
     public override void _OnUpdate() {
         base._OnUpdate();
-        UpdateTopCategoryHighlights();
-        RefreshSwitchMainPanelButtonLabel();
         if (currentPageDef != null && currentPageContent != null && currentPageContent.gameObject.activeSelf) {
-            if (currentPageHiddenNavigationLanguageIndex != Localization.CurrentLanguageIndex) {
-                HideNestedNavigationInContent(currentPageContent);
-                currentPageHiddenNavigationLanguageIndex = Localization.CurrentLanguageIndex;
-            }
+            EnsurePageNavigationSanitized(currentPageContent);
             currentPageDef.UpdateUI();
         }
     }
@@ -265,6 +247,7 @@ public partial class AnalysisMainPanelWindow : MyWindow {
             }
         }
         uiButtonClickHandlers.Clear();
+        sanitizedPageLanguageIndex.Clear();
         nativeHorizontalButtonSlots.Clear();
         nativeVerticalButtonSlots.Clear();
         nativeLeftSubpageButtonSlots.Clear();
@@ -276,7 +259,6 @@ public partial class AnalysisMainPanelWindow : MyWindow {
         hasNativeTopCategoryTemplatePose = false;
         topCategoryStepX = TopCategoryButtonWidth;
         contentRootContainer = null;
-        switchMainPanelButton = null;
         windowTrans = null;
         analysisWindowSize = default;
         currentPageContent = null;

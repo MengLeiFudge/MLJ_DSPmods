@@ -14,11 +14,7 @@ public static class LabStackPatch {
     private const int VanillaLabTransferLimit = 5;
     private const int LongRecipeTimeSpendThreshold = 5400000;
 
-    public static int GetLabStackTransferLimit() {
-        int maxStack = StackingManager.GetCompatibleMaxStack(VanillaLabMaxStack);
-        return Math.Max(VanillaLabTransferLimit,
-            (VanillaLabTransferLimit * maxStack + VanillaLabMaxStack - 1) / VanillaLabMaxStack);
-    }
+    public static int GetLabStackTransferLimit() => StackingManager.CachedLabTransferLimit;
 
     public static int GetAdjustedAssembleNeedThreshold(ref LabComponent lab, int vanillaThreshold) {
         if (lab.recipeExecuteData.timeSpend > LongRecipeTimeSpendThreshold) {
@@ -27,7 +23,7 @@ public static class LabStackPatch {
 
         // 保留原版的安全余量，再按动态传料上限抬高输入缓存目标。
         int keepCount = 1 + lab.speedOverride / 20000;
-        return Math.Max(vanillaThreshold, keepCount + GetLabStackTransferLimit() + 1);
+        return Math.Max(vanillaThreshold, keepCount + StackingManager.CachedLabTransferLimit + 1);
     }
 
     [HarmonyTranspiler]
@@ -65,7 +61,7 @@ public static class LabStackPatch {
         IEnumerable<CodeInstruction> instructions) {
         var result = new List<CodeInstruction>(instructions);
         int replaced = 0;
-        var helper = AccessTools.Method(typeof(LabStackPatch), nameof(GetLabStackTransferLimit));
+        var field = AccessTools.Field(typeof(StackingManager), nameof(StackingManager.CachedLabTransferLimit));
 
         for (int i = 0; i < result.Count - 4; i++) {
             if (!IsLoadLocal(result[i])
@@ -76,10 +72,10 @@ public static class LabStackPatch {
                 continue;
             }
 
-            result[i + 1].opcode = OpCodes.Call;
-            result[i + 1].operand = helper;
-            result[i + 3].opcode = OpCodes.Call;
-            result[i + 3].operand = helper;
+            result[i + 1].opcode = OpCodes.Ldsfld;
+            result[i + 1].operand = field;
+            result[i + 3].opcode = OpCodes.Ldsfld;
+            result[i + 3].operand = field;
             replaced++;
         }
 

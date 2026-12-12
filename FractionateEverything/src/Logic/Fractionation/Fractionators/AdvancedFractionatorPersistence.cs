@@ -15,6 +15,58 @@ public static partial class AdvancedFractionatorRuntime {
     /// <summary>主机尚未广播的删除记录；与实例变更一起按秒发送，不写入存档。</summary>
     private static readonly ConcurrentDictionary<(int planetId, int fractionatorId), byte> RemovedStates = [];
 
+    /// <summary>导出复用的实例排序缓冲，避免每次快照都分配排序闭包与数组。</summary>
+    [ThreadStatic]
+    private static List<(int PlanetId, int FractionatorId, AdvancedFractionatorState State)> exportBuffer;
+
+    /// <summary>字典写出复用的排序缓冲；按 key 升序保持字节稳定。</summary>
+    [ThreadStatic]
+    private static List<(int Key, double Value)> sortedValueBuffer;
+
+    /// <summary>int 字典写出复用的排序缓冲。</summary>
+    [ThreadStatic]
+    private static List<(int Key, int Value)> sortedIntBuffer;
+
+    /// <summary>按 key 升序写出 double 字典，复用排序缓冲，不产生逐次 LINQ 闭包。</summary>
+    private static void WriteSortedDoubles(BinaryWriter writer, Dictionary<int, double> values) {
+        if (values.Count == 0) {
+            writer.Write(0);
+            return;
+        }
+        List<(int Key, double Value)> buffer = sortedValueBuffer ??= [];
+        buffer.Clear();
+        foreach (var pair in values) {
+            buffer.Add((pair.Key, pair.Value));
+        }
+        if (buffer.Count > 1) {
+            buffer.Sort(static (left, right) => left.Key.CompareTo(right.Key));
+        }
+        writer.WriteList(buffer, static (item, pair) => {
+            item.Write(pair.Key);
+            item.Write(pair.Value);
+        });
+    }
+
+    /// <summary>按 key 升序写出 int 字典；空与单项走快路径，多项复用排序缓冲。</summary>
+    private static void WriteIntDictionary(BinaryWriter writer, Dictionary<int, int> values) {
+        if (values.Count == 0) {
+            writer.Write(0);
+            return;
+        }
+        List<(int Key, int Value)> buffer = sortedIntBuffer ??= [];
+        buffer.Clear();
+        foreach (var pair in values) {
+            buffer.Add((pair.Key, pair.Value));
+        }
+        if (buffer.Count > 1) {
+            buffer.Sort(static (left, right) => left.Key.CompareTo(right.Key));
+        }
+        writer.WriteList(buffer, static (item, pair) => {
+            item.Write(pair.Key);
+            item.Write(pair.Value);
+        });
+    }
+
     /// <summary>读取独立元素边界的高级塔状态，清除上一存档的状态和同步记录。</summary>
     /// <param name="reader">当前高级塔存档块。</param>
     public static void Import(BinaryReader reader) {
@@ -31,10 +83,22 @@ public static partial class AdvancedFractionatorRuntime {
     /// <summary>写入独立的单塔记录，单塔内部的缓存字段也分别分块。</summary>
     /// <param name="writer">存档或加入时的完整快照。</param>
     public static void Export(BinaryWriter writer) {
-        var pairs = States.OrderBy(pair => pair.Key.planetId).ThenBy(pair => pair.Key.fractionatorId).ToArray();
-        writer.WriteList(pairs, (item, pair) => {
-            lock (pair.Value) { WriteState(item, pair.Key, pair.Value); }
-        });
+        List<(int PlanetId, int FractionatorId, AdvancedFractionatorState State)> buffer = exportBuffer ??= [];
+        buffer.Clear();
+        try {
+            foreach (var pair in States) {
+                buffer.Add((pair.Key.planetId, pair.Key.fractionatorId, pair.Value));
+            }
+            buffer.Sort(static (left, right) => left.PlanetId != right.PlanetId
+                ? left.PlanetId.CompareTo(right.PlanetId)
+                : left.FractionatorId.CompareTo(right.FractionatorId));
+            writer.WriteList(buffer, static (item, entry) => {
+                lock (entry.State) { WriteState(item, (entry.PlanetId, entry.FractionatorId), entry.State); }
+            });
+        } finally {
+            // 导出后立即清空线程局部引用，避免切档后长期持有上一存档的全部高级塔状态对象。
+            buffer.Clear();
+        }
     }
 
     /// <summary>写入本秒删除记录和变化的塔；未变化实例不加锁、不序列化。</summary>
@@ -42,8 +106,10 @@ public static partial class AdvancedFractionatorRuntime {
     /// <returns>是否存在需要发送的内容。</returns>
     public static bool ExportChanges(BinaryWriter writer) {
         List<(int planetId, int fractionatorId)> removed = [];
-        foreach (var key in RemovedStates.Keys) {
-            if (RemovedStates.TryRemove(key, out _) && !States.ContainsKey(key)) { removed.Add(key); }
+        if (!RemovedStates.IsEmpty) {
+            foreach (var key in RemovedStates.Keys) {
+                if (RemovedStates.TryRemove(key, out _) && !States.ContainsKey(key)) { removed.Add(key); }
+            }
         }
         var changed = States.Where(pair => Volatile.Read(ref pair.Value.SnapshotDirty)).ToArray();
         if (removed.Count == 0 && changed.Length == 0) { return false; }
@@ -209,6 +275,10 @@ public static partial class AdvancedFractionatorRuntime {
     }
 
     /// <summary>读取已有的-4顺序格式；新写入使用单塔和字段边界。</summary>
+    /// <remarks>
+    /// 旧格式没有逐元素长度边界，直接消费外层块流（不再复制载荷）：单塔读取失败只能终止当前块，
+    /// 由外层块边界隔离并保留已恢复的实例。这里的字段顺序和字节布局固定，不能与标签化读取混用。
+    /// </remarks>
     private static void ReadLegacyStates(BinaryReader reader, HashSet<(int planetId, int fractionatorId)> seen) {
         int header = reader.ReadInt32();
         if (header != -4) {
@@ -301,20 +371,18 @@ public static partial class AdvancedFractionatorRuntime {
                 }),
                 ("OutputCursor", field => field.Write(state.OutputCursor)),
                 ("CirculationIntakePending", field => field.Write(state.CirculationIntakePending)),
-                ("Inputs", field => WriteDictionary(field, state.Inputs)),
-                ("InputInc", field => WriteDictionary(field, state.InputInc)),
-                ("Foods", field => WriteDictionary(field, state.Foods)),
-                ("FoodInc", field => WriteDictionary(field, state.FoodInc)),
-                ("Products", field => WriteDictionary(field, state.Products)),
-                ("ProductInc", field => WriteDictionary(field, state.ProductInc)),
-                ("FlowOutputs", field => WriteDictionary(field, state.FlowOutputs)),
-                ("FlowOutputInc", field => WriteDictionary(field, state.FlowOutputInc)),
-                ("InputCargo", field => field.WriteList(state.InputCargo.OrderBy(pair => pair.Key).ToArray(), (item, pair) => { item.Write(pair.Key); item.Write(pair.Value); })),
+                ("Inputs", field => WriteIntDictionary(field, state.Inputs)),
+                ("InputInc", field => WriteIntDictionary(field, state.InputInc)),
+                ("Foods", field => WriteIntDictionary(field, state.Foods)),
+                ("FoodInc", field => WriteIntDictionary(field, state.FoodInc)),
+                ("Products", field => WriteIntDictionary(field, state.Products)),
+                ("ProductInc", field => WriteIntDictionary(field, state.ProductInc)),
+                ("FlowOutputs", field => WriteIntDictionary(field, state.FlowOutputs)),
+                ("FlowOutputInc", field => WriteIntDictionary(field, state.FlowOutputInc)),
+                ("InputCargo", field => WriteSortedDoubles(field, state.InputCargo)),
                 ("ProcessingRate", field => field.Write(state.ProcessingRate)),
-                ("InputProgress", field => field.WriteList(state.InputProgress.OrderBy(pair => pair.Key).ToArray(),
-                    (item, pair) => { item.Write(pair.Key); item.Write(pair.Value); })),
-                ("InputRates", field => field.WriteList(state.InputRates.OrderBy(pair => pair.Key).ToArray(),
-                    (item, pair) => { item.Write(pair.Key); item.Write(pair.Value); }))
+                ("InputProgress", field => WriteSortedDoubles(field, state.InputProgress)),
+                ("InputRates", field => WriteSortedDoubles(field, state.InputRates))
             ))
         );
     }

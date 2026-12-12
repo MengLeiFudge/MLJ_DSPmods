@@ -12,6 +12,7 @@ namespace FE.Logic.Civilization.Monument;
 internal static partial class MonumentManager {
     private sealed class ShellRecord {
         internal int Quota;
+        internal long TotalCount;
         internal readonly Dictionary<int, int> Counts = [];
     }
 
@@ -19,7 +20,49 @@ internal static partial class MonumentManager {
     private static readonly Dictionary<(int Star, int Layer, int Kind, int Id), int> Structures = [];
     private static readonly Dictionary<(int Star, int Layer, int Id), ShellRecord> Shells = [];
     private static readonly Dictionary<(int Star, int Matrix), (long Tick, bool Available)> SailAvailability = [];
+    private static readonly Dictionary<int, long> RefreshStructuresBuffer = [];
+    private static readonly Dictionary<int, Dictionary<int, long>> RefreshSailsBuffer = [];
+    private static readonly List<(int Star, int Layer, int Kind, int Id)> RemoveStructureKeysBuffer = [];
+    private static readonly List<(int Star, int Layer, int Id)> RemoveShellKeysBuffer = [];
+    private static readonly HashSet<int> EmptyIntSet = [];
+    private static volatile bool hasMonumentStars;
+    private static volatile bool hasConstructionStars;
+    private static volatile int shellRecordCount;
+    private static volatile HashSet<int> monumentStarsSnapshot = EmptyIntSet;
+    private static volatile HashSet<int> constructionStarsSnapshot = EmptyIntSet;
+    private static volatile HashSet<int> shellStarsSnapshot = EmptyIntSet;
     [ThreadStatic] private static bool constructingSail;
+
+    /// <summary>在持 Sync 锁修改集合后发布不可变只读快照，供多线程工厂与戴森球热路径无锁 O(1) 查询。</summary>
+    private static void PublishSnapshotsUnlocked() {
+        if (MonumentStars.Count == 0) {
+            monumentStarsSnapshot = EmptyIntSet;
+            hasMonumentStars = false;
+        } else {
+            monumentStarsSnapshot = new HashSet<int>(MonumentStars);
+            hasMonumentStars = true;
+        }
+
+        if (Structures.Count == 0) {
+            constructionStarsSnapshot = EmptyIntSet;
+            hasConstructionStars = false;
+        } else {
+            HashSet<int> stars = [];
+            foreach (var key in Structures.Keys) { stars.Add(key.Star); }
+            constructionStarsSnapshot = stars;
+            hasConstructionStars = true;
+        }
+
+        if (Shells.Count == 0) {
+            shellStarsSnapshot = EmptyIntSet;
+            shellRecordCount = 0;
+        } else {
+            HashSet<int> stars = [];
+            foreach (var key in Shells.Keys) { stars.Add(key.Star); }
+            shellStarsSnapshot = stars;
+            shellRecordCount = Shells.Count;
+        }
+    }
 
     private static DysonSphere Sphere(int star) {
         var spheres = GameMain.data?.dysonSpheres;
@@ -55,6 +98,7 @@ internal static partial class MonumentManager {
             foreach (var key in SailAvailability.Keys.Where(k => k.Star == starId).ToArray()) {
                 SailAvailability.Remove(key);
             }
+            PublishSnapshotsUnlocked();
             dirty = true;
         }
         MonumentReceivers.SyncStarReceivers(starId);
@@ -70,6 +114,7 @@ internal static partial class MonumentManager {
             foreach (var key in SailAvailability.Keys.Where(k => k.Star == starId).ToArray()) {
                 SailAvailability.Remove(key);
             }
+            PublishSnapshotsUnlocked();
         }
         if (enabled) { MoreMegaStructure.ClearOtherMegaTypeForMonument(starId); }
         MonumentReceivers.SyncStarReceivers(starId);
@@ -85,6 +130,7 @@ internal static partial class MonumentManager {
                 foreach (var key in SailAvailability.Keys.Where(k => k.Star == starId).ToArray()) {
                     SailAvailability.Remove(key);
                 }
+                PublishSnapshotsUnlocked();
                 dirty = true;
             }
         }
@@ -100,8 +146,10 @@ internal static partial class MonumentManager {
         };
         if (key.Item4 <= 0) { return; }
         lock (Sync) {
+            bool hadStar = constructionStarsSnapshot.Contains(star);
             Structures.TryGetValue(key, out int previous);
             Structures[key] = checked(previous + 1);
+            if (!hadStar) { PublishSnapshotsUnlocked(); }
             dirty = true;
         }
     }
@@ -120,8 +168,17 @@ internal static partial class MonumentManager {
                         if (shell == null || shell.id != id || shell.cellPoint >= shell.cellPointMax) { continue; }
                         var key = (star, layer.id, id);
                         Shells.TryGetValue(key, out ShellRecord record);
-                        int pending = shell.nodeIndexMap.Keys.Sum(nodeId => layer.nodePool[nodeId]?.cpOrdered ?? 0);
-                        int quota = record?.Quota ?? Math.Max(0, shell.cellPointMax - shell.cellPoint - pending) / matrixIds.Length;
+                        int quota;
+                        if (record != null) {
+                            quota = record.Quota;
+                        } else {
+                            int pending = 0;
+                            foreach (int nodeId in shell.nodeIndexMap.Keys) {
+                                DysonNode pendingNode = layer.nodePool[nodeId];
+                                if (pendingNode != null) { pending += pendingNode.cpOrdered; }
+                            }
+                            quota = Math.Max(0, shell.cellPointMax - shell.cellPoint - pending) / matrixIds.Length;
+                        }
                         int count = record != null && record.Counts.TryGetValue(matrix, out int current) ? current : 0;
                         if (count >= quota) { continue; }
                         foreach (var pair in shell.nodeIndexMap) {
@@ -132,8 +189,11 @@ internal static partial class MonumentManager {
                             constructingSail = true;
                             try { if (!shell.Construct(index)) { continue; } }
                             finally { constructingSail = false; }
-                            if (record == null) { Shells.Add(key, record = new ShellRecord { Quota = quota }); }
+                            bool addedShell = record == null;
+                            if (addedShell) { Shells.Add(key, record = new ShellRecord { Quota = quota }); }
                             record.Counts[matrix] = count + 1;
+                            record.TotalCount++;
+                            if (addedShell) { PublishSnapshotsUnlocked(); }
                             node.RecalcCpReq();
                             MonumentProjectiles.SendCell(star, layer.id, id, index, shell.nodecps[index]);
                             sphere.needRecalculatePower = true;
@@ -167,11 +227,16 @@ internal static partial class MonumentManager {
                 for (int id = 1; id < layer.shellCursor; id++) {
                     DysonShell shell = layer.shellPool[id];
                     if (shell == null || shell.id != id) { continue; }
-                    if (!shell.nodeIndexMap.Any(pair => {
+                    bool hasOpenNode = false;
+                    foreach (var pair in shell.nodeIndexMap) {
                         DysonNode node = layer.nodePool[pair.Key];
-                        return node != null && node.sp >= node.spMax && node.cpReqOrder > 0
-                            && shell.nodecps[pair.Value] < (shell.vertsqOffset[pair.Value + 1] - shell.vertsqOffset[pair.Value]) * shell.cpPerVertex;
-                    })) { continue; }
+                        if (node != null && node.sp >= node.spMax && node.cpReqOrder > 0
+                            && shell.nodecps[pair.Value] < (shell.vertsqOffset[pair.Value + 1] - shell.vertsqOffset[pair.Value]) * shell.cpPerVertex) {
+                            hasOpenNode = true;
+                            break;
+                        }
+                    }
+                    if (!hasOpenNode) { continue; }
                     if (!Shells.TryGetValue((star, layer.id, id), out ShellRecord record)) {
                         if (shell.cellPointMax - shell.cellPoint >= matrixIds.Length) { return true; }
                     } else if ((!record.Counts.TryGetValue(matrix, out int count) || count < record.Quota)
@@ -183,9 +248,12 @@ internal static partial class MonumentManager {
     }
 
     private static bool OrdinaryCellAllowed(DysonShell shell) {
+        if (shellRecordCount == 0) { return true; }
+        int starId = shell.dysonSphere.starData.id;
+        if (!shellStarsSnapshot.Contains(starId)) { return true; }
         lock (Sync) {
-            if (!Shells.TryGetValue((shell.dysonSphere.starData.id, shell.layerId, shell.id), out ShellRecord record)) { return true; }
-            long reserved = (long)record.Quota * matrixIds.Length - record.Counts.Values.Sum(value => (long)value);
+            if (!Shells.TryGetValue((starId, shell.layerId, shell.id), out ShellRecord record)) { return true; }
+            long reserved = (long)record.Quota * matrixIds.Length - record.TotalCount;
             return shell.cellPointMax - shell.cellPoint > reserved;
         }
     }
@@ -200,15 +268,23 @@ internal static partial class MonumentManager {
     [HarmonyPrefix]
     [HarmonyPatch(typeof(DysonNode), nameof(DysonNode.OrderConstructCp))]
     private static bool DysonNode_OrderConstructCp_Prefix(DysonNode __instance) {
+        if (shellRecordCount == 0) { return true; }
+        var shells = __instance.shells;
+        if (shells == null || shells.Count == 0) { return true; }
+        int starId = shells[0].dysonSphere.starData.id;
+        if (!shellStarsSnapshot.Contains(starId)) { return true; }
         long space = 0;
         lock (Sync) {
-            foreach (DysonShell shell in __instance.shells) {
+            for (int i = 0; i < shells.Count; i++) {
+                DysonShell shell = shells[i];
                 int index = shell.nodeIndexMap[__instance.id];
                 long free = shell.cellPointMax - shell.cellPoint;
-                if (Shells.TryGetValue((shell.dysonSphere.starData.id, shell.layerId, shell.id), out ShellRecord record)) {
-                    free -= (long)record.Quota * matrixIds.Length - record.Counts.Values.Sum(value => (long)value);
+                if (Shells.TryGetValue((starId, shell.layerId, shell.id), out ShellRecord record)) {
+                    free -= (long)record.Quota * matrixIds.Length - record.TotalCount;
                 }
-                int pending = shell.nodes.Sum(node => node.cpOrdered);
+                int pending = 0;
+                var nodes = shell.nodes;
+                for (int n = 0; n < nodes.Count; n++) { pending += nodes[n].cpOrdered; }
                 space += Math.Max(0, Math.Min(free - pending,
                     (shell.vertsqOffset[index + 1] - shell.vertsqOffset[index]) * shell.cpPerVertex - shell.nodecps[index]));
             }
@@ -219,9 +295,12 @@ internal static partial class MonumentManager {
     [HarmonyPrefix]
     [HarmonyPatch(typeof(DysonNode), nameof(DysonNode.ConstructCp))]
     private static void SelectOrdinaryShell(DysonNode __instance) {
-        for (int i = 0; i < __instance.shells.Count; i++) {
-            int turn = (__instance.shellTurn + i) % __instance.shells.Count;
-            DysonShell shell = __instance.shells[turn];
+        if (shellRecordCount == 0) { return; }
+        var shells = __instance.shells;
+        if (shells == null || shells.Count == 0 || !shellStarsSnapshot.Contains(shells[0].dysonSphere.starData.id)) { return; }
+        for (int i = 0; i < shells.Count; i++) {
+            int turn = (__instance.shellTurn + i) % shells.Count;
+            DysonShell shell = shells[turn];
             int index = shell.nodeIndexMap[__instance.id];
             if (OrdinaryCellAllowed(shell) && shell.nodecps[index] < (shell.vertsqOffset[index + 1] - shell.vertsqOffset[index]) * shell.cpPerVertex) {
                 __instance.shellTurn = turn; return;
@@ -246,8 +325,16 @@ internal static partial class MonumentManager {
     }
 
     private static void RefreshConstruction(double external) {
-        var structures = new Dictionary<int, long>();
-        foreach (var pair in Structures.ToArray()) {
+        if (Structures.Count == 0 && Shells.Count == 0) {
+            StarRates.Clear();
+            effectiveSets = 0;
+            structureCount = 0;
+            MaterialRate = 0d;
+            return;
+        }
+        RefreshStructuresBuffer.Clear();
+        RemoveStructureKeysBuffer.Clear();
+        foreach (var pair in Structures) {
             var key = pair.Key;
             DysonSphereLayer layer = Sphere(key.Star)?.GetLayer(key.Layer);
             int built = 0;
@@ -258,39 +345,74 @@ internal static partial class MonumentManager {
                 DysonFrame frame = layer.framePool[key.Id];
                 if (frame?.id == key.Id) { built = frame.spA + frame.spB; }
             }
-            if (built == 0) { if (!NebulaMultiplayerModAPI.IsClient) { Structures.Remove(key); dirty = true; } continue; }
-            structures.TryGetValue(key.Star, out long total);
-            structures[key.Star] = total + Math.Min(built, pair.Value);
+            if (built == 0) {
+                if (!NebulaMultiplayerModAPI.IsClient) { RemoveStructureKeysBuffer.Add(key); }
+                continue;
+            }
+            RefreshStructuresBuffer.TryGetValue(key.Star, out long total);
+            RefreshStructuresBuffer[key.Star] = total + Math.Min(built, pair.Value);
         }
-        var sails = new Dictionary<int, Dictionary<int, long>>();
-        foreach (var pair in Shells.ToArray()) {
+        bool snapshotChanged = false;
+        if (RemoveStructureKeysBuffer.Count > 0) {
+            for (int i = 0; i < RemoveStructureKeysBuffer.Count; i++) { Structures.Remove(RemoveStructureKeysBuffer[i]); }
+            dirty = true;
+            snapshotChanged = true;
+        }
+
+        foreach (var dict in RefreshSailsBuffer.Values) { dict.Clear(); }
+        RemoveShellKeysBuffer.Clear();
+        foreach (var pair in Shells) {
             var key = pair.Key;
             DysonSphereLayer layer = Sphere(key.Star)?.GetLayer(key.Layer);
             DysonShell shell = layer != null && key.Id < layer.shellCursor ? layer.shellPool[key.Id] : null;
             if (shell?.id != key.Id) {
-                if (!NebulaMultiplayerModAPI.IsClient) { Shells.Remove(key); dirty = true; }
+                if (!NebulaMultiplayerModAPI.IsClient) { RemoveShellKeysBuffer.Add(key); }
                 continue;
             }
-            if (!sails.TryGetValue(key.Star, out var counts)) { sails.Add(key.Star, counts = []); }
+            if (!RefreshSailsBuffer.TryGetValue(key.Star, out var counts)) { RefreshSailsBuffer.Add(key.Star, counts = []); }
             foreach (var amount in pair.Value.Counts) {
                 counts.TryGetValue(amount.Key, out long total); counts[amount.Key] = total + amount.Value;
             }
         }
-        StarRates.Clear(); effectiveSets = 0; structureCount = structures.Values.Sum();
-        foreach (var pair in structures) {
-            if (!sails.TryGetValue(pair.Key, out var counts) || matrixIds.Length == 0) { continue; }
-            long sets = matrixIds.Min(id => counts.TryGetValue(id, out long count) ? count : 0L);
+        if (RemoveShellKeysBuffer.Count > 0) {
+            for (int i = 0; i < RemoveShellKeysBuffer.Count; i++) { Shells.Remove(RemoveShellKeysBuffer[i]); }
+            dirty = true;
+            snapshotChanged = true;
+        }
+        if (snapshotChanged) { PublishSnapshotsUnlocked(); }
+
+        StarRates.Clear();
+        effectiveSets = 0;
+        long totalStructures = 0;
+        double totalMaterialRate = 0d;
+        foreach (var pair in RefreshStructuresBuffer) {
+            totalStructures += pair.Value;
+            if (!RefreshSailsBuffer.TryGetValue(pair.Key, out var counts) || matrixIds.Length == 0 || counts.Count == 0) { continue; }
+            long sets = long.MaxValue;
+            for (int i = 0; i < matrixIds.Length; i++) {
+                long count = counts.TryGetValue(matrixIds[i], out long c) ? c : 0L;
+                if (count < sets) { sets = count; }
+                if (sets == 0) { break; }
+            }
             // 每枚实际建成的丰碑火箭支持十套；一百套提供两件结晶/分钟。
             sets = Math.Min(sets, pair.Value * 10L);
             effectiveSets += sets;
-            StarRates[pair.Key] = sets * 0.02d * external / 60d;
+            double rate = sets * 0.02d * external / 60d;
+            StarRates[pair.Key] = rate;
+            totalMaterialRate += rate;
         }
-        MaterialRate = StarRates.Values.Sum();
+        structureCount = totalStructures;
+        MaterialRate = totalMaterialRate;
     }
 
     private static void RemovePart(int star, int layer, int kind, int id) {
+        if (kind == 2 ? shellRecordCount == 0 : !hasConstructionStars) { return; }
         lock (Sync) {
-            dirty |= kind == 2 ? Shells.Remove((star, layer, id)) : Structures.Remove((star, layer, kind, id));
+            bool removed = kind == 2 ? Shells.Remove((star, layer, id)) : Structures.Remove((star, layer, kind, id));
+            if (removed) {
+                dirty = true;
+                PublishSnapshotsUnlocked();
+            }
         }
     }
 
@@ -306,10 +428,15 @@ internal static partial class MonumentManager {
     [HarmonyPrefix]
     [HarmonyPatch(typeof(DysonSphere), nameof(DysonSphere.RemoveLayer), [typeof(DysonSphereLayer)])]
     private static void RemoveLayer(DysonSphere __instance, DysonSphereLayer layer) {
-        if (layer == null) { return; }
+        if (layer == null || (!hasConstructionStars && shellRecordCount == 0)) { return; }
         lock (Sync) {
-            foreach (var key in Structures.Keys.Where(key => key.Star == __instance.starData.id && key.Layer == layer.id).ToArray()) { Structures.Remove(key); dirty = true; }
-            foreach (var key in Shells.Keys.Where(key => key.Star == __instance.starData.id && key.Layer == layer.id).ToArray()) { Shells.Remove(key); dirty = true; }
+            bool removed = false;
+            foreach (var key in Structures.Keys.Where(key => key.Star == __instance.starData.id && key.Layer == layer.id).ToArray()) { Structures.Remove(key); removed = true; }
+            foreach (var key in Shells.Keys.Where(key => key.Star == __instance.starData.id && key.Layer == layer.id).ToArray()) { Shells.Remove(key); removed = true; }
+            if (removed) {
+                dirty = true;
+                PublishSnapshotsUnlocked();
+            }
         }
     }
 
@@ -367,6 +494,7 @@ internal static partial class MonumentManager {
                 int matrix = entry.ReadInt32(), count = entry.ReadInt32();
                 if (Array.BinarySearch(matrixIds, matrix) < 0 || count < 0) { throw new InvalidDataException("丰碑构件来源无效。"); }
                 record.Counts.Add(matrix, count);
+                record.TotalCount += count;
             }, 12000)));
         if (key.Star <= 0 || key.Layer is < 1 or > 10 || key.Id <= 0 || record.Quota <= 0
             || record.Counts.Values.Any(count => count > record.Quota)) { throw new InvalidDataException("丰碑球壳配额无效。"); }

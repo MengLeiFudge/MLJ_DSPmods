@@ -1,3 +1,4 @@
+﻿using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
@@ -29,8 +30,84 @@ public static class TechnologyTreePatch {
         public bool IconEnabled;
         /// <summary>原版大缩放标题的颜色。</summary>
         public Color TitleColor;
+        /// <summary>原版前置组控件，创建时反射取一次后复用。</summary>
+        public RectTransform PreTechGroup;
     }
     private static readonly ConditionalWeakTable<UITechNode, TechnologyPreview> Previews = new();
+
+    private sealed class TaskDescription {
+        public long LastSample = long.MinValue;
+        public (string Label, double Current, double Required)[] Requirements = [];
+        public string Text;
+    }
+
+    private static readonly Dictionary<int, TaskDescription> TaskDescriptions = [];
+    private static int taskDescriptionLanguage = int.MinValue;
+    private static GameData taskDescriptionWorld;
+
+    /// <summary>参与 FE 连线管理的科技身份；前置关系或原型表变化后重建。</summary>
+    private static HashSet<int> managedConnTechIds;
+    private static int managedConnTechIdsTechCount = -1;
+
+    /// <summary>丢弃连线管理缓存；科技前置或原型表重建后由成长科技域调用。</summary>
+    internal static void InvalidateManagedConnCache() {
+        managedConnTechIds = null;
+        managedConnTechIdsTechCount = -1;
+    }
+
+    /// <summary>读取参与连线管理的科技集合：FE 内容节点及其直接前置。</summary>
+    /// <returns>当前原版科技目录下的科技身份；目录未就绪时为null。</returns>
+    private static HashSet<int> GetManagedConnTechIds() {
+        TechProto[] techArray = LDB.techs?.dataArray;
+        if (techArray == null) { return null; }
+        if (managedConnTechIds != null && managedConnTechIdsTechCount == techArray.Length) {
+            return managedConnTechIds;
+        }
+        HashSet<int> ids = [];
+        foreach (TechProto candidate in techArray) {
+            if (candidate == null || !GrowthTechnologyManager.TryGetTechnologyContentId(candidate.ID, out _)) {
+                continue;
+            }
+            ids.Add(candidate.ID);
+            int[] prerequisites = candidate.PreTechs;
+            if (prerequisites == null) { continue; }
+            foreach (int prerequisite in prerequisites) { ids.Add(prerequisite); }
+        }
+        managedConnTechIds = ids;
+        managedConnTechIdsTechCount = techArray.Length;
+        return ids;
+    }
+
+    /// <summary>读取任务科技在当前语言下的描述，同语言重复刷新不再重算。</summary>
+    /// <param name="techId">任务科技稳定身份。</param>
+    /// <returns>节点正文。</returns>
+    private static string GetTaskDescription(int techId) {
+        int language = Localization.CurrentLanguageIndex;
+        if (language != taskDescriptionLanguage || !ReferenceEquals(taskDescriptionWorld, GameMain.data)) {
+            TaskDescriptions.Clear();
+            taskDescriptionLanguage = language;
+            taskDescriptionWorld = GameMain.data;
+        }
+        if (!TaskDescriptions.TryGetValue(techId, out TaskDescription cached)) {
+            TaskDescriptions.Add(techId, cached = new());
+        }
+        long sample = GameMain.gameTick / 6L;
+        if (cached.LastSample == sample) { return cached.Text; }
+        cached.LastSample = sample;
+        var requirements = AbilityTasks.GetRequirements(techId);
+        bool changed = cached.Text == null || requirements.Length != cached.Requirements.Length;
+        for (int i = 0; !changed && i < requirements.Length; i++) {
+            var (label, current, required) = requirements[i];
+            var previous = cached.Requirements[i];
+            changed = label != previous.Label || required != previous.Required
+                || Math.Min(current, required) != Math.Min(previous.Current, previous.Required);
+        }
+        if (changed) {
+            cached.Requirements = requirements;
+            cached.Text = AbilityTasks.GetDescription(techId);
+        }
+        return cached.Text;
+    }
 
     /// <summary>任意科技或科技功能解锁完成时，当帧立即刷新成长科技与堆叠热路径缓存。</summary>
     [HarmonyPatch]
@@ -167,7 +244,8 @@ public static class TechnologyTreePatch {
             __instance.costBg.gameObject.SetActive(false);
             __instance.progressGroup.gameObject.SetActive(false);
             __instance.unlockDirectButton.gameObject.SetActive(false);
-            __instance.techDescText.text = AbilityTasks.GetDescription(__instance.techProto.ID);
+            string taskDescription = GetTaskDescription(__instance.techProto.ID);
+            if (__instance.techDescText.text != taskDescription) { __instance.techDescText.text = taskDescription; }
             return;
         }
         bool preview = GrowthTechnologyManager.IsTechnologyPreview(__instance.techProto.ID);
@@ -201,7 +279,8 @@ public static class TechnologyTreePatch {
         __instance.unlockText.text = string.Empty;
         __instance.unlockGroup.gameObject.SetActive(false);
         __instance.techDescText.gameObject.SetActive(false);
-        if (PreTechGroupField?.GetValue(__instance) is RectTransform preTechGroup) {
+        RectTransform preTechGroup = state.PreTechGroup;
+        if (preTechGroup != null) {
             preTechGroup.gameObject.SetActive(false);
         }
         __instance.prerequisiteGroup.gameObject.SetActive(false);
@@ -235,7 +314,10 @@ public static class TechnologyTreePatch {
         question.color = new Color(0.6f, 0.6f, 0.6f, 0.8f);
         question.text = "?";
         question.raycastTarget = false;
-        return new TechnologyPreview { QuestionMark = question };
+        return new TechnologyPreview {
+            QuestionMark = question,
+            PreTechGroup = PreTechGroupField?.GetValue(node) as RectTransform,
+        };
     }
 
     /// <summary>问号节点不能打开研究操作、元数据买断或沙盒单项解锁，原版一键解锁保持。</summary>
@@ -263,9 +345,8 @@ public static class TechnologyTreePatch {
         TechProto tech = __instance.techProto;
         TechProto[] targets = tech?.postTechArray;
         if (targets == null || __instance.arrows == null || __instance.connGroup == null) { return; }
-        bool managed = GrowthTechnologyManager.TryGetTechnologyContentId(tech.ID, out _)
-            || targets.Any(target => GrowthTechnologyManager.TryGetTechnologyContentId(target.ID, out _));
-        if (!managed) { return; }
+        // 预建的托管集合涵盖 FE 内容节点及其直接前置，命中判断为常数时间。
+        if (GetManagedConnTechIds()?.Contains(tech.ID) != true) { return; }
 
         bool anyVisible = false;
         float bottom = __instance.inTrunk ? -22f : __instance.tree.zoomed2 > 0.01f ? -3f : -2f;

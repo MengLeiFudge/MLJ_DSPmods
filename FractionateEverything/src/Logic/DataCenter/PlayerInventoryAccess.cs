@@ -106,10 +106,47 @@ public static class PlayerInventoryAccess {
     /// </summary>
     public static long GetItemTotalCount(int itemId) {
         long dataCenterCount = PackageAccessRules.TechItemInteractionUnlocked
-            ? NebulaMultiplayerModAPI.IsClient ? MaterialLeases.Count(itemId, out _) : GetAvailableItemCount(itemId, out _)
+            ? NebulaMultiplayerModAPI.IsClient ? MaterialLeases.Count(itemId, out _) : GetModDataItemCountFast(itemId)
             : 0;
         long total = AddNonNegativeSaturated(dataCenterCount, GetPackageItemCount(itemId, out _));
         return AddNonNegativeSaturated(total, GetDeliveryPackageItemCount(itemId, out _));
+    }
+
+    /// <summary>
+    /// 短路判断玩家背包、物流背包或亚空间中是否至少持有 1 件指定物品，优先 O(1) 检查亚空间库存避免整包扫描。
+    /// </summary>
+    public static bool HasAnyItem(int itemId) {
+        if (itemId <= 0) {
+            return false;
+        }
+        if (PackageAccessRules.TechItemInteractionUnlocked) {
+            long dataCenterCount = NebulaMultiplayerModAPI.IsClient
+                ? MaterialLeases.Count(itemId, out _)
+                : GetModDataItemCountFast(itemId);
+            if (dataCenterCount > 0) {
+                return true;
+            }
+        }
+        if (DSPGame.IsMenuDemo || GameMain.mainPlayer == null) {
+            return false;
+        }
+        StorageComponent package = GameMain.mainPlayer.package;
+        if (package?.grids != null) {
+            for (int i = 0; i < package.size; i++) {
+                if (package.grids[i].itemId == itemId && package.grids[i].count > 0) {
+                    return true;
+                }
+            }
+        }
+        DeliveryPackage deliveryPackage = GameMain.mainPlayer.deliveryPackage;
+        if (deliveryPackage is { unlocked: true, grids: not null }) {
+            for (int i = deliveryPackage.grids.Length - 1; i >= 0; i--) {
+                if (deliveryPackage.grids[i].itemId == itemId) {
+                    return deliveryPackage.grids[i].count > 0;
+                }
+            }
+        }
+        return false;
     }
 
     /// <summary>

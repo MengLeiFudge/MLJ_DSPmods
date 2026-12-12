@@ -43,20 +43,30 @@ public static partial class Utils {
                 LogError("Skipping translation with an empty key.");
                 continue;
             }
-            bool hasEnglish = entry.Value.TryGetValue("enUS", out string english) && !string.IsNullOrWhiteSpace(english);
-            var translations = new Dictionary<string, string>();
+            // 直接复用解析出的字典：CommonAPI 的 RegisterTranslation 只读取并逐条复制文本，不保留也不改写这个对象。
+            Dictionary<string, string> translations = entry.Value;
+            bool hasEnglish = translations.TryGetValue("enUS", out string english) && !string.IsNullOrWhiteSpace(english);
             foreach (string language in TranslationLanguages) {
-                if (!entry.Value.TryGetValue(language, out string text) || string.IsNullOrWhiteSpace(text)) {
+                if (!translations.TryGetValue(language, out string text) || string.IsNullOrWhiteSpace(text)) {
                     LogError($"Translation '{entry.Key}' has no {language} text; "
                              + (hasEnglish ? "using enUS fallback." : "no enUS fallback is available; skipping this language."));
-                    if (!hasEnglish) { continue; }
-                    text = english;
+                    if (!hasEnglish) {
+                        translations.Remove(language);
+                        continue;
+                    }
+                    translations[language] = english;
                 }
-                translations.Add(language, text);
             }
-            foreach (string language in entry.Value.Keys) {
+            List<string> unsupported = null;
+            foreach (string language in translations.Keys) {
                 if (Array.IndexOf(TranslationLanguages, language) < 0) {
                     LogError($"Translation '{entry.Key}' contains unsupported language '{language}'; ignoring this language.");
+                    (unsupported ??= []).Add(language);
+                }
+            }
+            if (unsupported != null) {
+                foreach (string language in unsupported) {
+                    translations.Remove(language);
                 }
             }
             if (translations.Count == 0) { continue; }

@@ -12,17 +12,44 @@ namespace FE.Logic.DataCenter.Patches;
 /// 建造与沙盒临时背包消耗重定向补丁。
 /// </summary>
 public static class TemporaryPackageAccessPatch {
-    /// <summary>
-    /// 临时背包已经消耗的物品数目
-    /// </summary>
-    private static readonly int[] testPackageUsedCounts = new int[12000];
+    private sealed class StampedItemCounter {
+        private readonly int[] counts = new int[12000];
+        private readonly int[] stamps = new int[12000];
+        private int currentStamp = 1;
+
+        public void Reset() {
+            if (++currentStamp == 0) {
+                Array.Clear(stamps, 0, stamps.Length);
+                currentStamp = 1;
+            }
+        }
+
+        public int Get(int itemId) => stamps[itemId] == currentStamp ? counts[itemId] : 0;
+
+        public void Add(int itemId, int delta) {
+            if (stamps[itemId] != currentStamp) {
+                stamps[itemId] = currentStamp;
+                counts[itemId] = delta;
+            } else {
+                counts[itemId] += delta;
+            }
+        }
+    }
+
+    /// <summary>机甲手搓预测独立临时消耗计数（O(1) 版本号清零，避免每帧 48KB Array.Clear）。</summary>
+    private static readonly StampedItemCounter mechaForgeUsed = new();
+    /// <summary>建造工具独立临时消耗计数，避免与手搓窗口互相清空污染。</summary>
+    private static readonly StampedItemCounter buildToolUsed = new();
 
     /// <summary>
     /// 建筑师模式下建筑物品在临时背包检查中视为无限可用。
     /// </summary>
     private static bool IsArchitectModeBuilding(int itemId) {
+        if (!PackageAccessRules.ArchitectMode) {
+            return false;
+        }
         ItemProto item = LDB.items.Select(itemId);
-        return PackageAccessRules.ArchitectMode && item != null && item.BuildMode != 0;
+        return item != null && item.BuildMode != 0;
     }
 
     #region 机甲制造临时仓储（MechaForge._test_storage）
@@ -44,7 +71,7 @@ public static class TemporaryPackageAccessPatch {
     }
 
     private static bool MechaForge_ClearTestPackageUsedCounts(MechaForge __instance) {
-        Array.Clear(testPackageUsedCounts, 0, 12000);
+        mechaForgeUsed.Reset();
         return true;
     }
 
@@ -85,9 +112,10 @@ public static class TemporaryPackageAccessPatch {
         if (IsArchitectModeBuilding(itemId)) {
             return count;
         }
-        MaterialLeases.Ensure(itemId, (int)Math.Min(1000000L, (long)count + testPackageUsedCounts[itemId]));
-        count = (int)Math.Max(0, Math.Min(count, PlayerInventoryAccess.GetItemTotalCount(itemId) - testPackageUsedCounts[itemId]));
-        testPackageUsedCounts[itemId] += count;
+        int used = mechaForgeUsed.Get(itemId);
+        MaterialLeases.Ensure(itemId, (int)Math.Min(1000000L, (long)count + used));
+        count = (int)Math.Max(0, Math.Min(count, PlayerInventoryAccess.GetItemTotalCount(itemId) - used));
+        mechaForgeUsed.Add(itemId, count);
         return count;
     }
 
@@ -104,7 +132,7 @@ public static class TemporaryPackageAccessPatch {
         if (!__instance.active) {
             return true;
         }
-        Array.Clear(testPackageUsedCounts, 0, 12000);
+        buildToolUsed.Reset();
         return true;
     }
 
@@ -121,12 +149,8 @@ public static class TemporaryPackageAccessPatch {
                 nameof(BuildTool_BlueprintPaste.DetermineReforms));
         }
 
-        [HarmonyPostfix]
-        private static void Postfix() => BuildTool_BlueprintPaste_ClearTestPackageUsedCounts();
-    }
-
-    private static void BuildTool_BlueprintPaste_ClearTestPackageUsedCounts() {
-        Array.Clear(testPackageUsedCounts, 0, 12000);
+        [HarmonyFinalizer]
+        private static void Finalizer() => buildToolUsed.Reset();
     }
 
     /// <summary>
@@ -136,7 +160,7 @@ public static class TemporaryPackageAccessPatch {
     [HarmonyPatch(typeof(BuildTool_Reform), nameof(BuildTool_Reform.GetNeedSandCountByInc))]
     private static bool BuildTool_Reform_ClearTestPackageUsedCounts(BuildTool_Reform __instance) {
         if (!__instance.active) {
-            Array.Clear(testPackageUsedCounts, 0, 12000);
+            buildToolUsed.Reset();
         }
         return true;
     }
@@ -198,9 +222,10 @@ public static class TemporaryPackageAccessPatch {
         if (IsArchitectModeBuilding(itemId)) {
             return;
         }
-        MaterialLeases.Ensure(itemId, (int)Math.Min(1000000L, (long)count + testPackageUsedCounts[itemId]));
-        count = (int)Math.Max(0, Math.Min(count, PlayerInventoryAccess.GetItemTotalCount(itemId) - testPackageUsedCounts[itemId]));
-        testPackageUsedCounts[itemId] += count;
+        int used = buildToolUsed.Get(itemId);
+        MaterialLeases.Ensure(itemId, (int)Math.Min(1000000L, (long)count + used));
+        count = (int)Math.Max(0, Math.Min(count, PlayerInventoryAccess.GetItemTotalCount(itemId) - used));
+        buildToolUsed.Add(itemId, count);
         if (count == 0) {
             itemId = 0;
         }
@@ -256,14 +281,17 @@ public static class TemporaryPackageAccessPatch {
             incTable[0] = count;
             return;
         }
-        MaterialLeases.Ensure(itemId, (int)Math.Min(1000000L, (long)count + testPackageUsedCounts[itemId]));
-        count = (int)Math.Max(0, Math.Min(count, PlayerInventoryAccess.GetItemTotalCount(itemId) - testPackageUsedCounts[itemId]));
+        int used = buildToolUsed.Get(itemId);
+        MaterialLeases.Ensure(itemId, (int)Math.Min(1000000L, (long)count + used));
+        long totalCount = PlayerInventoryAccess.GetItemTotalCountAndInc(itemId, out long totalInc);
+        count = (int)Math.Max(0, Math.Min(count, totalCount - used));
         if (count <= 0) {
             return;
         }
-        testPackageUsedCounts[itemId] += count;
-        long n = PlayerInventoryAccess.GetItemTotalCountAndInc(itemId, out long m);
-        long takeInc = split_inc(ref n, ref m, count);
+        buildToolUsed.Add(itemId, count);
+        long n = totalCount;
+        long m = totalInc;
+        long takeInc = n > 0 ? split_inc(ref n, ref m, count) : 0L;
         int incLow = (int)(takeInc / count);
         int incHighCount = (int)(takeInc - count * incLow);
         int incLowCount = count - incHighCount;

@@ -26,13 +26,13 @@ public static partial class StationManager {
     }
 
     private static ETransferMode NormalizeTransferMode(int value) {
-        return Enum.IsDefined(typeof(ETransferMode), value)
+        return (uint)value <= (uint)ETransferMode.Disabled
             ? (ETransferMode)value
             : ETransferMode.Sync;
     }
 
     private static ECapacityMode NormalizeCapacityMode(int value) {
-        return Enum.IsDefined(typeof(ECapacityMode), value)
+        return (uint)value <= (uint)ECapacityMode.Infinite
             ? (ECapacityMode)value
             : ECapacityMode.Limited;
     }
@@ -150,6 +150,21 @@ public static partial class StationManager {
             static _ => new ConcurrentDictionary<int, ETransferMode>());
         capacityDictionary = slotCapacityMode.GetOrAdd(stationKey,
             static _ => new ConcurrentDictionary<int, ECapacityMode>());
+    }
+
+    /// <summary>热路径只读查询槽位模式；未定制过模式的交互站不创建字典实例，避免默认站点内存与存档膨胀。</summary>
+    private static void GetSlotModesReadOnly(int planetId, int entityId, int slotIndex,
+        out ETransferMode transferMode, out ECapacityMode capacityMode) {
+        MigrateLegacyStationKeysIfNeeded(planetId, entityId);
+        long stationKey = GetStationKey(planetId, entityId);
+        transferMode = slotTransferMode.TryGetValue(stationKey, out var transferDictionary)
+                       && transferDictionary.TryGetValue(slotIndex, out ETransferMode transfer)
+            ? transfer
+            : ETransferMode.Sync;
+        capacityMode = slotCapacityMode.TryGetValue(stationKey, out var capacityDictionary)
+                       && capacityDictionary.TryGetValue(slotIndex, out ECapacityMode capacity)
+            ? capacity
+            : ECapacityMode.Limited;
     }
 
     /// <summary>读取槽位模式，用于蓝图和复制参数扩展。</summary>

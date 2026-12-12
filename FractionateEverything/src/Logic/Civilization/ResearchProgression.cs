@@ -20,13 +20,16 @@ public static partial class ResearchManager {
     private static long minuteMemoryCount;
     private static float memoryBoost;
 
+    /// <summary>已经公开过源点阶段的最高矩阵阶段，用于跳过已覆盖的前缀。</summary>
+    private static int discoveredStageCeiling;
+
     /// <summary>当前已取得研究资格的矩阵阶段，0 表示尚未解锁电磁矩阵。</summary>
     public static int CurrentMatrixStage {
         get {
+            GameHistoryData history = GameMain.history;
+            if (history == null) { return 0; }
             for (int i = StageMatrices.Length - 1; i >= 0; i--) {
-                if (GameMain.history?.ItemUnlocked(StageMatrices[i]) == true) {
-                    return i + 1;
-                }
+                if (history.ItemUnlocked(StageMatrices[i])) { return i + 1; }
             }
             return 0;
         }
@@ -46,10 +49,15 @@ public static partial class ResearchManager {
         get { lock (Sync) { return AdvancedTowerInventoryMilestones.Count > 0; } }
     }
 
+    /// <summary>阶段恢复内容身份，按序号取用避免热路径反复拼接字符串。</summary>
+    private static readonly string[] StageContentIds =
+        ["stage:1", "stage:2", "stage:3", "stage:4", "stage:5", "stage:6"];
+
     /// <summary>返回某矩阵阶段的稳定恢复内容身份。</summary>
     /// <param name="stage">矩阵阶段，1～6。</param>
     /// <returns>阶段恢复的稳定身份。</returns>
-    public static string StageContentId(int stage) => $"stage:{stage}";
+    public static string StageContentId(int stage) =>
+        stage >= 1 && stage <= StageContentIds.Length ? StageContentIds[stage - 1] : $"stage:{stage}";
 
     /// <summary>返回阶段恢复所用矩阵的物品身份。</summary>
     /// <param name="stage">矩阵阶段，1～6。</param>
@@ -109,15 +117,19 @@ public static partial class ResearchManager {
     /// <summary>每秒在主线程开放当前阶段的 Memory 解析资格。</summary>
     private static void RefreshStageResearch() {
         if (!ExplorationManager.FirstRelicClaimed) { return; }
-        for (int stage = 1; stage <= CurrentMatrixStage; stage++) {
-            DiscoverContent(StageContentId(stage), IFE记忆源点, false);
+        int stage = CurrentMatrixStage;
+        if (stage <= discoveredStageCeiling) { return; }
+        for (int current = 1; current <= stage; current++) {
+            DiscoverContent(StageContentId(current), IFE记忆源点, false);
         }
+        discoveredStageCeiling = stage;
     }
 
     /// <summary>取得最低未恢复且已开放的源点阶段，与解析窗口共用资格判断。</summary>
     /// <returns>矩阵阶段1～6；没有待恢复阶段时为0。</returns>
     private static int GetPendingMemoryStage() {
-        for (int stage = 1; stage <= CurrentMatrixStage; stage++) {
+        int highest = CurrentMatrixStage;
+        for (int stage = 1; stage <= highest; stage++) {
             if (!IsContentUnlocked(StageContentId(stage))) { return stage; }
         }
         return 0;
@@ -217,6 +229,8 @@ public static partial class ResearchManager {
 
     /// <summary>切档或导入前清空当前存档的成长状态。</summary>
     private static void ResetProgression() {
+        discoveredStageCeiling = 0;
+        matrixRecipeSignature = default;
         sacrificeUnlocked = false;
         memoryMinute = -1;
         minuteMemoryCount = 0;

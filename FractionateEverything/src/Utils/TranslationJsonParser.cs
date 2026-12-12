@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Globalization;
 using System.Text;
 
 namespace FE.Utils;
@@ -16,7 +15,7 @@ public static class TranslationJsonParser {
     /// <exception cref="FormatException">格式不符合预期时抛出，消息包含出错位置。</exception>
     public static Dictionary<string, Dictionary<string, string>> Parse(string json) {
         int i = 0;
-        var result = new Dictionary<string, Dictionary<string, string>>();
+        var result = new Dictionary<string, Dictionary<string, string>>(CountEntries(json));
         SkipWs(json, ref i);
         Expect(json, ref i, '{');
         SkipWs(json, ref i);
@@ -27,7 +26,7 @@ public static class TranslationJsonParser {
             SkipWs(json, ref i);
             Expect(json, ref i, ':');
             SkipWs(json, ref i);
-            var langs = new Dictionary<string, string>();
+            var langs = new Dictionary<string, string>(5);
             Expect(json, ref i, '{');
             SkipWs(json, ref i);
             if (Peek(json, i) == '}') {
@@ -60,7 +59,15 @@ public static class TranslationJsonParser {
 
     private static string ReadString(string s, ref int i) {
         Expect(s, ref i, '"');
+        int start = i;
+        while (i < s.Length && s[i] != '"' && s[i] != '\\') { i++; }
+        if (i < s.Length && s[i] == '"') {
+            string value = s.Substring(start, i - start);
+            i++;
+            return value;
+        }
         var sb = new StringBuilder();
+        sb.Append(s, start, i - start);
         while (true) {
             char c = Next(s, ref i);
             if (c == '"') { return sb.ToString(); }
@@ -76,10 +83,12 @@ public static class TranslationJsonParser {
                 case 'r': sb.Append('\r'); break;
                 case 't': sb.Append('\t'); break;
                 case 'u':
-                    if (i + 4 > s.Length
-                        || !int.TryParse(s.Substring(i, 4), NumberStyles.HexNumber, CultureInfo.InvariantCulture,
-                            out int code)) {
-                        throw Error(i, "invalid \\u escape");
+                    if (i + 4 > s.Length) { throw Error(i, "invalid \\u escape"); }
+                    int code = 0;
+                    for (int hexIndex = 0; hexIndex < 4; hexIndex++) {
+                        int hexValue = HexDigit(s[i + hexIndex]);
+                        if (hexValue < 0) { throw Error(i + hexIndex, "invalid \\u escape"); }
+                        code = (code << 4) | hexValue;
                     }
                     sb.Append((char)code);
                     i += 4;
@@ -94,6 +103,25 @@ public static class TranslationJsonParser {
             i++;
         }
     }
+
+    /// <summary>统计顶层键数量，只用于字典预分配，不校验结构。</summary>
+    private static int CountEntries(string json) {
+        int count = 0;
+        int at = 0;
+        while ((at = json.IndexOf(": {", at, StringComparison.Ordinal)) >= 0) {
+            count++;
+            at += 3;
+        }
+        return count;
+    }
+
+    /// <summary>单个十六进制字符的值，非法字符返回 -1。</summary>
+    private static int HexDigit(char c) => c switch {
+        >= '0' and <= '9' => c - '0',
+        >= 'a' and <= 'f' => c - 'a' + 10,
+        >= 'A' and <= 'F' => c - 'A' + 10,
+        _ => -1,
+    };
 
     private static char Peek(string s, int i) => i < s.Length ? s[i] : '\0';
 

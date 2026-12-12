@@ -20,6 +20,7 @@ public static class TutorialManager {
     private const string PostText =
         "{$Text|fontsize=14;linespacing=1.1;textalignment=0,1;color=#FFFFFF52;material=UI/Materials/widget-text-alpha-5x-thick;margins=20,20,20,20}\n";
     private static readonly string[] TutorialNames = ["神秘信号？", "沉默的装置", "它们还活着", "留下来的光", "遥远的回应", "培育开发案"];
+    private static TutorialLogic completedTutorials;
     private static MethodInfo genesisBookIsLayoutMethod;
     private static MethodInfo genesisBookGetLayoutMethod;
     private static bool genesisBookLayoutMethodsInitialized;
@@ -46,23 +47,28 @@ public static class TutorialManager {
     /// <summary>根据已经发生的发现触发原版手册提示，不提前介绍后续机制或奖励。</summary>
     public static void UpdateMilestoneTips() {
         TutorialLogic logic = GameMain.gameScenario?.tutorialLogic;
-        if (logic == null || !GameMain.data.guideComplete || GameMain.gameTick < 600) { return; }
-        bool[] reached = [
-            GameMain.mainPlayer?.controller?.actionWalk?.isGrounded == true,
-            ExplorationManager.FirstRelicClaimed,
-            ExplorationManager.StoryCompleted >= 4,
-            ResearchManager.SacrificeUnlocked,
-            ResearchManager.IsContentUnlocked(GrowthTechnologyManager.PlanetaryInteractionTechnologyContentId)
-                || ResearchManager.IsContentUnlocked(GrowthTechnologyManager.InterstellarInteractionTechnologyContentId),
-            ExplorationManager.FirstRelicClaimed && ResearchManager.CurrentMatrixStage >= 1
-                && ExplorationManager.HasProducedFirstMatrix(),
-        ];
-        for (int index = 0; index < reached.Length; index++) {
+        if (logic == null || ReferenceEquals(logic, completedTutorials)
+            || !GameMain.data.guideComplete || GameMain.gameTick < 600) { return; }
+        bool allUnlocked = true;
+        for (int index = 0; index < TutorialNames.Length; index++) {
             int id = FirstTutorialId + index;
-            if (reached[index] && logic.TutorialNotUnlocked(id) && logic.NoPopOrder(id)) {
-                logic.AddPopOrder(1, id);
-            }
+            if (!logic.TutorialNotUnlocked(id)) { continue; }
+            allUnlocked = false;
+            if (!logic.NoPopOrder(id)) { continue; }
+            bool reached = index switch {
+                0 => GameMain.mainPlayer?.controller?.actionWalk?.isGrounded == true,
+                1 => ExplorationManager.FirstRelicClaimed,
+                2 => ExplorationManager.StoryCompleted >= 4,
+                3 => ResearchManager.SacrificeUnlocked,
+                4 => ResearchManager.IsContentUnlocked(GrowthTechnologyManager.PlanetaryInteractionTechnologyContentId)
+                    || ResearchManager.IsContentUnlocked(GrowthTechnologyManager.InterstellarInteractionTechnologyContentId),
+                5 => ExplorationManager.FirstRelicClaimed && ResearchManager.CurrentMatrixStage >= 1
+                    && ExplorationManager.HasProducedFirstMatrix(),
+                _ => false,
+            };
+            if (reached) { logic.AddPopOrder(1, id); }
         }
+        if (allUnlocked) { completedTutorials = logic; }
     }
 
     /// <summary>让教程列表支持垂直滚动。</summary>

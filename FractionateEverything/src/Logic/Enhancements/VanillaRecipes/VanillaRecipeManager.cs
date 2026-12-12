@@ -84,15 +84,21 @@ public static class VanillaRecipeManager {
         }
     }
 
-    public static void IntoOtherSave() {
+    public static void IntoOtherSave(bool refreshExecuteData = true) {
         appliedRatio = double.NaN;
+        bool changed = false;
         foreach (VanillaRecipe vanillaRecipe in VanillaRecipeList) {
+            int previous = vanillaRecipe.recipe.TimeSpend;
             vanillaRecipe.IntoOtherSave();
+            changed |= previous != vanillaRecipe.recipe.TimeSpend;
         }
-        RefreshRecipeExecuteData();
+        if (refreshExecuteData && changed) {
+            RefreshRecipeExecuteData();
+        }
     }
 
     public static void SyncRuntimeStateAfterImport() {
+        appliedRatio = GlobalTimeLimitRatio;
         ApplyRecipeTimes();
         RefreshRecipeExecuteData();
     }
@@ -144,7 +150,7 @@ public static class VanillaRecipeManager {
 /// 单个原版配方的加载基线与实时加速。
 /// </summary>
 public class VanillaRecipe {
-    private readonly Dictionary<int, int> inputCounts = [];
+    private readonly int[] baseItemCounts;
     public readonly RecipeProto recipe;
     private readonly int timeSpend;
     public int MatrixId { get; }
@@ -152,9 +158,8 @@ public class VanillaRecipe {
     public VanillaRecipe(RecipeProto recipe) {
         this.recipe = recipe;
         MatrixId = ResolveMatrixId(recipe);
-        for (int i = 0; i < recipe.Items.Length; i++) {
-            inputCounts.Add(recipe.Items[i], recipe.ItemCounts[i]);
-        }
+        baseItemCounts = new int[recipe.ItemCounts.Length];
+        Array.Copy(recipe.ItemCounts, baseItemCounts, recipe.ItemCounts.Length);
         timeSpend = recipe.TimeSpend;
     }
 
@@ -186,15 +191,12 @@ public class VanillaRecipe {
     }
 
     public virtual void IntoOtherSave() {
-        // 还原配方
-        for (int i = 0; i < recipe.Items.Length; i++) {
-            inputCounts.TryGetValue(recipe.Items[i], out int count);
-            if (count > 0) {
-                recipe.ItemCounts[i] = count;
-            }
+        // 仅还原加载基线，不在此处提前按旧档加速比覆写；实时加速由导入或运行期同步统一计算。
+        int length = Math.Min(recipe.ItemCounts.Length, baseItemCounts.Length);
+        for (int i = 0; i < length; i++) {
+            recipe.ItemCounts[i] = baseItemCounts[i];
         }
         recipe.TimeSpend = timeSpend;
-        ApplyTimeSpend();
     }
 
 }

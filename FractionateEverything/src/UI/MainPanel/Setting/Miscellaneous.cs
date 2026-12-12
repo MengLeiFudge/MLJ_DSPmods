@@ -37,7 +37,9 @@ public static class Miscellaneous {
     private static MySlider DownloadThresholdSlider;
     private static MySlider UploadThresholdSlider;
 
-    private static UIButton SwitchMainPanelButton;
+    private static Text switchMainPanelText;
+    private static Localizer switchMainPanelLocalizer;
+    private static int switchMainPanelLanguage;
     public static int LeftClickTakeCount => ModSettings.LeftClickTakeCount;
     public static int RightClickTakeCount => ModSettings.RightClickTakeCount;
     public static bool ExtractToHand => ModSettings.ExtractToHand;
@@ -74,7 +76,12 @@ public static class Miscellaneous {
         children.Add(CheckBoxNode(EnablePackageLogisticEntry, "PackageLogistic兼容亚空间", pos: (children.Count, 0)));
         children.Add(ButtonNode(MainWindow.GetSwitchMainPanelButtonLabel(),
             onClick: () => MainWindow.SwitchMainPanelFrom(MainWindow.GetCurrentMainPanelType()),
-            onBuilt: btn => SwitchMainPanelButton = btn, pos: (children.Count, 0)));
+            onBuilt: btn => {
+                Transform label = btn.transform.Find("button-text");
+                switchMainPanelText = label?.GetComponent<Text>();
+                switchMainPanelLocalizer = label?.GetComponent<Localizer>();
+                RefreshSwitchMainPanelButtonLabel();
+            }, pos: (children.Count, 0)));
         CreateSettingsLayout(wnd, trans, "设置", "FE.Settings.Summary".Translate(), children);
     }
 
@@ -100,7 +107,9 @@ public static class Miscellaneous {
             DownloadThresholdSlider.slider.interactable = !isMultiplayer;
             UploadThresholdSlider.slider.interactable = !isMultiplayer;
 
-            RefreshSwitchMainPanelButtonLabel();
+            if (switchMainPanelLanguage != Localization.CurrentLanguageIndex) {
+                RefreshSwitchMainPanelButtonLabel();
+            }
         }
     }
 
@@ -114,21 +123,15 @@ public static class Miscellaneous {
     }
 
     private static void RefreshSwitchMainPanelButtonLabel() {
-        if (SwitchMainPanelButton == null) {
-            return;
-        }
-
+        switchMainPanelLanguage = Localization.CurrentLanguageIndex;
         string label = MainWindow.GetSwitchMainPanelButtonLabel();
-        Transform buttonText = SwitchMainPanelButton.transform.Find("button-text");
-        var localizer = buttonText?.GetComponent<Localizer>();
-        if (localizer != null) {
-            localizer.stringKey = label;
-            localizer.translation = label.Translate();
+        string translation = label.Translate();
+        if (switchMainPanelLocalizer != null) {
+            switchMainPanelLocalizer.stringKey = label;
+            switchMainPanelLocalizer.translation = translation;
         }
-
-        var text = buttonText?.GetComponent<Text>();
-        if (text != null) {
-            text.text = label.Translate();
+        if (switchMainPanelText != null) {
+            switchMainPanelText.text = translation;
         }
     }
 

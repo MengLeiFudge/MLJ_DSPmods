@@ -16,6 +16,9 @@ public static class DevelopmentDiary {
     }
 
     private static readonly DiaryFragment[][] HistoryCategories = [BuildOneSeriesFragments(), BuildTwoSeriesFragments()];
+    /// <summary>历史手记卡片按语言缓存，避免页面定时刷新重复翻译静态正文。</summary>
+    private static readonly IReadOnlyList<PageCard>[] HistoryCards = new IReadOnlyList<PageCard>[HistoryCategories.Length];
+    private static int historyCardsLanguage = -1;
 
     /// <summary>读取独立手记页的卡片；伊卡洛斯记录随主线展开。</summary>
     /// <param name="category">0为1.x，1为2.x，2为伊卡洛斯。</param>
@@ -30,7 +33,19 @@ public static class DevelopmentDiary {
                     Detail = unlocked ? ExplorationManager.GetStoryNarrative(number) : "这段记录还没有被找到。".Translate() };
             }).ToArray();
         }
-        return HistoryCategories[Math.Max(0, Math.Min(1, category))].Select(fragment => new PageCard {
+        return GetHistoryCards(Math.Max(0, Math.Min(1, category)));
+    }
+
+    /// <summary>读取按语言缓存的历史手记卡片，语言切换时整体重建一次。</summary>
+    /// <param name="index">0为1.x，1为2.x。</param>
+    /// <returns>只读展示卡片。</returns>
+    private static IReadOnlyList<PageCard> GetHistoryCards(int index) {
+        int language = Localization.CurrentLanguageIndex;
+        if (historyCardsLanguage != language) {
+            historyCardsLanguage = language;
+            Array.Clear(HistoryCards, 0, HistoryCards.Length);
+        }
+        return HistoryCards[index] ??= HistoryCategories[index].Select(fragment => new PageCard {
             Key = fragment.ContentKey, ItemId = IFE残片, Title = fragment.Label, Status = "历史手记".Translate(),
             Detail = fragment.ContentKey.Translate(),
         }).ToArray();

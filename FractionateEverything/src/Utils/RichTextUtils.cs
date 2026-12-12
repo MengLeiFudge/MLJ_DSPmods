@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+﻿using System.Collections.Generic;
+using UnityEngine;
 
 namespace FE.Utils;
 
@@ -18,13 +19,41 @@ public static partial class Utils {
     public static Color Orange = new(0xFD / 255f, 0x96 / 255f, 0x5E / 255f, 0xCC / 255f);
     public static Color Gold = new(0xE0 / 255f, 0xB0 / 255f, 0x00 / 255f, 0xCC / 255f);
 
+    private const string HexDigits = "0123456789ABCDEF";
+
+    // 常用色一次性缓存开标签，UI 刷新时只需拼一次字符串；其他颜色走即时计算。
+    private static readonly Dictionary<Color, string> colorPrefixes = BuildColorPrefixes();
+
+    private static Dictionary<Color, string> BuildColorPrefixes() {
+        Color[] palette = [Gray, Gray2, Gray3, White, Green, Blue, Purple, Red, Orange, Gold];
+        var prefixes = new Dictionary<Color, string>(palette.Length);
+        foreach (Color color in palette) {
+            prefixes[color] = $"<color={ToHexRgba(color)}>";
+        }
+        return prefixes;
+    }
+
     /// <summary>
     /// 为字符串添加指定颜色的富文本标签。
     /// </summary>
     public static string WithColor(this string s, Color color) {
-        string hexColor =
-            $"#{(byte)(color.r * 255):X2}{(byte)(color.g * 255):X2}{(byte)(color.b * 255):X2}{(byte)(color.a * 255):X2}";
-        return $"<color={hexColor}>{s}</color>";
+        return (colorPrefixes.TryGetValue(color, out string prefix) ? prefix : $"<color={ToHexRgba(color)}>") + s + "</color>";
+    }
+
+    // 直接拼字符句柄，避免每次刷新都做四次 byte 装箱与格式串解析。
+    private static string ToHexRgba(Color color) {
+        char[] hex = new char[9];
+        hex[0] = '#';
+        WriteByte(hex, 1, (byte)(color.r * 255));
+        WriteByte(hex, 3, (byte)(color.g * 255));
+        WriteByte(hex, 5, (byte)(color.b * 255));
+        WriteByte(hex, 7, (byte)(color.a * 255));
+        return new string(hex);
+    }
+
+    private static void WriteByte(char[] hex, int offset, byte value) {
+        hex[offset] = HexDigits[value >> 4];
+        hex[offset + 1] = HexDigits[value & 0xF];
     }
 
     /// <summary>

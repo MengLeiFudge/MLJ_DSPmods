@@ -21,20 +21,41 @@ public static class ItemCountRedirectPatch {
     //public int GetItemCount(int itemId, out int inc)：player.package不调用此方法
 
     /// <summary>
+    /// 仅在实际执行补给/点击取料的方法期间开启客户端租约预申请，避免 12 个高频每帧 UI 刷新承担反射与 Finalizer 开销。
+    /// </summary>
+    [HarmonyPatch]
+    private static class RequestingMaterialsPatch {
+        [HarmonyTargetMethods]
+        private static IEnumerable<MethodBase> TargetMethods() {
+            yield return AccessTools.Method(typeof(PlanetFactory),
+                nameof(PlanetFactory.EntityAutoReplenishIfNeeded));
+            yield return AccessTools.Method(typeof(PlanetFactory),
+                nameof(PlanetFactory.StationAutoReplenishIfNeeded));
+            yield return AccessTools.Method(typeof(UIBuildMenu), nameof(UIBuildMenu.OnChildButtonClick));
+            yield return AccessTools.Method(typeof(UIControlPanelObjectEntry),
+                nameof(UIControlPanelObjectEntry.ReplenishItems));
+            yield return AccessTools.Method(typeof(UISandboxMenu), nameof(UISandboxMenu.OnChildButtonClick));
+            yield return AccessTools.Method(typeof(UITurretWindow),
+                nameof(UITurretWindow.OnHandFillAmmoButtonClick));
+            yield return AccessTools.Method(typeof(BuildBarToolPlugin),
+                nameof(BuildBarToolPlugin.OnChildButtonClick));
+        }
+
+        [HarmonyPrefix]
+        private static void Begin(out bool __state) {
+            __state = requestingMaterials;
+            requestingMaterials = true;
+        }
+
+        [HarmonyFinalizer]
+        private static void End(bool __state) => requestingMaterials = __state;
+    }
+
+    /// <summary>
     /// 获取玩家持有的物品数目时，返回 背包+物流背包+Mod背包 的物品总数
     /// </summary>
     [HarmonyPatch]
     private static class GetItemCountPatch {
-        // 仅实际补给/点击操作请求取物，浏览建造目录与物品提示不搬运库存。
-        [HarmonyPrefix]
-        private static void Begin(MethodBase __originalMethod, out bool __state) {
-            __state = requestingMaterials;
-            requestingMaterials |= __originalMethod.Name is "EntityAutoReplenishIfNeeded" or "StationAutoReplenishIfNeeded"
-                or "ReplenishItems" or "OnHandFillAmmoButtonClick" or "OnChildButtonClick";
-        }
-        [HarmonyFinalizer]
-        private static void End(bool __state) => requestingMaterials = __state;
-
         [HarmonyTargetMethods]
         private static IEnumerable<MethodBase> TargetMethods() {
             yield return AccessTools.Method(typeof(BuildTool_Reform), nameof(BuildTool_Reform.DoFlattenExecute));
@@ -96,14 +117,26 @@ public static class ItemCountRedirectPatch {
         if (storage != GameMain.mainPlayer?.package) {
             return storage.GetItemCount(itemId);
         }
-        ItemProto item = LDB.items.Select(itemId);
-        if (item == null) {
+        if (PackageAccessRules.ArchitectMode) {
+            ItemProto architectItem = LDB.items.Select(itemId);
+            if (architectItem == null) {
+                return 0;
+            }
+            if (architectItem.BuildMode != 0) {
+                return 999;
+            }
+            if (requestingMaterials) { MaterialLeases.Ensure(itemId, Math.Max(1, architectItem.StackSize)); }
+            return (int)Math.Min(int.MaxValue, PlayerInventoryAccess.GetItemTotalCount(itemId));
+        }
+        if (requestingMaterials) {
+            ItemProto item = LDB.items.Select(itemId);
+            if (item == null) {
+                return 0;
+            }
+            MaterialLeases.Ensure(itemId, Math.Max(1, item.StackSize));
+        } else if (itemId != I沙土 && !FE.Logic.Items.ItemManager.IsUploadableItem(itemId)) {
             return 0;
         }
-        if (PackageAccessRules.ArchitectMode && item.BuildMode != 0) {
-            return 999;
-        }
-        if (requestingMaterials) { MaterialLeases.Ensure(itemId, Math.Max(1, item.StackSize)); }
         return (int)Math.Min(int.MaxValue, PlayerInventoryAccess.GetItemTotalCount(itemId));
     }
 
@@ -222,7 +255,7 @@ public static class ItemCountRedirectPatch {
     /// 某个建筑在所有背包的物品总数大于0时，无论是否已解锁，都在快捷建造栏、物品选择界面显示。
     /// </summary>
     private static bool ItemUnlocked(GameHistoryData history, int itemId) {
-        return history.ItemUnlocked(itemId) || PlayerInventoryAccess.GetItemTotalCount(itemId) > 0;
+        return history.ItemUnlocked(itemId) || PlayerInventoryAccess.HasAnyItem(itemId);
     }
 
     /// <summary>
@@ -273,16 +306,78 @@ public static class ItemCountRedirectPatch {
     }
 
     /// <summary>
-    /// 修正建造可用的物品数目
+    /// 修正建造可用的物品数目；保留原版已统计的背包计数，增量叠加物流背包与亚空间库存并防止 32 位总数溢出。
     /// </summary>
     private static void AddConstructableCountsInStorage(ConstructionModuleComponent _this, Player player,
         ref int num) {
-        num = 0;
-        foreach (var itemId in ItemProto.constructableIdHash) {
-            int count = GetItemCount(player.package, itemId);
-            int index = ItemProto.constructableIndiceById[itemId];
-            _this.constructableCountsInStorage[index].haveCount = count;
-            num += count;
+        int[] constructableIds = ItemProto.constructableIds;
+        int[] indiceById = ItemProto.constructableIndiceById;
+        if (constructableIds == null || indiceById == null) {
+            return;
         }
+
+        if (PackageAccessRules.ArchitectMode) {
+            for (int i = 0; i < constructableIds.Length; i++) {
+                _this.constructableCountsInStorage[i].haveCount = 999;
+            }
+            num = constructableIds.Length > 0 ? 1 : 0;
+            return;
+        }
+
+        bool hasAny = num > 0;
+        if (player?.deliveryPackage is { unlocked: true, grids: not null }) {
+            DeliveryPackage.GRID[] grids = player.deliveryPackage.grids;
+            for (int i = 0; i < grids.Length; i++) {
+                int count = grids[i].count;
+                if (count <= 0) {
+                    continue;
+                }
+                int itemId = grids[i].itemId;
+                if ((uint)itemId >= (uint)indiceById.Length) {
+                    continue;
+                }
+                int index = indiceById[itemId];
+                if (index < 0) {
+                    continue;
+                }
+                long merged = (long)_this.constructableCountsInStorage[index].haveCount + count;
+                _this.constructableCountsInStorage[index].haveCount = merged >= int.MaxValue ? int.MaxValue : (int)merged;
+                hasAny = true;
+            }
+        }
+
+        if (PackageAccessRules.TechItemInteractionUnlocked) {
+            if (NebulaMultiplayerModAPI.IsClient) {
+                for (int i = 0; i < constructableIds.Length; i++) {
+                    long leaseCount = MaterialLeases.Count(constructableIds[i], out _);
+                    if (leaseCount <= 0) {
+                        continue;
+                    }
+                    long merged = (long)_this.constructableCountsInStorage[i].haveCount + leaseCount;
+                    _this.constructableCountsInStorage[i].haveCount = merged >= int.MaxValue ? int.MaxValue : (int)merged;
+                    hasAny = true;
+                }
+            } else {
+                lock (DataCenterInventory.centerItemCount) {
+                    long[] counts = DataCenterInventory.centerItemCount;
+                    for (int i = 0; i < constructableIds.Length; i++) {
+                        int itemId = constructableIds[i];
+                        if ((uint)itemId >= (uint)counts.Length) {
+                            continue;
+                        }
+                        long stored = counts[itemId];
+                        if (stored <= 0) {
+                            continue;
+                        }
+                        long merged = (long)_this.constructableCountsInStorage[i].haveCount + stored;
+                        _this.constructableCountsInStorage[i].haveCount = merged >= int.MaxValue ? int.MaxValue : (int)merged;
+                        hasAny = true;
+                    }
+                }
+            }
+        }
+
+        // 原版后续仅判断 if (num <= 0) return;，返回 1/0 避免多物品累加触发 int 溢出回绕为负。
+        num = hasAny ? 1 : 0;
     }
 }

@@ -1,6 +1,5 @@
 ﻿using System.Reflection;
 using BepInEx.Bootstrap;
-using HarmonyLib;
 
 namespace FE.Compatibility.Mods;
 
@@ -18,8 +17,6 @@ public static class BuildToolOpt {
             return;
         }
         assembly = pluginInfo.Instance.GetType().Assembly;
-        var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.BuildToolOpt");
-        harmony.PatchAll(typeof(BuildToolOpt));
         CheckPlugins.LogInfo("BuildToolOpt Compat finish.");
     }
 }

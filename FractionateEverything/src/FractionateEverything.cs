@@ -14,6 +14,7 @@ using FE.Compatibility;
 using FE.Compatibility.Mods;
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
+using FE.Logic.Enhancements.VanillaRecipes;
 using FE.Logic.Items.Presentation;
 using FE.UI.Foundation.Window;
 using FE.UI.MainPanel;
@@ -117,12 +118,17 @@ public class FractionateEverything : BaseUnityPlugin, IModCanSave, IMultiplayerM
             harmony.PatchAll(typeof(FE.Compatibility.LegacySave.LegacyProtoMigration));
             string CheckPluginsNamespace = typeof(CheckPlugins).Namespace;
             foreach (Type type in executingAssembly.GetTypes()) {
-                //Compatibility内的类由自己patch，不在这里处理
-                if (type.Namespace == null
-                    || (CheckPluginsNamespace != null && type.Namespace.StartsWith(CheckPluginsNamespace))) {
+                // Compatibility 内的类由自己 patch；PatchImpl 子类由自身 Enable 生命周期管理，避免双重打补丁。
+                if (!type.IsClass
+                    || type.Namespace == null
+                    || (CheckPluginsNamespace != null && type.Namespace.StartsWith(CheckPluginsNamespace))
+                    || IsPatchImplSubclass(type)
+                    || Attribute.IsDefined(type, typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), false)) {
                     continue;
                 }
-                harmony.PatchAll(type);
+                if (HasHarmonyPatchAttribute(type)) {
+                    harmony.PatchAll(type);
+                }
             }
             // 在LDBTool及兼容模组完成原型修改后，读取最终科技成本与配方基线。
             harmony.Patch(
@@ -137,6 +143,28 @@ public class FractionateEverything : BaseUnityPlugin, IModCanSave, IMultiplayerM
             );
             MainWindow.Init();
         }
+    }
+
+    private static bool IsPatchImplSubclass(Type type) {
+        for (Type current = type.BaseType; current != null; current = current.BaseType) {
+            if (current.IsGenericType && current.GetGenericTypeDefinition() == typeof(FE.Utils.PatchImpl<>)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool HasHarmonyPatchAttribute(Type type) {
+        if (Attribute.IsDefined(type, typeof(HarmonyAttribute), false)) {
+            return true;
+        }
+        const BindingFlags flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static | BindingFlags.Instance | BindingFlags.DeclaredOnly;
+        foreach (MethodInfo method in type.GetMethods(flags)) {
+            if (Attribute.IsDefined(method, typeof(HarmonyAttribute), false)) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private void Start() {
@@ -159,7 +187,7 @@ public class FractionateEverything : BaseUnityPlugin, IModCanSave, IMultiplayerM
     /// 载入存档时执行。
     /// </summary>
     public void Import(BinaryReader r) {
-        FeatureSaveRegistry.IntoOtherSave();
+        FeatureSaveRegistry.IntoOtherSave(forImport: true);
         int version = r.ReadInt32();
         if (version is 1 or 2) {
             // 2.2 的物理引用由 LegacyProtoMigration 转换，FE 业务从当前规则开始。
@@ -168,6 +196,7 @@ public class FractionateEverything : BaseUnityPlugin, IModCanSave, IMultiplayerM
             }
             ResearchManager.InitializeVersion22State();
             CivilizationModule.AfterImport();
+            VanillaRecipeManager.RefreshComputedTimes();
             CivilizationModule.QueueVersion22Notice();
             return;
         }

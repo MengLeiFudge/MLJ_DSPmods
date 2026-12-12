@@ -50,7 +50,7 @@ internal static partial class MonumentManager {
         }
     }
 
-    internal static void Tick() {
+    internal static void Tick(bool refreshVanillaRecipes = true) {
         double external = MetadataExtraction.ExternalMultiplier;
         bool completed = GrowthTechnologyManager.MonumentCompleted;
         double previous = SpeedFactor;
@@ -59,7 +59,7 @@ internal static partial class MonumentManager {
             double baseFactor = Math.Exp(Math.Min(230d, -processingLevel * Math.Log(0.95d)));
             Volatile.Write(ref factor, completed ? 1d + 2d * (baseFactor - 1d) : baseFactor);
         }
-        if (previous != SpeedFactor) { VanillaRecipeManager.RefreshComputedTimes(); }
+        if (refreshVanillaRecipes && previous != SpeedFactor) { VanillaRecipeManager.RefreshComputedTimes(); }
     }
 
     /// <summary>建设结构数、永久加工等级、本级进度、有效套数及每分钟结晶预算。</summary>
@@ -81,8 +81,9 @@ internal static partial class MonumentManager {
 
     internal static bool IsMonumentUnlocked => GameMain.data?.gameDesc?.isSandboxMode == true
         || (ExplorationManager.FirstRelicClaimed && ResearchManager.CurrentMatrixStage >= 6);
-    internal static bool IsMonumentStar(int starId) { lock (Sync) { return MonumentStars.Contains(starId); } }
-    internal static bool HasConstruction(int starId) { lock (Sync) { return Structures.Keys.Any(key => key.Star == starId); } }
+    internal static bool HasAnyMonumentStar => hasMonumentStars;
+    internal static bool IsMonumentStar(int starId) => hasMonumentStars && monumentStarsSnapshot.Contains(starId);
+    internal static bool HasConstruction(int starId) => hasConstructionStars && constructionStarsSnapshot.Contains(starId);
     internal static int[] GetMonumentStarIds() { lock (Sync) { return MonumentStars.OrderBy(id => id).ToArray(); } }
     internal static bool TakeDirty() { lock (Sync) { bool value = dirty; dirty = false; return value; } }
 
@@ -123,6 +124,7 @@ internal static partial class MonumentManager {
                 EnsureLegacyMonumentStars();
             }
             processingCredit = Math.Min(processingCredit, LevelCost(processingLevel));
+            PublishSnapshotsUnlocked();
         }
     }
 
@@ -138,6 +140,7 @@ internal static partial class MonumentManager {
             processingLevel = structureCount = effectiveSets = 0;
             processingCredit = MaterialRate = 0d;
             Volatile.Write(ref factor, 1d); dirty = false;
+            PublishSnapshotsUnlocked();
         }
     }
 }

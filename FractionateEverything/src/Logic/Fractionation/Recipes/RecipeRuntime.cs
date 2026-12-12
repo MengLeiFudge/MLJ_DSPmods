@@ -8,18 +8,26 @@ namespace FE.Logic.Fractionation.Recipes;
 /// </summary>
 public static class RecipeAvailabilityStore {
     private sealed class AvailabilitySnapshot(
+        int version,
         HashSet<RecipeKey> managedRecipes,
         HashSet<RecipeKey> availableRecipes) {
+        public readonly int Version = version;
         public readonly HashSet<RecipeKey> ManagedRecipes = managedRecipes;
         public readonly HashSet<RecipeKey> AvailableRecipes = availableRecipes;
     }
 
-    private static AvailabilitySnapshot snapshot = new([], []);
+    private static AvailabilitySnapshot snapshot = new(0, [], []);
+
+    /// <summary>当前可用表的版本号；每当研究解锁变化或切档时递增。</summary>
+    public static int Version => Volatile.Read(ref snapshot).Version;
 
     /// <summary>
     /// 切换存档时清空配方可用表。
     /// </summary>
-    public static void Reset() => Volatile.Write(ref snapshot, new([], []));
+    public static void Reset() {
+        AvailabilitySnapshot current = Volatile.Read(ref snapshot);
+        Volatile.Write(ref snapshot, new(unchecked(current.Version + 1), [], []));
+    }
 
     /// <summary>
     /// 用研究系统给出的最新结果整体替换配方可用表；替换是原子的，逐帧查询不会读到一半的数据。
@@ -33,7 +41,8 @@ public static class RecipeAvailabilityStore {
                 availableRecipes.Add(recipe.Key);
             }
         }
-        Volatile.Write(ref snapshot, new AvailabilitySnapshot(managedRecipes, availableRecipes));
+        AvailabilitySnapshot current = Volatile.Read(ref snapshot);
+        Volatile.Write(ref snapshot, new(unchecked(current.Version + 1), managedRecipes, availableRecipes));
     }
 
     /// <summary>

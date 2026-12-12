@@ -166,6 +166,7 @@ public static partial class ResearchManager {
     public static long AnalysisSnapshotVersion => Volatile.Read(ref analysisRuntimeSnapshot).Version;
     private static int discoveredContentCount;
     private static int pendingSignalAccelerations;
+    private static volatile bool mainThreadNotificationsPending;
     private static bool belongsToGeneration3;
     /// <summary>当前存档失去跨档完成资格后保持为真，并随研究块保存。</summary>
     private static bool completionDisqualified;
@@ -247,7 +248,6 @@ public static partial class ResearchManager {
     /// </summary>
     public static void InitializeGeneration3StarterState() {
         lock (Sync) {
-            GrowthTechnologyManager.ConfigureStackProgression();
             belongsToGeneration3 = true;
             completionDisqualified = GameMain.sandboxToolsEnabled || GameMain.data?.gameDesc?.isSandboxMode == true;
             snapshotDirty = true;
@@ -266,7 +266,6 @@ public static partial class ResearchManager {
     /// </summary>
     public static void InitializeVersion22State() {
         lock (Sync) {
-            GrowthTechnologyManager.ConfigureStackProgression();
             belongsToGeneration3 = false;
             completionDisqualified = true;
             snapshotDirty = true;
@@ -476,6 +475,14 @@ public static partial class ResearchManager {
         }
     }
 
+    internal static int GetPendingContentCount() {
+        int count = 0;
+        foreach (string[] candidates in Volatile.Read(ref analysisRuntimeSnapshot).CandidatesByItemId.Values) {
+            count += candidates.Length;
+        }
+        return count;
+    }
+
     /// <summary>
     /// 获取完整研究目录定义；界面必须自行隐藏尚未探索条目的名称。
     /// </summary>
@@ -597,18 +604,22 @@ public static partial class ResearchManager {
             // 锁外查询只作快筛，锁内复核防止并发完成后继续损毁或推进。
             if (!CanResearchSample(itemId, Volatile.Read(ref analysisRuntimeSnapshot))) { return default; }
             if (successCount == 0) { return new(destroyedCount); }
-            string[] candidates = GetCandidateIdsUnsafe(itemId);
-            if (candidates.Length == 0) { return default; }
+            var candidatesByItemId = analysisRuntimeSnapshot.CandidatesByItemId;
+            if (!candidatesByItemId.TryGetValue(itemId, out string[] candidates)) { return default; }
 
             int progress = GetDirectionProgressUnsafe(itemId);
             int remainingSuccesses = successCount;
             while (remainingSuccesses > 0) {
-                candidates = GetCandidateIdsUnsafe(itemId);
-                if (candidates.Length == 0) { progress = 0; break; }
-
                 // 成功次数推进虚拟进度并返还同件样本，只有损毁才消耗样本。
                 string target = GetAnalysisTargetUnsafe(itemId, candidates);
-                double progressPerSuccess = 10000d / (target == null ? candidates.Average(GetExpectedSampleCount) : GetExpectedSampleCount(target));
+                double expected = 0d;
+                if (target == null) {
+                    for (int i = 0; i < candidates.Length; i++) { expected += GetExpectedSampleCount(candidates[i]); }
+                    expected /= candidates.Length;
+                } else {
+                    expected = GetExpectedSampleCount(target);
+                }
+                double progressPerSuccess = 10000d / expected;
                 int successesToComplete = Math.Max(1,
                     (int)Math.Ceiling((10000 - progress) / progressPerSuccess));
                 int appliedSuccesses = Math.Min(remainingSuccesses, successesToComplete);
@@ -625,12 +636,13 @@ public static partial class ResearchManager {
                     bootstrapTowers.Add(towerId);
                 }
                 progress -= 10000;
+                if (!analysisRuntimeSnapshot.CandidatesByItemId.TryGetValue(itemId, out candidates)) { break; }
             }
-            DirectionProgress[itemId] = GetCandidateIdsUnsafe(itemId).Length == 0
+            DirectionProgress[itemId] = candidates == null
                 ? 0 : Math.Max(0, Math.Min(9999, progress));
             snapshotDirty = true;
             analysisSuccessCount = successCount - remainingSuccesses;
-            if (remainingSuccesses > 0 && candidates.Length == 0) {
+            if (remainingSuccesses > 0 && candidates == null) {
                 // 末批未使用成功所对应的损毁也侧流，长整数避免中间乘积溢出。
                 destroyedCount = (int)((long)destroyedCount * analysisSuccessCount / successCount);
             }
@@ -645,17 +657,36 @@ public static partial class ResearchManager {
         return new(destroyedCount, analysisSuccessCount, itemId, analysisSuccessCount, analysisSuccessCount);
     }
 
+    private static int acquiredAdvancedTowerMask;
+
+    private static int GetAdvancedTowerBit(int itemId) => itemId switch {
+        IFE高级矿物塔 => 1,
+        IFE高级交互塔 => 2,
+        IFE高级转化塔 => 4,
+        _ => 0,
+    };
+
+    private static void SyncAcquiredTowerMaskUnsafe() {
+        int mask = 0;
+        if (AcquiredAdvancedTowers.Contains(IFE高级矿物塔)) { mask |= 1; }
+        if (AcquiredAdvancedTowers.Contains(IFE高级交互塔)) { mask |= 2; }
+        if (AcquiredAdvancedTowers.Contains(IFE高级转化塔)) { mask |= 4; }
+        Volatile.Write(ref acquiredAdvancedTowerMask, mask);
+    }
+
     /// <summary>
     /// 记录高级塔在当前存档中已经取得。
     /// </summary>
     public static void NotifyAdvancedTowerObtained(int itemId) {
-        if (!FractionatorTowerCatalog.IsAdvancedTower(itemId)) {
+        int bit = GetAdvancedTowerBit(itemId);
+        if (bit == 0 || (Volatile.Read(ref acquiredAdvancedTowerMask) & bit) != 0) {
             return;
         }
         lock (Sync) {
             if (AcquiredAdvancedTowers.Add(itemId)) {
                 snapshotDirty = true;
             }
+            SyncAcquiredTowerMaskUnsafe();
         }
     }
 
@@ -727,31 +758,49 @@ public static partial class ResearchManager {
             || GrowthTechnologyManager.IsTechnologyDiscovered(techId));
 
     /// <summary>
-    /// 在主线程显示解析和探索结果，并返回是否需要广播联机快照。
+    /// 取走研究快照脏标记，供主机整秒同步。
     /// </summary>
-    public static bool FlushMainThreadNotifications() {
-        Queue<string> notifications = [];
-        List<int> prototypeRewards = [];
-        int signalAccelerations;
-        bool dirty;
+    /// <returns>取走时是否确有尚未广播的状态变化。</returns>
+    internal static bool TakeSnapshotDirty() {
         lock (Sync) {
-            while (PendingNotifications.Count > 0) {
-                notifications.Enqueue(PendingNotifications.Dequeue());
-            }
-            while (PendingPrototypeRewards.Count > 0) { prototypeRewards.Add(PendingPrototypeRewards.Dequeue()); }
-            signalAccelerations = pendingSignalAccelerations;
-            pendingSignalAccelerations = 0;
-            dirty = snapshotDirty;
+            if (!snapshotDirty) { return false; }
             snapshotDirty = false;
+            return true;
         }
-        foreach (int towerId in prototypeRewards) { DataCenterInventory.AddExplorationReward(towerId, 1); }
+    }
+
+    /// <summary>
+    /// 在主线程处理解析奖励、探索加速和提示。
+    /// </summary>
+    internal static void FlushMainThreadNotifications() {
+        if (!mainThreadNotificationsPending) { return; }
+        Queue<string> notifications = null;
+        List<int> prototypeRewards = null;
+        int signalAccelerations = 0;
+        lock (Sync) {
+            mainThreadNotificationsPending = false;
+            if (PendingNotifications.Count > 0) {
+                notifications = new Queue<string>(PendingNotifications);
+                PendingNotifications.Clear();
+            }
+            if (PendingPrototypeRewards.Count > 0) {
+                prototypeRewards = new List<int>(PendingPrototypeRewards);
+                PendingPrototypeRewards.Clear();
+            }
+            if (pendingSignalAccelerations > 0) {
+                signalAccelerations = pendingSignalAccelerations;
+                pendingSignalAccelerations = 0;
+            }
+        }
+        if (prototypeRewards != null) {
+            foreach (int towerId in prototypeRewards) { DataCenterInventory.AddExplorationReward(towerId, 1); }
+        }
         if (signalAccelerations > 0) {
             ExplorationManager.AccelerateNextSignal(signalAccelerations);
         }
-        while (notifications.Count > 0) {
+        while (notifications != null && notifications.Count > 0) {
             UIRealtimeTip.Popup(notifications.Dequeue(), true, 2);
         }
-        return dirty;
     }
 
     /// <summary>
@@ -826,6 +875,14 @@ public static partial class ResearchManager {
                 }
                 DirectionProgress[itemId] = Math.Max(0, Math.Min(9999, DirectionProgress[itemId]));
             }
+            foreach (int itemId in AnalysisTargets.Keys.ToArray()) {
+                string target = AnalysisTargets[itemId];
+                if (!ContentDefinitions.ContainsKey(target) || UnlockedContents.Contains(target)
+                    || !ExploredContents.Contains(target)
+                    || !ExploredContentDirections.TryGetValue(target, out int dirItemId) || dirItemId != itemId) {
+                    AnalysisTargets.Remove(itemId);
+                }
+            }
             foreach (KeyValuePair<string, int> pair in ExploredContentDirections) {
                 EligibleDirections.Add(pair.Value);
             }
@@ -868,7 +925,6 @@ public static partial class ResearchManager {
     /// </summary>
     public static void IntoOtherSave() {
         lock (Sync) {
-            GrowthTechnologyManager.ConfigureStackProgression();
             EligibleDirections.Clear();
             ExploredContents.Clear();
             ExploredContentDirections.Clear();
@@ -881,6 +937,7 @@ public static partial class ResearchManager {
             ResetProgression();
             PendingNotifications.Clear();
             PendingPrototypeRewards.Clear();
+            mainThreadNotificationsPending = false;
             discoveredContentCount = 0;
             pendingSignalAccelerations = 0;
             belongsToGeneration3 = false;
@@ -914,6 +971,7 @@ public static partial class ResearchManager {
 
         discoveredContentCount++;
         pendingSignalAccelerations++;
+        mainThreadNotificationsPending = true;
         ExploredContents.Remove(contentId);
         ExploredContentDirections.Remove(contentId);
         RemoveUnlockedContentFromPoolsUnsafe(contentId);
@@ -1074,6 +1132,10 @@ public static partial class ResearchManager {
                 candidatesByItemId[itemId] = candidates;
             }
         }
+        foreach (WorldviewRecipe recipe in RecipeManager.WorldviewRecipes) {
+            recipe.IsUnlockedCached = UnlockedContents.Contains(recipe.StableId);
+        }
+        SyncAcquiredTowerMaskUnsafe();
         Volatile.Write(ref analysisRuntimeSnapshot,
             new AnalysisRuntimeSnapshot(unchecked(analysisRuntimeSnapshot.Version + 1),
                 candidatesByItemId, [.. UnlockedContents]));
@@ -1099,6 +1161,7 @@ public static partial class ResearchManager {
 
     private static void QueueNotification(string message) {
         PendingNotifications.Enqueue(message);
+        mainThreadNotificationsPending = true;
     }
 
     private static int ReadImportedCollectionCount(BinaryReader reader, string collectionName) {

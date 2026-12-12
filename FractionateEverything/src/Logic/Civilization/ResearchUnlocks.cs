@@ -28,6 +28,31 @@ public static partial class ResearchManager {
     private static IReadOnlyDictionary<int, IReadOnlyList<WorldviewRecipe>> SampleRecipes => catalog.SampleRecipes;
     /// <summary>电路板可制样的置换配方目录；阶段和完成状态在使用时检查。</summary>
     private static IReadOnlyList<WorldviewRecipe> preparationRecipes => catalog.PreparationRecipes;
+    /// <summary>待制样候选缓存；按研究快照版本与矩阵阶段失效，目录重建和读档无需单独清理。</summary>
+    private sealed class PreparationCandidates(long version, int stage, WorldviewRecipe[] recipes) {
+        public readonly long Version = version;
+        public readonly int Stage = stage;
+        public readonly WorldviewRecipe[] Recipes = recipes;
+    }
+    private static PreparationCandidates preparationCandidates = new(-1, -1, Array.Empty<WorldviewRecipe>());
+
+    /// <summary>读取当前快照与阶段下尚未恢复的置换配方，顺序与目录一致。</summary>
+    /// <param name="snapshot">本次判断使用的研究快照。</param>
+    /// <param name="stage">已取得资格的矩阵阶段。</param>
+    /// <returns>可直接按序号抽取的候选配方。</returns>
+    private static WorldviewRecipe[] GetPendingPreparationRecipesUnsafe(AnalysisRuntimeSnapshot snapshot, int stage) {
+        PreparationCandidates cached = Volatile.Read(ref preparationCandidates);
+        if (cached.Version == snapshot.Version && cached.Stage == stage) { return cached.Recipes; }
+        lock (Sync) {
+            cached = preparationCandidates;
+            if (cached.Version == snapshot.Version && cached.Stage == stage) { return cached.Recipes; }
+            WorldviewRecipe[] recipes = preparationRecipes
+                .Where(recipe => recipe.ResearchStage <= stage && !snapshot.UnlockedContents.Contains(recipe.StableId))
+                .ToArray();
+            Volatile.Write(ref preparationCandidates, new PreparationCandidates(snapshot.Version, stage, recipes));
+            return recipes;
+        }
+    }
 
     /// <summary>判断内容是否走共享样本槽；普通和传说配方使用各自的恢复入口。</summary>
     /// <param name="contentId">配方、特质或阶段身份。</param>
@@ -37,26 +62,55 @@ public static partial class ResearchManager {
         return recipe == null ? !IsRecoveredPageId(contentId) : recipe.UnlockTier == RecipeUnlockTier.Rare;
     }
 
+    /// <summary>普通配方恢复的最近一次签名：目录实例、阶段与首矩阵生产状态。</summary>
+    private static (ResearchCatalog Catalog, int Stage, bool Produced) matrixRecipeSignature;
+
+    /// <summary>登记一项普通内容解锁，重建由调用方在批末统一执行。</summary>
+    /// <param name="contentId">普通配方稳定身份。</param>
+    /// <returns>本次是否新解锁。</returns>
+    private static bool UnlockContentBatchUnsafe(string contentId) {
+        if (!ContentDefinitions.ContainsKey(contentId) || !UnlockedContents.Add(contentId)) { return false; }
+        discoveredContentCount++;
+        ExploredContents.Remove(contentId);
+        ExploredContentDirections.Remove(contentId);
+        RemoveUnlockedContentFromPoolsUnsafe(contentId);
+        return true;
+    }
+
     /// <summary>按已经完成的矩阵科技恢复普通配方；培育还等待第一枚矩阵实际生产。</summary>
     private static void RefreshMatrixRecipes() {
         if (!ExplorationManager.FirstRelicClaimed) { return; }
         bool produced = ExplorationManager.HasProducedFirstMatrix();
         int stage = CurrentMatrixStage;
+        ResearchCatalog currentCatalog = catalog;
+        if (matrixRecipeSignature.Catalog == currentCatalog && matrixRecipeSignature.Stage == stage
+            && matrixRecipeSignature.Produced == produced) { return; }
         bool recordHintQueued = false;
+        List<string> notifications = null;
         lock (Sync) {
+            matrixRecipeSignature = (currentCatalog, stage, produced);
             foreach (WorldviewRecipe recipe in RecipeManager.WorldviewRecipes) {
                 if (recipe.UnlockTier != RecipeUnlockTier.Common || UnlockedContents.Contains(recipe.StableId)
                     || stage < Math.Max(1, recipe.ResearchStage)
                     || recipe.Kind == WorldviewRecipeKind.TowerCultivation && !produced) { continue; }
                 // 普通恢复不发高级原型；第一批交互塔仍由矩阵主线提供。
-                UnlockWithoutReward(recipe.StableId);
+                if (!UnlockContentBatchUnsafe(recipe.StableId)) { continue; }
                 string notification = string.Format("FE.Research.CommonRecovered".Translate(), recipe.DisplayName);
                 if (recipe.Kind == WorldviewRecipeKind.TowerCultivation && !recordHintQueued) {
                     notification += "\n" + "FE.CultivationRecord.ReadHint".Translate();
                     recordHintQueued = true;
                 }
-                QueueNotification(notification);
+                notifications ??= new List<string>();
+                notifications.Add(notification);
+            }
+            if (notifications != null) {
+                // 整批只在末尾重建一次候选池、配方可用性与界面快照。
+                ClearCompletedDirectionProgress();
+                RebuildRecipeAvailability();
+                PublishAnalysisRuntimeSnapshotUnsafe();
                 snapshotDirty = true;
+                mainThreadNotificationsPending = true;
+                foreach (string notification in notifications) { QueueNotification(notification); }
             }
         }
     }
@@ -105,23 +159,10 @@ public static partial class ResearchManager {
         WorldviewRecipe recipe = GetPendingLegendaryRecipesUnsafe().FirstOrDefault();
         if (recipe == null) { return; }
         int towerId = UnlockContent(recipe.StableId);
-        if (towerId > 0) { PendingPrototypeRewards.Enqueue(towerId); }
-    }
-
-    /// <summary>统计当前阶段未恢复的置换配方，供独立电路板制样与窗口查询。</summary>
-    /// <param name="recipes">固定配方目录，调用方不得修改。</param>
-    /// <param name="snapshot">本次判断使用的不可变研究快照。</param>
-    /// <param name="stage">已经取得资格的矩阵阶段。</param>
-    /// <param name="sampleId">0统计全部，非0只统计指定样本。</param>
-    /// <returns>符合阶段、完成状态及样本条件的候选数。</returns>
-    private static int CountPendingRecipes(IReadOnlyList<WorldviewRecipe> recipes, AnalysisRuntimeSnapshot snapshot,
-        int stage, int sampleId = 0) {
-        int count = 0;
-        foreach (WorldviewRecipe recipe in recipes) {
-            if (recipe.ResearchStage <= stage && !snapshot.UnlockedContents.Contains(recipe.StableId)
-                && (sampleId == 0 || recipe.AnalysisItemId == sampleId)) { count++; }
+        if (towerId > 0) {
+            PendingPrototypeRewards.Enqueue(towerId);
+            mainThreadNotificationsPending = true;
         }
-        return count;
     }
 
     /// <summary>仅已有未完成线索的样本允许抽取研究成功与损毁，无线索输入原样流回。</summary>
@@ -136,8 +177,15 @@ public static partial class ResearchManager {
     /// <returns>当前可制取的候选数，全部恢复后为0。</returns>
     public static int GetPreparationCount(int sampleId = 0) {
         int stage = CurrentMatrixStage;
-        return stage < 2 ? 0 : CountPendingRecipes(preparationRecipes,
-            Volatile.Read(ref analysisRuntimeSnapshot), stage, sampleId);
+        if (stage < 2) { return 0; }
+        WorldviewRecipe[] recipes = GetPendingPreparationRecipesUnsafe(
+            Volatile.Read(ref analysisRuntimeSnapshot), stage);
+        if (sampleId == 0) { return recipes.Length; }
+        int count = 0;
+        foreach (WorldviewRecipe recipe in recipes) {
+            if (recipe.AnalysisItemId == sampleId) { count++; }
+        }
+        return count;
     }
 
     /// <summary>电路板按互斥成功与损毁结果制样，同批样本共用一次等概率候选选择。</summary>
@@ -146,20 +194,17 @@ public static partial class ResearchManager {
     /// <returns>实际消费和实体样本；未处理部分由运行器保留增产点侧流。</returns>
     private static AnalysisBatchResult ProcessPreparationBatch(int count, ref uint seed) {
         lock (Sync) {
-            int candidates = GetPreparationCount();
-            if (candidates == 0) { return default; }
+            int stage = CurrentMatrixStage;
+            if (stage < 2) { return default; }
+            WorldviewRecipe[] candidates = GetPendingPreparationRecipesUnsafe(analysisRuntimeSnapshot, stage);
+            if (candidates.Length == 0) { return default; }
             var (successCount, destroyedCount) = RollAnalysisCounts(count,
                 PreparationSuccessRatio, PreparationDestroyRatio, ref seed);
             if (successCount == 0) { return new(destroyedCount); }
-            int index = Math.Min(candidates - 1, (int)(GetRandDouble(ref seed) * candidates));
-            int stage = CurrentMatrixStage;
-            foreach (WorldviewRecipe recipe in preparationRecipes) {
-                if (recipe.ResearchStage > stage || UnlockedContents.Contains(recipe.StableId)) { continue; }
-                if (index-- != 0) { continue; }
-                DiscoverContent(recipe.StableId, recipe.AnalysisItemId);
-                return new(successCount + destroyedCount, successCount, recipe.AnalysisItemId, successCount);
-            }
-            return default;
+            int index = Math.Min(candidates.Length - 1, (int)(GetRandDouble(ref seed) * candidates.Length));
+            WorldviewRecipe recipe = candidates[index];
+            DiscoverContent(recipe.StableId, recipe.AnalysisItemId);
+            return new(successCount + destroyedCount, successCount, recipe.AnalysisItemId, successCount);
         }
     }
 

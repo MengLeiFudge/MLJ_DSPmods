@@ -2008,27 +2008,6 @@
     "1031": "Tauscht Gegenstände mit dem Subraum aus. Rechts oben: Einlagerung aus, begrenzt oder unbegrenzt. Rechts unten: Entnahme an oder aus. Standard: begrenzte Einlagerung und Entnahme an. Die Logistik links bleibt unabhängig; Subraumtransfers verbrauchen Stationsenergie.",
     "1041": "分留亜空間とアイテムを交換します。右上は搬入オフ・制限搬入・無制限搬入、右下は搬出のオン・オフ。初期設定は制限搬入と搬出オンです。左側の物流設定は独立し、亜空間転送にはステーションの電力を消費します。"
   },
-  "双向同步": {
-    "enUS": "Sync",
-    "zhCN": "双向同步",
-    "frFR": "Synchronisation",
-    "1031": "Synchronisieren",
-    "1041": "双方向同期"
-  },
-  "仅上传": {
-    "enUS": "Upload Only",
-    "zhCN": "仅上传",
-    "frFR": "Dépôt uniquement",
-    "1031": "Nur einlagern",
-    "1041": "搬入のみ"
-  },
-  "仅下载": {
-    "enUS": "Download Only",
-    "zhCN": "仅下载",
-    "frFR": "Retrait uniquement",
-    "1031": "Nur entnehmen",
-    "1041": "搬出のみ"
-  },
   "有限上传": {
     "enUS": "Limited Upload",
     "zhCN": "有限上传",

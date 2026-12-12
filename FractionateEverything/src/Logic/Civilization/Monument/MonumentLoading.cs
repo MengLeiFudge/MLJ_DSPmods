@@ -97,8 +97,9 @@ internal static class MonumentLoading {
         [ArgumentType.Normal, ArgumentType.Normal, ArgumentType.Normal, ArgumentType.Normal, ArgumentType.Normal, ArgumentType.Out])]
     private static bool PlanetFactory_InsertIntoTyped_Prefix(PlanetFactory __instance, uint ioTargetTypedId, int itemId,
         byte itemCount, byte itemInc, ref byte remainInc, ref int __result) {
-        int id = (int)(ioTargetTypedId & 0xffffff);
         var type = (EFactoryIOTargetType)(ioTargetTypedId & 0xff000000);
+        if (type != EFactoryIOTargetType.Ejector && type != EFactoryIOTargetType.Silo) { return true; }
+        int id = (int)(ioTargetTypedId & 0xffffff);
         int entity = type == EFactoryIOTargetType.Ejector && id > 0 && id < __instance.factorySystem.ejectorCursor
             ? __instance.factorySystem.ejectorPool[id].entityId
             : type == EFactoryIOTargetType.Silo && id > 0 && id < __instance.factorySystem.siloCursor

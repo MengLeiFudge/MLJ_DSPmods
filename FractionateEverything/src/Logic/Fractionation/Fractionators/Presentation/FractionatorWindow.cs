@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Text;
 using FE.Logic.Civilization;
 using FE.Logic.DataCenter;
@@ -30,6 +29,13 @@ public static partial class FractionatorWindow {
     private static UIFractionatorWindow modWindow;
     private static UIFractionatorWindow sourceWindow;
     private static RectTransform modRootRect;
+    private static UIFractionatorWindow sourceRectOwner;
+    private static RectTransform sourceWindowRect;
+    private static readonly Vector3[] worldCorners = new Vector3[4];
+    private static Matrix4x4 synchronizedWindowMatrix;
+    private static Rect synchronizedWindowRect;
+    private static bool windowPositionSynced;
+    private static (string modeKey, string stateKey, int language)? renderedAnalysisState;
     private static RectTransform[] resizableRects;
     private static Vector2[] resizableRectBaseSizes;
     private static Vector2 rootBaseSize;
@@ -69,6 +75,10 @@ public static partial class FractionatorWindow {
         /// 保存产物槽显示类型。
         /// </summary>
         public ProductSlotKind kind;
+        public int renderedItemId = -1;
+        public int renderedCount;
+        public bool renderedCountVisible;
+        public int renderedIncLevel = -1;
     }
 
     /// <summary>
@@ -84,6 +94,8 @@ public static partial class FractionatorWindow {
         CancelAdvancedPicker();
         displayedFactory = null;
         displayedFractionatorId = 0;
+        windowPositionSynced = false;
+        renderedAnalysisState = null;
     }
 
     /// <summary>判断是否为模组分馏塔建筑</summary>
@@ -237,9 +249,17 @@ public static partial class FractionatorWindow {
     }
 
     private static Vector3 GetTopLeftWorld(RectTransform rect) {
-        Vector3[] corners = new Vector3[4];
-        rect.GetWorldCorners(corners);
-        return corners[1];
+        rect.GetWorldCorners(worldCorners);
+        return worldCorners[1];
+    }
+
+    private static RectTransform GetSourceWindowRect(UIFractionatorWindow window) {
+        if (sourceRectOwner != window || sourceWindowRect == null) {
+            sourceRectOwner = window;
+            sourceWindowRect = window.GetComponent<RectTransform>();
+            windowPositionSynced = false;
+        }
+        return sourceWindowRect;
     }
 
     private static void AlignTopLeft(RectTransform target, RectTransform reference) {
@@ -346,7 +366,8 @@ public static partial class FractionatorWindow {
     public static void OnWindowOpen(UIFractionatorWindow __instance) {
         if (__instance == modWindow) return;// modWindow 自己不处理
 
-        RectTransform sourceRect = __instance.GetComponent<RectTransform>();
+        RectTransform sourceRect = GetSourceWindowRect(__instance);
+        windowPositionSynced = false;
 
         // factory 由原版 _OnOpen 设置
         PlanetFactory factory = __instance.factory;
@@ -436,7 +457,7 @@ public static partial class FractionatorWindow {
 
         if (modWindowGo == null) return true;
 
-        RectTransform sourceRect = __instance.GetComponent<RectTransform>();
+        RectTransform sourceRect = GetSourceWindowRect(__instance);
 
         bool isModBuilding = IsModFractionator(__instance.fractionatorId, __instance.factory);
         if (isModBuilding) {
@@ -444,8 +465,16 @@ public static partial class FractionatorWindow {
             if (sourceRect != null && modRootRect != null) {
                 if (enteringModView) {
                     AlignTopLeft(modRootRect, sourceRect);
+                    windowPositionSynced = false;
                 } else {
-                    AlignTopLeft(sourceRect, modRootRect);
+                    Matrix4x4 matrix = modRootRect.localToWorldMatrix;
+                    Rect rect = modRootRect.rect;
+                    if (!windowPositionSynced || matrix != synchronizedWindowMatrix || rect != synchronizedWindowRect) {
+                        AlignTopLeft(sourceRect, modRootRect);
+                        synchronizedWindowMatrix = matrix;
+                        synchronizedWindowRect = rect;
+                        windowPositionSynced = true;
+                    }
                 }
             }
             sourceWindow = __instance;
@@ -638,15 +667,7 @@ public static partial class FractionatorWindow {
                 UIRealtimeTip.Popup("栏位已满".Translate());
                 return false;
             }
-            player.AddHandItemCount_Unsafe(-add);
-            if (isFluidSlot) {
-                player.SetHandItemInc_Unsafe(player.inhandItemInc - takeInc);
-            }
-            if (player.inhandItemCount <= 0) {
-                player.SetHandItemId_Unsafe(0);
-                player.SetHandItemCount_Unsafe(0);
-                player.SetHandItemInc_Unsafe(0);
-            }
+            RemoveTransferredHandItems(player, add, takeInc);
             return false;
         }
 
@@ -670,18 +691,7 @@ public static partial class FractionatorWindow {
             }
         }
 
-        bool quickMove = VFInput.control || VFInput.shift;
-        if (!quickMove) {
-            player.SetHandItemId_Unsafe(itemId);
-            player.SetHandItemCount_Unsafe(removedCount);
-            player.SetHandItemInc_Unsafe(removedInc);
-        } else {
-            int addedToPackage = player.TryAddItemToPackage(
-                itemId, removedCount, removedInc, throwTrash: true);
-            if (addedToPackage > 0) {
-                UIItemup.Up(itemId, addedToPackage);
-            }
-        }
+        TransferSlotItems(player, itemId, removedCount, removedInc);
         return false;
     }
 
@@ -724,7 +734,7 @@ public static partial class FractionatorWindow {
 
         int taken = AdvancedFractionatorRuntime.TakeOutput(
             window.factory, window.fractionatorId, itemId, count, flowOutput, out int takenInc);
-        TransferAdvancedItems(player, itemId, taken, takenInc);
+        TransferSlotItems(player, itemId, taken, takenInc);
         return false;
     }
 
@@ -732,9 +742,7 @@ public static partial class FractionatorWindow {
 
     #region 渲染更新
 
-    private static void UpdateAdvancedPowerDisplay(UIFractionatorWindow src, AdvancedFractionatorState state) {
-        bool fed = state != null && state.DigestingEnergy > 0d;
-        AdvancedTowerStatus status = AdvancedFractionatorRuntime.GetProcessingStatus(state);
+    private static void UpdateAdvancedPowerDisplay(UIFractionatorWindow src, bool fed, AdvancedTowerStatus status) {
         string text = (!fed ? "缺少矩阵"
             : status == AdvancedTowerStatus.Running ? "FE.Advanced.Feeding" : "待机").Translate();
         src.powerText.text = text;
@@ -749,8 +757,8 @@ public static partial class FractionatorWindow {
         }
     }
 
-    private static void UpdateAdvancedStateText(AdvancedFractionatorState state) {
-        AdvancedTowerStatus status = AdvancedFractionatorRuntime.GetProcessingStatus(state);
+    private static void UpdateAdvancedStateText(AdvancedTowerStatus status) {
+        renderedAnalysisState = null;
         string text = status switch {
             AdvancedTowerStatus.AwaitingRecipe => "等待配方",
             AdvancedTowerStatus.MissingInput => "缺少原材料",
@@ -805,28 +813,23 @@ public static partial class FractionatorWindow {
         }
 
         modWindow.titleText.text = building.name;
-        UpdateAdvancedControls(src, buildingID, advancedState);
-
-        float consumerRatio;
         if (advanced) {
-            consumerRatio = 1f;
-        } else {
-            PowerConsumerComponent powerConsumer = src.powerSystem.consumerPool[fractionator.pcId];
-            int networkId = powerConsumer.networkId;
-            PowerNetwork powerNetwork = src.powerSystem.netPool[networkId];
-            consumerRatio = powerNetwork != null && networkId > 0 ? (float)powerNetwork.consumerRatio : 0f;
-            UpdatePowerDisplay(src, powerConsumer, consumerRatio);
-        }
-
-        if (advanced) {
-            lock (advancedState) {
-                UpdateAdvancedPowerDisplay(src, advancedState);
-                WorldviewRecipe advancedRecipe = RecipeManager.GetRecipe(advancedState.SelectedRecipeId);
-                UpdateAdvancedStateText(advancedState);
-                UpdateAdvancedUI(src, fractionator, advancedRecipe, advancedState);
-            }
+            CaptureAdvancedRenderState(advancedState);
+            WorldviewRecipe advancedRecipe = RecipeManager.GetRecipe(advancedRenderState.SelectedRecipeId);
+            AdvancedTowerStatus status = AdvancedFractionatorRuntime.GetProcessingStatus(advancedRenderState);
+            UpdateAdvancedControls(src, advanced, advancedRenderState.SelectedRecipeId);
+            UpdateAdvancedPowerDisplay(src, advancedRenderState.DigestingEnergy > 0d, status);
+            UpdateAdvancedStateText(status);
+            UpdateAdvancedUI(fractionator, buildingID, advancedRecipe, advancedState);
             return;
         }
+
+        UpdateAdvancedControls(src, advanced, fractionator.fluidId);
+        PowerConsumerComponent powerConsumer = src.powerSystem.consumerPool[fractionator.pcId];
+        int networkId = powerConsumer.networkId;
+        PowerNetwork powerNetwork = src.powerSystem.netPool[networkId];
+        float consumerRatio = powerNetwork != null && networkId > 0 ? (float)powerNetwork.consumerRatio : 0f;
+        UpdatePowerDisplay(src, powerConsumer, consumerRatio);
         AnalysisOutcome analysis = buildingID == IFE基础解析塔 && !interactionMode
             ? ResearchManager.GetAnalysisOutcome(fractionator.fluidId) : default;
         UpdateModStateText(src, fractionator, building, consumerRatio, analysis, interactionMode);
@@ -845,6 +848,7 @@ public static partial class FractionatorWindow {
             int rearStack = GetRearCargoStack(src.factory.cargoTraffic, fractionator.belt0);
             bool blocked = rearItemId > 0 && rearStack > 0
                            && !DataCenterUploadRouter.CanUploadStack(rearItemId, rearStack);
+            renderedAnalysisState = null;
             modWindow.stateText.text = (blocked ? "栏位已满" : "交互模式").Translate();
             modWindow.stateText.color = blocked
                 ? modWindow.workStoppedColor
@@ -852,41 +856,33 @@ public static partial class FractionatorWindow {
             return;
         }
 
-        if (fractionator.isWorking) {
-            if (fractionator.fluidInputCount > 0) {
-                if (consumerRatio == 1f) {
-                    modWindow.stateText.text = "正常运转".Translate();
-                    modWindow.stateText.color = modWindow.workNormalColor;
-                } else if (consumerRatio > 0.1f) {
-                    modWindow.stateText.text = "电力不足".Translate();
-                    modWindow.stateText.color = modWindow.powerLowColor;
-                } else {
-                    modWindow.stateText.text = "停止运转".Translate();
-                    modWindow.stateText.color = modWindow.powerOffColor;
-                }
+        string stateKey;
+        Color color;
+        if (fractionator.isWorking && fractionator.fluidInputCount > 0) {
+            (stateKey, color) = consumerRatio == 1f
+                ? ("正常运转", modWindow.workNormalColor)
+                : consumerRatio > 0.1f ? ("电力不足", modWindow.powerLowColor) : ("停止运转", modWindow.powerOffColor);
+        } else if (fractionator.fluidId == 0) {
+            stateKey = "待机";
+            color = modWindow.idleColor;
+        } else {
+            stateKey = fractionator.fluidOutputCount >= fluidOutputMax ? "原料堆积"
+                : HasBasicProductAtLeast(fractionator, src.factory, productOutputMax) ? "产物堆积"
+                : fractionator.fluidInputCount == 0 ? "缺少原材料" : "搬运模式";
+            color = modWindow.workStoppedColor;
+        }
+
+        if (building.ID == IFE基础解析塔 && fractionator.fluidId > 0) {
+            var state = (analysis.ModeKey, stateKey, Localization.CurrentLanguageIndex);
+            if (renderedAnalysisState != state) {
+                modWindow.stateText.text = analysis.ModeKey.Translate() + " · " + stateKey.Translate();
+                renderedAnalysisState = state;
             }
         } else {
-            if (fractionator.fluidId == 0) {
-                modWindow.stateText.text = "待机".Translate();
-                modWindow.stateText.color = modWindow.idleColor;
-            } else if (fractionator.fluidOutputCount >= fluidOutputMax) {
-                modWindow.stateText.text = "原料堆积".Translate();
-                modWindow.stateText.color = modWindow.workStoppedColor;
-            } else if (HasBasicProductAtLeast(fractionator, src.factory, productOutputMax)) {
-                modWindow.stateText.text = "产物堆积".Translate();
-                modWindow.stateText.color = modWindow.workStoppedColor;
-            } else if (fractionator.fluidInputCount == 0) {
-                modWindow.stateText.text = "缺少原材料".Translate();
-                modWindow.stateText.color = modWindow.workStoppedColor;
-            } else {
-                modWindow.stateText.text = "搬运模式".Translate();
-                modWindow.stateText.color = modWindow.workStoppedColor;
-            }
+            renderedAnalysisState = null;
+            modWindow.stateText.text = stateKey.Translate();
         }
-        if (building.ID == IFE基础解析塔 && fractionator.fluidId > 0) {
-            modWindow.stateText.text = analysis.ModeKey.Translate()
-                + " · " + modWindow.stateText.text;
-        }
+        modWindow.stateText.color = color;
     }
 
     private static bool HasBasicProductAtLeast(FractionatorComponent fractionator, PlanetFactory factory, int threshold) {

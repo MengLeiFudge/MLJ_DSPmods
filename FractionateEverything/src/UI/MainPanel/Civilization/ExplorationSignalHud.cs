@@ -14,6 +14,14 @@ internal static class ExplorationSignalHud {
     private static readonly List<DetectorReading> Readings = [];
     private static int activeRows;
     private static GalaxyData lineGalaxy;
+    private const float ReadInterval = 0.1f;
+    private static bool lineSubscribed;
+    private static float nextRead;
+    private static bool refreshRequested;
+    private static bool lineVisible;
+    private static int linePlanetId;
+    private static int lineLanguage;
+    private static ExplorationMark[] lineSnapshot;
     private static float HudWidth => rootRect.rect.width;
     private static float HudHeight => rootRect.rect.height;
     private static readonly Vector3[] PanelCorners = new Vector3[4];
@@ -34,8 +42,6 @@ internal static class ExplorationSignalHud {
         rootRect.SetParent(monitor.transform.parent, false);
         rootRect.anchorMin = rootRect.anchorMax = rootRect.pivot = new Vector2(0f, 1f);
         rootRect.sizeDelta = new Vector2(monitor.contentRect.rect.width, 0f);
-        Camera.onPreCull -= OnCameraPreCull;
-        Camera.onPreCull += OnCameraPreCull;
         root.SetActive(false);
     }
 
@@ -94,8 +100,10 @@ internal static class ExplorationSignalHud {
             }
         }
         if (scale <= 0f) { return; }
-        rootRect.localScale = new Vector3(scale, scale, 1f);
-        rootRect.anchoredPosition = new Vector2(position.x - screen.xMin, position.y - screen.yMax);
+        Vector2 offset = new(position.x - screen.xMin, position.y - screen.yMax);
+        // 布局结果未变时不再重复写RectTransform，避免无意义的布局重建。
+        if (rootRect.localScale.x != scale) { rootRect.localScale = new Vector3(scale, scale, 1f); }
+        if (rootRect.anchoredPosition != offset) { rootRect.anchoredPosition = offset; }
     }
 
     /// <summary>计算指定左上角可容纳的最大整体比例，保持信号条完整并与所有面板留出间隔。</summary>
@@ -161,13 +169,15 @@ internal static class ExplorationSignalHud {
         if (GameMain.isRunning && GameMain.mainPlayer != null) { ExplorationDetector.UpdateNavigation(); }
         EnsureCreated();
         if (!root) {
+            lineVisible = false;
             ExplorationRouteView.Update(false);
-            CloseGuideLines();
+            SetLineSubscription(false);
             return;
         }
         if (!ReferenceEquals(lineGalaxy, GameMain.galaxy)) {
             HideRows();
             lineGalaxy = GameMain.galaxy;
+            refreshRequested = true;
         }
         UIGame uiGame = UIRoot.instance?.uiGame;
         Player player = GameMain.mainPlayer;
@@ -181,12 +191,19 @@ internal static class ExplorationSignalHud {
             && !uiGame.starmap.active;
         ExplorationRouteView.Update(visible);
         if (!visible) {
-            root.SetActive(false);
-            HideRows();
+            // 只在可见状态真正切换时收起，避免每帧重复写控件状态。
+            if (lineVisible) {
+                lineVisible = false;
+                root.SetActive(false);
+                HideRows();
+            }
             return;
         }
-        ExplorationDetector.Read(Readings);
-        root.SetActive(Readings.Count > 0);
+        bool entered = !lineVisible;
+        lineVisible = true;
+        RefreshReadings(entered);
+        bool hasReadings = Readings.Count > 0;
+        if (root.activeSelf != hasReadings) { root.SetActive(hasReadings); }
         UIDarkFogMonitor monitor = uiGame.dfMonitor;
         while (Rows.Count < Readings.Count) { Rows.Add(new SignalRow(monitor, rootRect)); }
         float height = 0f;
@@ -195,7 +212,33 @@ internal static class ExplorationSignalHud {
             if (i < activeRows) { height += Rows[i].SetReading(Readings[i], height, monitor); }
             else { Rows[i].Hide(); }
         }
-        rootRect.sizeDelta = new Vector2(rootRect.sizeDelta.x, height);
+        if (rootRect.sizeDelta.y != height) {
+            rootRect.sizeDelta = new Vector2(rootRect.sizeDelta.x, height);
+        }
+    }
+
+    /// <summary>按进入、点击、切星/档、语言和快照引用决定是否重读投影，其余帧沿用缓存。</summary>
+    /// <param name="entered">本帧刚从隐藏恢复，必须重读。</param>
+    private static void RefreshReadings(bool entered) {
+        int planetId = GameMain.localPlanet?.id ?? 0;
+        int language = Localization.CurrentLanguageIndex;
+        ExplorationMark[] snapshot = ExplorationManager.GetActiveMarks();
+        bool force = entered || refreshRequested || !ReferenceEquals(lineSnapshot, snapshot)
+            || linePlanetId != planetId || lineLanguage != language;
+        if (!force && Time.unscaledTime < nextRead) { return; }
+        refreshRequested = false;
+        lineSnapshot = snapshot;
+        linePlanetId = planetId;
+        lineLanguage = language;
+        nextRead = Time.unscaledTime + ReadInterval;
+        ExplorationDetector.Read(Readings);
+    }
+
+    /// <summary>点击固定或取消后立即重读投影与文案，不等节流时间。</summary>
+    private static void RequestRefresh() {
+        refreshRequested = true;
+        nextRead = 0f;
+        Update();
     }
 
     /// <summary>原版监测器完成布局后，为整组探索条目计算避让位置。</summary>
@@ -204,12 +247,15 @@ internal static class ExplorationSignalHud {
     public static void UIGame_OnLateUpdate_Postfix(UIGame __instance) {
         if (!root || !root.activeInHierarchy || !__instance.active || GameMain.isPaused
             || __instance.hideAllUI0 || __instance.hideAllUI1) {
-            CloseGuideLines();
+            SetLineSubscription(false);
             return;
         }
         UpdatePosition(__instance);
         UpdateTrackIconLayout(__instance.dfMonitor);
-        for (int i = 0; i < activeRows; i++) { Rows[i].UpdateGuideVisibility(); }
+        // 本帧可见性只在此处判定一次，主相机回调只读取结果。
+        bool guideVisible = false;
+        for (int i = 0; i < activeRows; i++) { guideVisible |= Rows[i].UpdateGuideVisibility(); }
+        SetLineSubscription(guideVisible);
     }
 
     /// <summary>所有条目保留原版图标相对条框的位置，扣除本HUD隐藏的地点名宽度。</summary>
@@ -233,11 +279,25 @@ internal static class ExplorationSignalHud {
         UIGame uiGame = UIRoot.instance?.uiGame;
         if (!root || !root.activeInHierarchy || uiGame?.active != true || GameMain.isPaused
             || uiGame.hideAllUI0 || uiGame.hideAllUI1 || GameCamera.instance.hdScreenshot.preparing) {
-            CloseGuideLines();
+            SetLineSubscription(false);
             return;
         }
         for (int i = 0; i < activeRows; i++) {
-            if (Rows[i].UpdateGuideVisibility()) { Rows[i].UpdateGuideLine(); }
+            if (Rows[i].GuideVisible) { Rows[i].UpdateGuideLine(); }
+        }
+    }
+
+    /// <summary>只在确有可见蓝线时挂接主相机回调，收起时立即摘除以避免空转。</summary>
+    /// <param name="needed">本帧是否有可见的蓝线目标。</param>
+    private static void SetLineSubscription(bool needed) {
+        if (needed == lineSubscribed) { return; }
+        lineSubscribed = needed;
+        if (needed) {
+            Camera.onPreCull -= OnCameraPreCull;
+            Camera.onPreCull += OnCameraPreCull;
+        } else {
+            Camera.onPreCull -= OnCameraPreCull;
+            CloseGuideLines();
         }
     }
 
@@ -250,6 +310,7 @@ internal static class ExplorationSignalHud {
     private static void HideRows() {
         foreach (SignalRow row in Rows) { row.Hide(); }
         activeRows = 0;
+        SetLineSubscription(false);
     }
 
     /// <summary>一条信号的原版控件、悬停抑制和连线，复用时不携带前一目标的预览状态。</summary>
@@ -261,6 +322,12 @@ internal static class ExplorationSignalHud {
         private LineGizmo guideLine;
         private int markId;
         private bool suppressHoverGuide;
+        private DetectorReading reading;
+        private float titleHeight;
+        private float rowOffset;
+        private int level;
+        private bool hasReading;
+        private bool hasLayout;
 
         /// <summary>复制原版视觉组件，将交互绑定到本条当前目标。</summary>
         public SignalRow(UIDarkFogMonitor monitor, RectTransform parent) {
@@ -294,7 +361,7 @@ internal static class ExplorationSignalHud {
                 button.onClick += _ => {
                     ExplorationDetector.ToggleTracking(markId);
                     suppressHoverGuide = !ExplorationDetector.IsTracking(markId);
-                    Update();
+                    RequestRefresh();
                 };
                 // 图标由本条固定/悬停状态控制，不跟随按钮普通态淡出。
                 foreach (UIButton.Transition transition in button.transitions ?? []) {
@@ -313,49 +380,83 @@ internal static class ExplorationSignalHud {
         }
 
         /// <summary>刷新内容及纵向位置，返回本条标题和信号行占用的总高度。</summary>
-        public float SetReading(DetectorReading reading, float offset, UIDarkFogMonitor monitor) {
-            if (markId != reading.MarkId) {
+        public float SetReading(DetectorReading next, float offset, UIDarkFogMonitor monitor) {
+            bool switched = markId != next.MarkId;
+            if (switched) {
                 entry.gameObject.SetActive(false);
                 suppressHoverGuide = false;
                 CloseGuideLine();
             }
-            markId = reading.MarkId;
-            entry.gameObject.SetActive(true);
-            entry.SetColorTheme0(reading.ShowStrength);
-            bool hasName = !string.IsNullOrEmpty(reading.Name);
-            title.text = reading.Name;
-            TitleRect.gameObject.SetActive(hasName);
-            TitleRect.anchoredPosition = new Vector2(TitleRect.anchoredPosition.x, -offset - 1f);
-            entry.levelText.text = reading.Level > 0 ? reading.Level.ToString() : string.Empty;
-            entry.levelText.gameObject.SetActive(reading.Level > 0);
-            float titleHeight = hasName ? monitor.groupLabelHeight : 0f;
-            entry.rectTrans.anchoredPosition = new Vector2(entry.rectTrans.anchoredPosition.x, -offset - titleHeight);
-            float strength = Mathf.Clamp01(reading.Strength);
-            // 未满的强度不能四舍五入显示100%，避免把接近误当成已经到达。
-            float percent = strength >= 1f ? 100f : Mathf.Min(99.9f, Mathf.Floor(strength * 1000f) / 10f);
-            entry.threatValueText.text = reading.ShowStrength ? $"{percent:0.0}%" : string.Empty;
-            entry.threatBar.rectTransform.anchoredPosition = new Vector2(-130f + Mathf.Round(strength * 100f),
-                entry.threatBar.rectTransform.anchoredPosition.y);
-            entry.entryButton.enabled = entry.thrtButton.enabled = entry.expButton.enabled = markId != 0 || reading.Level > 0;
-            return titleHeight + monitor.entryHeight;
+            markId = next.MarkId;
+            if (!entry.gameObject.activeSelf) { entry.gameObject.SetActive(true); }
+            bool hasName = !string.IsNullOrEmpty(next.Name);
+            float height = hasName ? monitor.groupLabelHeight : 0f;
+            // 内容未变时不重写文本、主题色和强度几何，其余帧只对齐位置。
+            if (!hasReading || !SameContent(next)) {
+                bool themeChanged = !hasReading || next.ShowStrength != reading.ShowStrength;
+                hasReading = true;
+                reading = next;
+                if (themeChanged) { entry.SetColorTheme0(next.ShowStrength); }
+                if (title.text != next.Name) { title.text = next.Name; }
+                if (TitleRect.gameObject.activeSelf != hasName) { TitleRect.gameObject.SetActive(hasName); }
+                if (level != next.Level) {
+                    level = next.Level;
+                    entry.levelText.text = level > 0 ? level.ToString() : string.Empty;
+                    entry.levelText.gameObject.SetActive(level > 0);
+                }
+                float strength = Mathf.Clamp01(next.Strength);
+                // 未满的强度不能四舍五入显示100%，避免把接近误当成已经到达。
+                float percent = strength >= 1f ? 100f : Mathf.Min(99.9f, Mathf.Floor(strength * 1000f) / 10f);
+                string percentText = next.ShowStrength ? $"{percent:0.0}%" : string.Empty;
+                if (entry.threatValueText.text != percentText) { entry.threatValueText.text = percentText; }
+                Vector2 bar = entry.threatBar.rectTransform.anchoredPosition;
+                float left = -130f + Mathf.Round(strength * 100f);
+                if (bar.x != left) { entry.threatBar.rectTransform.anchoredPosition = new Vector2(left, bar.y); }
+                bool clickable = markId != 0 || next.Level > 0;
+                if (entry.entryButton.enabled != clickable) {
+                    entry.entryButton.enabled = entry.thrtButton.enabled = entry.expButton.enabled = clickable;
+                }
+            }
+            // 行顶偏移未变时不再重复写入anchoredPosition。
+            if (switched || !hasLayout || titleHeight != height || rowOffset != offset) {
+                hasLayout = true;
+                titleHeight = height;
+                rowOffset = offset;
+                TitleRect.anchoredPosition = new Vector2(TitleRect.anchoredPosition.x, -offset - 1f);
+                entry.rectTrans.anchoredPosition = new Vector2(entry.rectTrans.anchoredPosition.x, -offset - height);
+            }
+            return height + monitor.entryHeight;
         }
+
+        /// <summary>投影内容未变时不必重写文本、强度条和按钮可用态。</summary>
+        private bool SameContent(DetectorReading next) =>
+            next.MarkId == reading.MarkId && next.Visible == reading.Visible
+            && next.ShowStrength == reading.ShowStrength && next.Level == reading.Level
+            && next.Strength == reading.Strength && string.Equals(next.Name, reading.Name);
 
         /// <summary>对齐本条定位图标，并保持独立保存的可见主题色。</summary>
         public void UpdateTrackIconLayout(Vector2 position, Vector2 size) {
-            entry.trackImage.rectTransform.anchoredPosition = position;
-            entry.trackImage.rectTransform.sizeDelta = size;
-            entry.trackImage.color = trackIconColor;
+            RectTransform track = entry.trackImage.rectTransform;
+            if (track.anchoredPosition != position) { track.anchoredPosition = position; }
+            if (track.sizeDelta != size) { track.sizeDelta = size; }
+            if (entry.trackImage.color != trackIconColor) { entry.trackImage.color = trackIconColor; }
         }
+
+        /// <summary>本帧是否显示图标与蓝线，由Layout阶段判定一次，主相机回调只读取。</summary>
+        public bool GuideVisible { get; private set; }
 
         /// <summary>图标与蓝线共用本条可见条件，取消后移出本条才恢复悬停预览。</summary>
         public bool UpdateGuideVisibility() {
             bool hovering = entry.entryButton._isPointerEnter || entry.thrtButton._isPointerEnter
                 || entry.expButton._isPointerEnter;
             if (!hovering) { suppressHoverGuide = false; }
-            bool visible = markId != 0 && (ExplorationDetector.IsTracking(markId) || hovering && !suppressHoverGuide);
-            entry.trackImage.gameObject.SetActive(visible);
-            if (!visible) { CloseGuideLine(); }
-            return visible;
+            GuideVisible = markId != 0
+                && (ExplorationDetector.IsTracking(markId) || hovering && !suppressHoverGuide);
+            if (entry.trackImage.gameObject.activeSelf != GuideVisible) {
+                entry.trackImage.gameObject.SetActive(GuideVisible);
+            }
+            if (!GuideVisible) { CloseGuideLine(); }
+            return GuideVisible;
         }
 
         /// <summary>沿用黑雾条目的线条参数，从本条定位图标中心投影到自己的目标。</summary>
@@ -387,11 +488,13 @@ internal static class ExplorationSignalHud {
 
         /// <summary>条目暂时不用时隐藏控件并清除前一目标的瞬时状态。</summary>
         public void Hide() {
-            TitleRect.gameObject.SetActive(false);
-            entry.gameObject.SetActive(false);
             markId = 0;
             suppressHoverGuide = false;
+            GuideVisible = false;
             CloseGuideLine();
+            // 已隐藏的条目不再重复写控件状态。
+            if (TitleRect.gameObject.activeSelf) { TitleRect.gameObject.SetActive(false); }
+            if (entry.gameObject.activeSelf) { entry.gameObject.SetActive(false); }
         }
 
         /// <summary>释放本条连线，不影响其他信号。</summary>

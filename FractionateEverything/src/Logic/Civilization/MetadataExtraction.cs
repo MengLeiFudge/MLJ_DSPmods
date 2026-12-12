@@ -20,6 +20,12 @@ public static class MetadataExtraction {
     private static bool dirty;
     /// <summary>峰值身份沿用原版元数据六种矩阵，不把新增食物矩阵误当成原版生产指标。</summary>
     public static readonly int[] MatrixIds = [I电磁矩阵, I能量矩阵, I结构矩阵, I信息矩阵, I引力矩阵, I宇宙矩阵];
+    private static readonly long[] LastProductionPeaks = new long[MatrixIds.Length];
+    private static readonly long[] ProductionPeaks = new long[MatrixIds.Length];
+    private static bool productionNeedsSettlement = true;
+    private static long currentSeedKey;
+    private static List<ClusterPropertyData> cachedPropertyDatas;
+    private static double otherWorldProduction;
 
     /// <summary>跨星图宇宙矩阵峰值的线性尺度；只影响已建成丰碑的额外加速。</summary>
     public static void Bind(ConfigFile config) => crossWorldScale = config.Bind("Monument", "CrossWorldMetadataScale", 1000000d,
@@ -53,35 +59,69 @@ public static class MetadataExtraction {
     /// <summary>按秒读取当前指标；不调用会为缺失条目插入零值的原版查询方法。</summary>
     public static void Refresh() {
         if (NebulaMultiplayerModAPI.IsClient) { return; }
+        long[] peaks = ProductionPeaks;
+        Array.Clear(peaks, 0, peaks.Length);
+        List<IDCNT> production = GameMain.history?.propertyData?.totalProduction;
+        for (int i = 0; production != null && i < production.Count; i++) {
+            IDCNT entry = production[i];
+            int index = Array.IndexOf(MatrixIds, entry.id);
+            if (index >= 0 && entry.count > peaks[index]) { peaks[index] = entry.count; }
+        }
+        double multiplier = GetExternalMultiplier();
+        bool changed = productionNeedsSettlement || externalMultiplier != multiplier;
+        for (int i = 0; !changed && i < peaks.Length; i++) { changed = peaks[i] != LastProductionPeaks[i]; }
+        if (!changed) { return; }
+
         long accepted = 0, newCount = 0;
         lock (DataCenterInventory.centerItemCount) {
-            List<IDCNT> production = GameMain.history?.propertyData?.totalProduction;
-            foreach (int matrix in MatrixIds) {
-                long peak = production?.Where(p => p.id == matrix).Select(p => (long)Math.Max(0, p.count)).DefaultIfEmpty().Max() ?? 0;
+            productionNeedsSettlement = false;
+            for (int i = 0; i < MatrixIds.Length; i++) {
+                int matrix = MatrixIds[i];
+                long peak = peaks[i];
+                LastProductionPeaks[i] = peak;
                 if (Read(Peaks, matrix) != peak) { Peaks[matrix] = peak; dirty = true; }
-                long pending = Math.Max(0, peak - Read(Spent, matrix));
+                long spent = Read(Spent, matrix);
+                long pending = Math.Max(0, peak - spent);
                 if (pending == 0) { continue; }
-                // 沿用奖励的超存规则，只按实际入库扣账；数值边界拒收的差额留待下一次结算。
+                // 仅扣除实际入库量，未接收的额度留待下次结算。
                 long stored = DataCenterInventory.AddStoredItem(IFE实体元数据, pending, 0,
                     StorageSource.Manual, out newCount).Stored;
+                productionNeedsSettlement |= stored < pending;
                 if (stored == 0) { continue; }
-                Spent[matrix] = checked(Read(Spent, matrix) + stored);
+                Spent[matrix] = checked(spent + stored);
                 accepted += stored;
                 dirty = true;
             }
-            long current = GameMain.data?.gameDesc?.seedKey64 ?? 0;
-            double total = 0;
-            // 同一星图即使留下多份记录也只取峰值；不读取余额，不改原版消费记录。
-            foreach (var cluster in (DSPGame.propertySystem?.propertyDatas ?? []).Where(c => c != null && c.seedKey != current).GroupBy(c => c.seedKey)) {
-                total += cluster.SelectMany(c => c.totalProduction ?? []).Where(p => p.id == I宇宙矩阵)
-                    .Select(p => (double)Math.Max(0, p.count)).DefaultIfEmpty().Max();
-            }
-            double scale = crossWorldScale?.Value ?? 1000000d;
-            if (double.IsNaN(scale) || double.IsInfinity(scale) || scale <= 0) { scale = 1000000d; }
-            double multiplier = 1 + total / scale;
             if (externalMultiplier != multiplier) { externalMultiplier = multiplier; dirty = true; }
         }
-        DataCenterInventory.NotifyItemAdded(IFE实体元数据, accepted, 0, newCount, false);
+        if (accepted > 0) { DataCenterInventory.NotifyItemAdded(IFE实体元数据, accepted, 0, newCount, false); }
+    }
+
+    private static double GetExternalMultiplier() {
+        long seedKey = GameMain.data?.gameDesc?.seedKey64 ?? 0;
+        var propertyDatas = DSPGame.propertySystem?.propertyDatas;
+        if (seedKey != currentSeedKey || !ReferenceEquals(propertyDatas, cachedPropertyDatas)) {
+            currentSeedKey = seedKey;
+            cachedPropertyDatas = propertyDatas;
+            // 当前星图之外的历史记录只在进入世界时汇总，同一星图取峰值。
+            var peaksBySeed = new Dictionary<long, long>();
+            if (propertyDatas != null) {
+                foreach (var cluster in propertyDatas) {
+                    if (cluster == null || cluster.seedKey == seedKey || cluster.totalProduction == null) { continue; }
+                    foreach (IDCNT entry in cluster.totalProduction) {
+                        if (entry.id != I宇宙矩阵 || entry.count <= 0) { continue; }
+                        if (!peaksBySeed.TryGetValue(cluster.seedKey, out long peak) || entry.count > peak) {
+                            peaksBySeed[cluster.seedKey] = entry.count;
+                        }
+                    }
+                }
+            }
+            otherWorldProduction = 0d;
+            foreach (long peak in peaksBySeed.Values) { otherWorldProduction += peak; }
+        }
+        double scale = crossWorldScale?.Value ?? 1000000d;
+        if (double.IsNaN(scale) || double.IsInfinity(scale) || scale <= 0) { scale = 1000000d; }
+        return 1 + otherWorldProduction / scale;
     }
 
     /// <summary>将亚空间已有元数据按1:1兑换能量碎片；主机在同一库存锁内提交，重复流水不发货。</summary>
@@ -93,14 +133,16 @@ public static class MetadataExtraction {
         long newCount;
         lock (DataCenterInventory.centerItemCount) {
             if (!Committed.Add(requestId)) { return 0; }
-            dirty = true;
             int count = (int)Math.Min(requested, DataCenterInventory.GetModDataItemCount(IFE实体元数据));
             if (count <= 0 || !LDB.items.Exist(output)) { return 0; }
             // 指定来源是亚空间内已有实体。先确定实际可入库量，再在同一锁内扣除等量元数据。
             accepted = DataCenterInventory.AddStoredItem(output, count, 0, StorageSource.Manual, out newCount).Stored;
-            DataCenterInventory.TakeItemFromModData(IFE实体元数据, (int)accepted, out _);
+            if (accepted > 0) {
+                DataCenterInventory.TakeItemFromModData(IFE实体元数据, (int)accepted, out _);
+                dirty = true;
+            }
         }
-        DataCenterInventory.NotifyItemAdded(output, accepted, 0, newCount, false);
+        if (accepted > 0) { DataCenterInventory.NotifyItemAdded(output, accepted, 0, newCount, false); }
         return (int)accepted;
     }
 
@@ -160,6 +202,7 @@ public static class MetadataExtraction {
         lock (DataCenterInventory.centerItemCount) {
             if (reader.ReadInt32() != 1) { throw new InvalidDataException("不支持的FE元数据格式。"); }
             Spent.Clear(); Peaks.Clear(); Committed.Clear();
+            productionNeedsSettlement = true;
             int count = reader.ReadInt32();
             if (count is < 0 or > 6) { throw new InvalidDataException("FE元数据种类数无效。"); }
             for (int i = 0; i < count; i++) {
@@ -180,6 +223,11 @@ public static class MetadataExtraction {
     }
 
     public static void IntoOtherSave() {
-        lock (DataCenterInventory.centerItemCount) { Spent.Clear(); Peaks.Clear(); Committed.Clear(); externalMultiplier = 1; dirty = false; }
+        lock (DataCenterInventory.centerItemCount) {
+            Spent.Clear(); Peaks.Clear(); Committed.Clear(); externalMultiplier = 1; dirty = false;
+            productionNeedsSettlement = true;
+            cachedPropertyDatas = null;
+            otherWorldProduction = 0d;
+        }
     }
 }

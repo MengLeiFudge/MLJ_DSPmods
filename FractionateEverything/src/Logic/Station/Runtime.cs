@@ -49,12 +49,25 @@ public static partial class StationManager {
         return Math.Min((int)(100000 / divisor), 100000);
     }
 
+    private static PrefabDesc planetaryStationPrefab;
+    private static PrefabDesc interstellarStationPrefab;
+
+    private static PrefabDesc GetInteractionStationPrefab(int buildingID) {
+        if (buildingID == IFE行星内物流交互站) {
+            return planetaryStationPrefab ??= LDB.items.Select(IFE行星内物流交互站)?.prefabDesc;
+        }
+        if (buildingID == IFE星际物流交互站) {
+            return interstellarStationPrefab ??= LDB.items.Select(IFE星际物流交互站)?.prefabDesc;
+        }
+        return LDB.items.Select(buildingID)?.prefabDesc;
+    }
+
     private static void EnsureInteractionStationState(PlanetFactory factory, StationComponent station, int buildingID) {
         if (factory == null || station?.storage == null || station.priorityLocks == null) {
             return;
         }
 
-        PrefabDesc prefabDesc = LDB.items.Select(buildingID)?.prefabDesc;
+        PrefabDesc prefabDesc = GetInteractionStationPrefab(buildingID);
         if (prefabDesc == null) {
             return;
         }
@@ -138,13 +151,11 @@ public static partial class StationManager {
                 foreach (StationComponent stationComponent in stations) {
                     requests.Clear();
                     int stationBuildingId = __instance.factory.entityPool[stationComponent.entityId].protoId;
-                    GetOrCreateSlotDictionaries(planetId, stationComponent.entityId,
-                        out var transferDictionary, out var capacityDictionary);
                     for (int i = 0; i < stationComponent.storage.Length; i++) {
                         ref StationStore store = ref stationComponent.storage[i];
                         if (!IsUploadableItem(store.itemId)) { continue; }
-                        ETransferMode mode = transferDictionary.GetOrAdd(i, ETransferMode.Sync);
-                        ECapacityMode capacity = capacityDictionary.GetOrAdd(i, ECapacityMode.Limited);
+                        GetSlotModesReadOnly(planetId, stationComponent.entityId, i,
+                            out ETransferMode mode, out ECapacityMode capacity);
                         int target = store.count;
                         // 两个阈值都向下取整为件数，避免同档时在非整除容量上反复取放。
                         int uploadTarget = (int)((long)store.max * uploadStep / ModSettings.ThresholdStepCount);
@@ -155,7 +166,7 @@ public static partial class StationManager {
                         } else if (mode is ETransferMode.Sync or ETransferMode.Download
                                    && store.totalSupplyCount < downloadTarget) {
                             int need = Math.Max(0, downloadTarget - store.count);
-                            target += (int)Math.Min(need, GetAvailableItemCount(store.itemId, out _));
+                            target += (int)Math.Min(need, GetModDataItemCountFast(store.itemId));
                         }
                         if (target != store.count) { requests.Add((i, target, capacity)); }
                     }
@@ -242,7 +253,7 @@ public static partial class StationManager {
 
         if (capacityMode != ECapacityMode.Limited) { return transferCount; }
         long target = Math.Min(GetItemCapacity(store.itemId), itemModSaveCount[store.itemId]);
-        long remaining = Math.Max(0L, target - GetModDataItemCount(store.itemId));
+        long remaining = Math.Max(0L, target - GetModDataItemCountFast(store.itemId));
         return (int)Math.Min(transferCount, remaining);
     }
 }

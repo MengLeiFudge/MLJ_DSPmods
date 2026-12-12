@@ -54,12 +54,12 @@ public abstract class BaseRecipe(
     /// <param name="pointsBonus">增产剂成功率加成。</param>
     /// <param name="successBoost">额外成功率加成。</param>
     /// <param name="batchCount">本批可处理的输入数量。</param>
-    /// <param name="fluidInputIncAvg">单件输入平均增产点。</param>
+    /// <param name="batchInputInc">本批输入按比例携带的增产点总量。</param>
     /// <param name="fluidInputInc">输入缓存的剩余增产点。</param>
     /// <param name="outputs">复用的产物缓冲。</param>
     /// <returns>本批实际消耗、产出与回流数量。</returns>
     public abstract FractionationBatchResult GetOutputsBatchFast(ref uint seed, float pointsBonus, float successBoost,
-        int batchCount, int fluidInputIncAvg, ref int fluidInputInc, ProductOutputBuffer outputs);
+        int batchCount, int batchInputInc, ref int fluidInputInc, ProductOutputBuffer outputs);
 
     #endregion
 }

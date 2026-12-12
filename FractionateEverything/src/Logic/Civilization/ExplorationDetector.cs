@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
 
@@ -26,6 +27,16 @@ public static class ExplorationDetector {
     // 槽键只用于本端会话；值为0时该槽仍开启指引，等待后续目标。
     private static readonly Dictionary<string, int> TrackedSlots = [];
     private static ExplorationMark[] navigationSnapshot;
+    private static readonly string[] QualitySlots = ["quality:1", "quality:2", "quality:3"];
+    private static readonly List<ExplorationMark> MainlineMarks = [];
+    private static readonly List<ExplorationMark> TrackedTasks = [];
+    private static readonly QualityCandidate[] QualityCandidates = new QualityCandidate[QualitySlots.Length];
+
+    private struct QualityCandidate {
+        public int TrackedId;
+        public ExplorationMark Mark;
+        public double Distance;
+    }
 
     /// <summary>切档丢弃旧世界引用与本端指引。</summary>
     public static void Reset() {
@@ -44,7 +55,7 @@ public static class ExplorationDetector {
     public static void ToggleTracking(int markId) {
         EnsureSession();
         if (markId == 0) { TrackedSlots.Remove("mainline"); return; }
-        ExplorationMark mark = ExplorationManager.GetActiveMarks().FirstOrDefault(m => m.Id == markId);
+        ExplorationMark mark = FindKnownMark(ExplorationManager.GetActiveMarks(), markId);
         if (mark == null || mark.Kind == ExplorationMarkKind.FirstRelic) { return; }
         string slot = GetSlot(mark);
         if (TrackedSlots.TryGetValue(slot, out int selected) && selected == mark.Id) {
@@ -62,8 +73,9 @@ public static class ExplorationDetector {
         ExplorationMark[] known = ExplorationManager.GetActiveMarks();
         if (ReferenceEquals(navigationSnapshot, known)) { return; }
         navigationSnapshot = known;
+        if (TrackedSlots.Count == 0) { return; }
         foreach (var tracked in TrackedSlots.ToArray()) {
-            ExplorationMark mark = known.FirstOrDefault(candidate => candidate.Id == tracked.Value);
+            ExplorationMark mark = FindKnownMark(known, tracked.Value);
             if (mark == null || GetSlot(mark) == tracked.Key) { continue; }
             TrackedSlots.Remove(tracked.Key);
             string updatedSlot = GetSlot(mark);
@@ -79,21 +91,18 @@ public static class ExplorationDetector {
         EnsureSession();
         position = default;
         if (markId == 0 || GameMain.mainPlayer == null) { return false; }
-        ExplorationMark mark = ExplorationManager.GetActiveMarks().FirstOrDefault(m => m.Id == markId);
+        ExplorationMark mark = FindKnownMark(ExplorationManager.GetActiveMarks(), markId);
         if (mark == null || mark.Kind == ExplorationMarkKind.FirstRelic) { return false; }
         PlanetData planet = GameMain.galaxy?.PlanetById(mark.PlanetId);
         if (planet == null) { return false; }
         position = planet.uPosition;
-        if (GameMain.mainPlayer.planetId == mark.PlanetId) { position = GetWorldPosition(mark); }
+        if (GameMain.mainPlayer.planetId == mark.PlanetId) { position = GetWorldPosition(mark, planet); }
         return true;
     }
 
-    private static VectorLF3 GetWorldPosition(ExplorationMark mark) {
-        PlanetData planet = GameMain.galaxy.PlanetById(mark.PlanetId);
-        SignalChallengeView challenge = ExplorationManager.GetChallenge(mark.Id);
-        Vector3 point = challenge?.Kind == SignalChallengeKind.Route
-            ? challenge.Route[Mathf.Clamp(challenge.Started ? challenge.Progress + 1 : 0, 0, challenge.Route.Length - 1)]
-            : mark.LocalPosition;
+    private static VectorLF3 GetWorldPosition(ExplorationMark mark, PlanetData planet) {
+        Vector3 point = ExplorationManager.TryGetChallengeRoutePoint(mark.Id, out Vector3 routePoint)
+            ? routePoint : mark.LocalPosition;
         return planet.uPosition + Maths.QRotateLF(planet.runtimeRotation, point);
     }
 
@@ -105,7 +114,34 @@ public static class ExplorationDetector {
         Player player = GameMain.mainPlayer;
         if (player == null) { return; }
         ExplorationMark[] known = ExplorationManager.GetActiveMarks();
-        foreach (ExplorationMark mark in known.Where(IsMainline).OrderBy(m => m.ItemId)) {
+        MainlineMarks.Clear();
+        TrackedTasks.Clear();
+        Array.Clear(QualityCandidates, 0, QualityCandidates.Length);
+        for (int i = 0; i < QualitySlots.Length; i++) {
+            TrackedSlots.TryGetValue(QualitySlots[i], out QualityCandidates[i].TrackedId);
+        }
+        for (int i = 0; i < known.Length; i++) {
+            ExplorationMark mark = known[i];
+            if (IsMainline(mark)) {
+                MainlineMarks.Add(mark);
+            } else if (ExplorationManager.IsKeySignal(mark)) {
+                if (TrackedSlots.ContainsValue(mark.Id)) { TrackedTasks.Add(mark); }
+            } else if ((uint)(mark.Quality - 1) < (uint)QualitySlots.Length) {
+                ref QualityCandidate candidate = ref QualityCandidates[mark.Quality - 1];
+                ConsiderTarget(ref candidate, mark, player);
+            }
+        }
+        // 插入排序保留同序号主线的原始顺序；这两个列表只含少数任务。
+        for (int i = 1; i < MainlineMarks.Count; i++) {
+            ExplorationMark mark = MainlineMarks[i];
+            int j = i;
+            while (j > 0 && MainlineMarks[j - 1].ItemId > mark.ItemId) {
+                MainlineMarks[j] = MainlineMarks[j - 1];
+                j--;
+            }
+            MainlineMarks[j] = mark;
+        }
+        foreach (ExplorationMark mark in MainlineMarks) {
             DetectorReading reading = ReadMark(mark, player);
             if (reading.Visible) { readings.Add(reading); }
         }
@@ -114,12 +150,10 @@ public static class ExplorationDetector {
             string status = ExplorationManager.StoryWaitingForTechnology ? "沉默的频段" : "等待新信号";
             readings.Add(new(true, 0f, status.Translate(), 0, false, pendingStory));
         }
-        foreach (ExplorationMark mark in known.Where(m => ExplorationManager.IsKeySignal(m) && !IsMainline(m)
-                     && IsTracking(m.Id)).OrderBy(m => m.Id)) {
-            readings.Add(ReadMark(mark, player));
-        }
-        for (int quality = 1; quality <= 3; quality++) {
-            ExplorationMark mark = SelectTarget($"quality:{quality}", known, player);
+        TrackedTasks.Sort(static (left, right) => left.Id.CompareTo(right.Id));
+        foreach (ExplorationMark mark in TrackedTasks) { readings.Add(ReadMark(mark, player)); }
+        for (int i = 0; i < QualityCandidates.Length; i++) {
+            ExplorationMark mark = QualityCandidates[i].Mark;
             if (mark != null) { readings.Add(ReadMark(mark, player)); }
         }
     }
@@ -133,8 +167,8 @@ public static class ExplorationDetector {
             _ when !ExplorationManager.IsKeySignal(target) => target.Quality,
             _ => 0,
         };
-        SignalChallengeView challenge = ExplorationManager.GetChallenge(target.Id);
-        if (target.PlanetId == player.planetId && challenge is { Started: true }) {
+        if (target.PlanetId == player.planetId
+            && ExplorationManager.TryGetChallengeSummary(target.Id, out ExplorationManager.Summary challenge) && challenge.Started) {
             float progress = challenge.Progress / (float)challenge.Required;
             if (challenge.Kind == SignalChallengeKind.Production) {
                 progress = Mathf.Min(progress, challenge.Machines / (float)challenge.RequiredMachines);
@@ -150,14 +184,37 @@ public static class ExplorationDetector {
 
     /// <summary>槽内固定目标优先；其余候选同星球优先，再按真实空间距离选择，不公开未发现地点。</summary>
     private static ExplorationMark SelectTarget(string slot, ExplorationMark[] known, Player player) {
-        if (TrackedSlots.TryGetValue(slot, out int selected)) {
-            ExplorationMark current = known.FirstOrDefault(m => m.Id == selected && GameMain.galaxy.PlanetById(m.PlanetId) != null);
-            if (current != null) { return current; }
+        TrackedSlots.TryGetValue(slot, out int trackedId);
+        var candidate = new QualityCandidate { TrackedId = trackedId };
+        for (int i = 0; i < known.Length; i++) {
+            ExplorationMark mark = known[i];
+            if (mark.Id == trackedId || GetSlot(mark) == slot) { ConsiderTarget(ref candidate, mark, player); }
         }
-        return known.Where(m => GetSlot(m) == slot && GameMain.galaxy.PlanetById(m.PlanetId) != null)
-            .OrderBy(m => m.PlanetId == player.planetId ? 0 : 1)
-            .ThenBy(m => (GetWorldPosition(m) - player.uPosition).sqrMagnitude)
-            .ThenBy(m => m.Id).FirstOrDefault();
+        return candidate.Mark;
+    }
+
+    private static void ConsiderTarget(ref QualityCandidate candidate, ExplorationMark mark, Player player) {
+        ExplorationMark best = candidate.Mark;
+        if (best != null && best.Id == candidate.TrackedId) { return; }
+        PlanetData planet = GameMain.galaxy?.PlanetById(mark.PlanetId);
+        if (planet == null) { return; }
+        if (mark.Id == candidate.TrackedId) { candidate.Mark = mark; return; }
+        bool samePlanet = mark.PlanetId == player.planetId;
+        bool bestOnPlanet = best?.PlanetId == player.planetId;
+        if (bestOnPlanet && !samePlanet) { return; }
+        double distance = (GetWorldPosition(mark, planet) - player.uPosition).sqrMagnitude;
+        int comparison = distance.CompareTo(candidate.Distance);
+        if (best == null || samePlanet && !bestOnPlanet || comparison < 0 || comparison == 0 && mark.Id < best.Id) {
+            candidate.Mark = mark;
+            candidate.Distance = distance;
+        }
+    }
+
+    private static ExplorationMark FindKnownMark(ExplorationMark[] known, int markId) {
+        for (int i = 0; i < known.Length; i++) {
+            if (known[i].Id == markId) { return known[i]; }
+        }
+        return null;
     }
 
     /// <summary>主线与独立任务按任务链分槽，普通遗迹和广播只按质量分槽。</summary>
@@ -166,6 +223,7 @@ public static class ExplorationDetector {
         ExplorationMarkKind.Ultimate => $"ultimate:{mark.ContentId}",
         ExplorationMarkKind.Sacrifice => "sacrifice",
         ExplorationMarkKind.Infrastructure => $"infrastructure:{mark.ContentId}",
+        _ when (uint)(mark.Quality - 1) < (uint)QualitySlots.Length => QualitySlots[mark.Quality - 1],
         _ => $"quality:{mark.Quality}",
     };
 

@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Text;
 
 namespace FE.Utils;
@@ -43,13 +42,20 @@ public static partial class Utils {
     /// <param name="w">目标 BinaryWriter</param>
     /// <param name="tag">块标识符</param>
     /// <param name="writeAction">实际写入逻辑</param>
-    private static void WriteBlock(this BinaryWriter w, string tag, Action<BinaryWriter> writeAction) {
+    private static void WriteBlock(this BinaryWriter w, string tag, Action<BinaryWriter> writeAction) =>
+        w.WriteBlock(tag, writeAction, static (writer, action) => action(writer));
+
+    /// <summary>
+    /// 带状态的块写入；集合逐元素写入时复用同一回调，不产生逐元素闭包。
+    /// </summary>
+    private static void WriteBlock<TState>(this BinaryWriter w, string tag, TState state,
+        Action<BinaryWriter, TState> writeAction) {
         if (w.BaseStream is { CanSeek: true, CanWrite: true } stream) {
             w.Write(tag);
             long lengthPos = stream.Position;
             w.Write(0);
             long startPos = stream.Position;
-            writeAction(w);
+            writeAction(w, state);
             long endPos = stream.Position;
             long length = endPos - startPos;
             if (length < 0 || length > int.MaxValue) {
@@ -63,11 +69,13 @@ public static partial class Utils {
 
         using var ms = new MemoryStream();
         using (var bw = new BinaryWriter(ms, Encoding.UTF8, true)) {
-            writeAction(bw);
+            writeAction(bw, state);
         }
         w.Write(tag);
-        w.Write((int)ms.Length);
-        w.Write(ms.GetBuffer(), 0, (int)ms.Length);
+        int payloadLength = (int)ms.Length;
+        w.Write(payloadLength);
+        // GetBuffer() 暴露内部数组且不复制：此处立即写出，不保留引用，也不返回给调用方。
+        w.Write(ms.GetBuffer(), 0, payloadLength);
     }
 
     /// <summary>
@@ -87,30 +95,91 @@ public static partial class Utils {
         }
     }
 
-    /// <summary>先消费完整块边界；内容处理失败不影响外层流位置。</summary>
-    private static (string Tag, byte[] Data) ReadBlock(BinaryReader r) {
+    /// <summary>块头：标签与已校验的载荷长度。</summary>
+    private readonly struct SaveBlockHeader {
+        internal readonly string Tag;
+        internal readonly int Length;
+
+        internal SaveBlockHeader(string tag, int length) {
+            Tag = tag;
+            Length = length;
+        }
+    }
+
+    /// <summary>读取块头；可寻址流先按剩余字节校验长度，不按损坏长度分配或越界读取。</summary>
+    private static SaveBlockHeader ReadBlockHeader(BinaryReader r) {
         string tag = r.ReadString();
         int length = r.ReadInt32();
         if (length < 0) {
             throw new InvalidDataException($"存档块 [{tag}] 的长度不能为负数：{length}。");
         }
-        if (r.BaseStream.CanSeek && length > r.BaseStream.Length - r.BaseStream.Position) {
-            throw new InvalidDataException(
-                $"存档块 [{tag}] 声明长度 {length} 超过剩余数据 {r.BaseStream.Length - r.BaseStream.Position}。");
+        if (r.BaseStream.CanSeek) {
+            long remaining = r.BaseStream.Length - r.BaseStream.Position;
+            if (length > remaining) {
+                throw new InvalidDataException($"存档块 [{tag}] 声明长度 {length} 超过剩余数据 {remaining}。");
+            }
         }
-        byte[] data = r.ReadBytes(length);
-        if (data.Length != length) {
-            throw new EndOfStreamException(
-                $"存档块 [{tag}] 需要 {length} 字节，实际只读取到 {data.Length} 字节。");
-        }
-        return (tag, data);
+        return new SaveBlockHeader(tag, length);
     }
 
-    /// <summary>在独立流内处理一个已选中的块，保留可恢复错误与代码错误的日志区别。</summary>
-    private static void ReadBlockContent(string tag, byte[] data, Action<BinaryReader> action) {
+    /// <summary>跳过不需要的载荷：可寻址流只移动位置，其余流读取等长字节丢弃后继续定位。</summary>
+    private static void SkipBlockPayload(BinaryReader r, SaveBlockHeader header) {
+        int remaining = header.Length;
+        if (remaining == 0) {
+            return;
+        }
+        if (r.BaseStream.CanSeek) {
+            r.BaseStream.Seek(remaining, SeekOrigin.Current);
+            return;
+        }
+        byte[] scratch = new byte[Math.Min(remaining, MaximumSkipChunk)];
+        while (remaining > 0) {
+            int read = r.BaseStream.Read(scratch, 0, Math.Min(scratch.Length, remaining));
+            if (read <= 0) {
+                throw new EndOfStreamException($"存档块 [{header.Tag}] 跳过时数据不足。");
+            }
+            remaining -= read;
+        }
+    }
+
+    /// <summary>打开块载荷：底层缓冲可分段时给出只读分段视图，不做载荷拷贝。</summary>
+    private static Stream OpenBlockPayload(BinaryReader r, SaveBlockHeader header) {
+        if (r.BaseStream.CanSeek && TryGetPayloadSegment(r.BaseStream, header.Length, out ArraySegment<byte> segment)) {
+            // 先越过载荷，内容处理失败也不会移动或重读外层流位置。
+            r.BaseStream.Seek(header.Length, SeekOrigin.Current);
+            // 只读分段视图：不复制载荷，且保留 TryGetBuffer 供嵌套块继续分段。
+            return new MemoryStream(segment.Array, segment.Offset, header.Length, false, true);
+        }
+        byte[] data = r.ReadBytes(header.Length);
+        if (data.Length != header.Length) {
+            throw new EndOfStreamException(
+                $"存档块 [{header.Tag}] 需要 {header.Length} 字节，实际只读取到 {data.Length} 字节。");
+        }
+        return new MemoryStream(data, 0, data.Length, false, true);
+    }
+
+    /// <summary>取当前流位置起的等长分段；只支持能直接暴露缓冲的流，越界时返回 false。</summary>
+    private static bool TryGetPayloadSegment(Stream stream, int length, out ArraySegment<byte> segment) {
+        if (stream is MemoryStream ms && ms.TryGetBuffer(out ArraySegment<byte> raw)) {
+            // MemoryStream.Position 相对创建时的 origin，分段 Offset 已包含 origin。
+            long position = ms.Position;
+            if (position >= 0 && position + length <= raw.Count) {
+                segment = new ArraySegment<byte>(raw.Array, raw.Offset + (int)position, length);
+                return true;
+            }
+        }
+        segment = default;
+        return false;
+    }
+
+    /// <summary>在只读分段载荷内处理一个已选中的块，保留可恢复错误与代码错误的日志区别。</summary>
+    /// <remarks>
+    /// 载荷自带独立位置（内存缓冲视图或等长副本），内容处理失败不会移动或重读外层流。
+    /// 读取器显式使用 UTF8，与非可寻址写入分支的 BinaryWriter 编码一致。
+    /// </remarks>
+    private static void ReadBlockContent(string tag, Stream payload, Action<BinaryReader> action) {
         try {
-            using var ms = new MemoryStream(data);
-            using var br = new BinaryReader(ms);
+            using var br = new BinaryReader(payload, Encoding.UTF8, true);
             action(br);
         } catch (Exception ex) when (ex is IOException or InvalidDataException or FormatException
             or DecoderFallbackException or NotSupportedException) {
@@ -121,21 +190,108 @@ public static partial class Utils {
     }
 
     /// <summary>读取无别名的字段声明；未知块跳过，处理顺序由当前声明确定。</summary>
-    public static void ReadBlocks(this BinaryReader r, params (string tag, Action<BinaryReader> action)[] readActions) =>
-        ReadFields(r, readActions.Select(h => Field(h.tag, h.action)).ToArray());
+    public static void ReadBlocks(this BinaryReader r, params (string tag, Action<BinaryReader> action)[] readActions) {
+        SaveField[] fields = new SaveField[readActions.Length];
+        for (int i = 0; i < readActions.Length; i++) {
+            fields[i] = new SaveField(readActions[i].tag, readActions[i].action, null);
+        }
+        ReadFields(r, fields);
+    }
 
     /// <summary>读取带历史别名的字段声明；与已有二元组入口共用同一选择规则。</summary>
-    public static void ReadBlocks(this BinaryReader r, SaveField first, params SaveField[] remaining) =>
-        ReadFields(r, new[] { first }.Concat(remaining).ToArray());
+    public static void ReadBlocks(this BinaryReader r, SaveField first, params SaveField[] remaining) {
+        if (remaining == null || remaining.Length == 0) {
+            ReadFields(r, new[] { first });
+            return;
+        }
+        SaveField[] fields = new SaveField[remaining.Length + 1];
+        fields[0] = first;
+        Array.Copy(remaining, 0, fields, 1, remaining.Length);
+        ReadFields(r, fields);
+    }
 
     /// <summary>收集同名字段的最佳匹配后再处理，确保文件顺序不会改变新旧名称的优先级。</summary>
     private static void ReadFields(BinaryReader r, SaveField[] fields) {
+        // 少量无别名字段（绝大多数业务块）走线性扫描，不分配名称字典与 ranks 数组。
+        if (fields.Length <= LinearScanFieldLimit && !HasAliases(fields)) {
+            ReadFieldsLinear(r, fields);
+            return;
+        }
+        ReadFieldsByNames(r, fields);
+    }
+
+    /// <summary>是否声明了历史名称别名。</summary>
+    private static bool HasAliases(SaveField[] fields) {
+        for (int i = 0; i < fields.Length; i++) {
+            if (fields[i].Aliases != null && fields[i].Aliases.Length > 0) { return true; }
+        }
+        return false;
+    }
+
+    /// <summary>无别名的小字段集：线性查找标签，同一字段只取首次出现的块。</summary>
+    private static void ReadFieldsLinear(BinaryReader r, SaveField[] fields) {
+        for (int i = 0; i < fields.Length; i++) {
+            if (fields[i].Action == null) { throw new ArgumentException("存档字段读取器不能为空。"); }
+            if (string.IsNullOrEmpty(fields[i].Tag)) { throw new ArgumentException("存档字段名称不能为空。"); }
+            for (int j = i + 1; j < fields.Length; j++) {
+                if (string.Equals(fields[i].Tag, fields[j].Tag, StringComparison.Ordinal)) {
+                    throw new ArgumentException($"存档字段名称或别名重复：{fields[j].Tag}。");
+                }
+            }
+        }
+        Stream[] payloads = new Stream[fields.Length];
+        try {
+            int count = r.ReadInt32();
+            if (count < 0 || count > MaximumSaveBlockCount) {
+                throw new InvalidDataException($"存档块数量无效：{count}。");
+            }
+            for (int i = 0; i < count; i++) {
+                SaveBlockHeader header = ReadBlockHeader(r);
+                int index = IndexOfField(fields, header.Tag);
+                if (index < 0) {
+                    LogWarning($"[Save] 跳过未知存档块 [{header.Tag}]。");
+                    SkipBlockPayload(r, header);
+                    continue;
+                }
+                if (payloads[index] != null) {
+                    // 同一字段只取值一次，重复块按标签跳过。
+                    SkipBlockPayload(r, header);
+                    continue;
+                }
+                payloads[index] = OpenBlockPayload(r, header);
+            }
+        } catch (Exception ex) when (ex is IOException or InvalidDataException or FormatException
+            or DecoderFallbackException) {
+            LogWarning($"[Save] 当前存档块列表未能完整读取，保留已恢复的数据：{ex.Message}");
+        }
+        for (int i = 0; i < fields.Length; i++) {
+            Stream payload = payloads[i];
+            if (payload == null) {
+                continue;
+            }
+            using (payload) {
+                ReadBlockContent(fields[i].Tag, payload, fields[i].Action);
+            }
+        }
+    }
+
+    /// <summary>线性按标签找字段下标；没有匹配时返回 -1。</summary>
+    private static int IndexOfField(SaveField[] fields, string tag) {
+        for (int i = 0; i < fields.Length; i++) {
+            if (string.Equals(fields[i].Tag, tag, StringComparison.Ordinal)) { return i; }
+        }
+        return -1;
+    }
+
+    /// <summary>收集同名字段的最佳匹配后再处理，确保文件顺序不会改变新旧名称的优先级。</summary>
+    private static void ReadFieldsByNames(BinaryReader r, SaveField[] fields) {
         var names = new Dictionary<string, (int Index, int Rank)>(StringComparer.Ordinal);
         for (int i = 0; i < fields.Length; i++) {
             if (fields[i].Action == null) { throw new ArgumentException("存档字段读取器不能为空。"); }
-            string[] tags = new[] { fields[i].Tag }.Concat(fields[i].Aliases ?? []).ToArray();
-            for (int rank = 0; rank < tags.Length; rank++) {
-                string tag = tags[rank];
+            string[] aliases = fields[i].Aliases;
+            int aliasCount = aliases?.Length ?? 0;
+            for (int rank = 0; rank <= aliasCount; rank++) {
+                string tag = rank == 0 ? fields[i].Tag : aliases[rank - 1];
                 if (string.IsNullOrEmpty(tag)) { throw new ArgumentException("存档字段名称不能为空。"); }
                 if (names.TryGetValue(tag, out var previous)) {
                     if (previous.Index != i) { throw new ArgumentException($"存档字段名称或别名重复：{tag}。"); }
@@ -144,30 +300,44 @@ public static partial class Utils {
                 names.Add(tag, (i, rank));
             }
         }
-        byte[][] payloads = new byte[fields.Length][];
-        int[] ranks = Enumerable.Repeat(int.MaxValue, fields.Length).ToArray();
+        Stream[] payloads = new Stream[fields.Length];
+        int[] ranks = new int[fields.Length];
+        for (int i = 0; i < ranks.Length; i++) {
+            ranks[i] = int.MaxValue;
+        }
         try {
             int count = r.ReadInt32();
             if (count < 0 || count > MaximumSaveBlockCount) {
                 throw new InvalidDataException($"存档块数量无效：{count}。");
             }
             for (int i = 0; i < count; i++) {
-                var block = ReadBlock(r);
-                if (!names.TryGetValue(block.Tag, out var field)) {
-                    LogWarning($"[Save] 跳过未知存档块 [{block.Tag}]。");
+                SaveBlockHeader header = ReadBlockHeader(r);
+                if (!names.TryGetValue(header.Tag, out var field)) {
+                    LogWarning($"[Save] 跳过未知存档块 [{header.Tag}]。");
+                    SkipBlockPayload(r, header);
                     continue;
                 }
-                if (field.Rank < ranks[field.Index]) {
-                    payloads[field.Index] = block.Data;
-                    ranks[field.Index] = field.Rank;
+                if (field.Rank >= ranks[field.Index]) {
+                    // 已有当前名或更靠前的别名：同一字段只取值一次，其余同名字段按标签跳过。
+                    SkipBlockPayload(r, header);
+                    continue;
                 }
+                payloads[field.Index]?.Dispose();
+                payloads[field.Index] = OpenBlockPayload(r, header);
+                ranks[field.Index] = field.Rank;
             }
         } catch (Exception ex) when (ex is IOException or InvalidDataException or FormatException
             or DecoderFallbackException) {
             LogWarning($"[Save] 当前存档块列表未能完整读取，保留已恢复的数据：{ex.Message}");
         }
         for (int i = 0; i < fields.Length; i++) {
-            if (payloads[i] != null) { ReadBlockContent(fields[i].Tag, payloads[i], fields[i].Action); }
+            Stream payload = payloads[i];
+            if (payload == null) {
+                continue;
+            }
+            using (payload) {
+                ReadBlockContent(fields[i].Tag, payload, fields[i].Action);
+            }
         }
     }
 
@@ -196,7 +366,7 @@ public static partial class Utils {
 
         writer.Write(items.Count);
         foreach (T item in items) {
-            writer.WriteBlock("Item", w => writeItem(w, item));
+            writer.WriteBlock("Item", item, writeItem);
         }
     }
 
@@ -240,8 +410,17 @@ public static partial class Utils {
             throw new InvalidDataException($"集合元素数量越界：{count}，上限为 {maximumCount}。");
         }
         for (int i = 0; i < count; i++) {
-            var block = ReadBlock(reader);
-            if (block.Tag == "Item") { ReadBlockContent("Item", block.Data, readItem); }
+            SaveBlockHeader header = ReadBlockHeader(reader);
+            if (header.Tag != "Item") {
+                SkipBlockPayload(reader, header);
+                continue;
+            }
+            using Stream payload = OpenBlockPayload(reader, header);
+            ReadBlockContent("Item", payload, readItem);
         }
     }
+
+    private const int MaximumSkipChunk = 4096;
+
+    private const int LinearScanFieldLimit = 16;
 }

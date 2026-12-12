@@ -1,4 +1,4 @@
-﻿using System;
+﻿using System.Collections.Concurrent;
 using System.IO;
 using System.Linq;
 using FE.Logic.Civilization.Monument;
@@ -10,23 +10,53 @@ namespace FE.Compatibility.Nebula;
 
 /// <summary>主机发射的专属弹道只在客户端补视觉；奖励仍由主机抵达结算及文明快照决定。</summary>
 internal static class MonumentProjectiles {
-    internal static void Send(int star, SailBullet bullet) => Send(star, false, bullet.Export);
-    internal static void Send(int star, DysonRocket rocket) => Send(star, true, rocket.Export);
+    private static readonly ConcurrentQueue<(GameData World, object Network, MonumentProjectilePacket Packet)> Pending = new();
+
+    internal static void Send(int star, in SailBullet bullet) {
+        if (!NebulaModAPI.IsMultiplayerActive || NebulaMultiplayerModAPI.IsClient) { return; }
+        var network = NebulaModAPI.MultiplayerSession?.Network;
+        if (network == null) { return; }
+        using var stream = new MemoryStream(116);
+        using var writer = new BinaryWriter(stream);
+        bullet.Export(writer);
+        Pending.Enqueue((GameMain.data, network, new MonumentProjectilePacket {
+            Star = star, Data = stream.ToArray(),
+        }));
+    }
+
+    internal static void Send(int star, in DysonRocket rocket) {
+        if (!NebulaModAPI.IsMultiplayerActive || NebulaMultiplayerModAPI.IsClient) { return; }
+        var network = NebulaModAPI.MultiplayerSession?.Network;
+        if (network == null) { return; }
+        using var stream = new MemoryStream(92);
+        using var writer = new BinaryWriter(stream);
+        rocket.Export(writer);
+        Pending.Enqueue((GameMain.data, network, new MonumentProjectilePacket {
+            Star = star, Rocket = true, Data = stream.ToArray(),
+        }));
+    }
+
     internal static void SendCell(int star, int layer, int shell, int index, int count) {
         if (!NebulaModAPI.IsMultiplayerActive || NebulaMultiplayerModAPI.IsClient) { return; }
-        NebulaModAPI.MultiplayerSession.Network.SendPacket(new MonumentCellPacket {
+        NebulaModAPI.MultiplayerSession?.Network?.SendPacket(new MonumentCellPacket {
             World = ChallengeNetwork.WorldId, Star = star, Layer = layer, Shell = shell, Index = index, Count = count,
         });
     }
 
-    private static void Send(int star, bool rocket, Action<BinaryWriter> export) {
-        if (!NebulaModAPI.IsMultiplayerActive || NebulaMultiplayerModAPI.IsClient) { return; }
-        using var stream = new MemoryStream();
-        using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true)) { export(writer); }
-        NebulaModAPI.MultiplayerSession.Network.SendPacket(new MonumentProjectilePacket {
-            World = ChallengeNetwork.WorldId, Star = star, Rocket = rocket, Data = stream.ToArray(),
-        });
+    /// <summary>工厂线程只提交弹道，主线程按当前世界与连接发送。</summary>
+    internal static void Flush() {
+        if (Pending.IsEmpty) { return; }
+        var network = NebulaModAPI.MultiplayerSession?.Network;
+        GameData world = GameMain.data;
+        string worldId = ChallengeNetwork.WorldId;
+        while (Pending.TryDequeue(out var pending)) {
+            if (network == null || !ReferenceEquals(pending.Network, network) || !ReferenceEquals(pending.World, world)) { continue; }
+            pending.Packet.World = worldId;
+            network.SendPacket(pending.Packet);
+        }
     }
+
+    internal static void Clear() { while (Pending.TryDequeue(out _)) { } }
 
     internal static void Apply(MonumentProjectilePacket packet) {
         // 可靠有序连接只发送一次；不创建未加载的远端戴森球，也不在客户端给建设贡献。

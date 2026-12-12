@@ -35,10 +35,10 @@ public static class ModSettings {
     internal static ConfigEntry<float> UploadThresholdEntry;
     internal static ConfigEntry<bool> EnableConfirmationDialogEntry;
     internal static ConfigEntry<bool> EnablePackageLogisticEntry;
-    public static int LeftClickTakeCount => ClickTakeCounts[LeftClickTakeCountEntry.Value];
-    public static int RightClickTakeCount => ClickTakeCounts[RightClickTakeCountEntry.Value];
+    public static int LeftClickTakeCount => ClickTakeCounts[Mathf.Clamp(LeftClickTakeCountEntry.Value, 0, ClickTakeCounts.Length - 1)];
+    public static int RightClickTakeCount => ClickTakeCounts[Mathf.Clamp(RightClickTakeCountEntry.Value, 0, ClickTakeCounts.Length - 1)];
     public static bool ExtractToHand => ExtractTargetEntry.Value == 0;
-    public static int[] TakeItemPriority => TakeItemPriorityArr[TakeItemPriorityEntry.Value];
+    public static int[] TakeItemPriority => TakeItemPriorityArr[Mathf.Clamp(TakeItemPriorityEntry.Value, 0, TakeItemPriorityArr.Length - 1)];
     public static float DownloadThreshold => DownloadThresholdEntry.Value;
     public static float UploadThreshold => UploadThresholdEntry.Value;
     public static bool EnableConfirmationDialog => EnableConfirmationDialogEntry.Value;

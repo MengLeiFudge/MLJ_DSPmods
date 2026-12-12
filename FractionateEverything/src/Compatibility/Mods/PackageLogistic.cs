@@ -23,7 +23,6 @@ public static class PackageLogistic {
         }
         assembly = pluginInfo.Instance.GetType().Assembly;
         var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.PackageLogistic");
-        harmony.PatchAll(typeof(PackageLogistic));
         if (!PatchMethods(harmony)) {
             return;
         }

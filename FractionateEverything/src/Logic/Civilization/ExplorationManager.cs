@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Threading;
 using FE.Compatibility.Nebula;
 using FE.Logic.DataCenter;
 using FE.Logic.Fractionation.Recipes;
@@ -90,11 +91,11 @@ public static partial class ExplorationManager {
     private static bool nearbyDirty = true;
 
     /// <summary>首遗物是否已经回收。</summary>
-    public static bool FirstRelicClaimed { get { lock (Sync) { return storyCompleted > 0; } } }
+    public static bool FirstRelicClaimed => StoryCompleted > 0;
     /// <summary>首遗物回收后开放普通探测与 Frag 输入。</summary>
     public static bool PlanetDetectorUnlocked => FirstRelicClaimed;
     /// <summary>已经完成的主线节点数。</summary>
-    public static int StoryCompleted { get { lock (Sync) { return storyCompleted; } } }
+    public static int StoryCompleted => Volatile.Read(ref storyCompleted);
     /// <summary>当前待完成的主线序号；全部完成时为0，等待阶段资格时仍保留该序号。</summary>
     public static int PendingStoryNumber { get { lock (Sync) { return storyCompleted < StoryNodeCount ? storyCompleted + 1 : 0; } } }
     /// <summary>首遗物恢复后均可发现，质量决定奖励而非地点可见门槛。</summary>
@@ -119,7 +120,9 @@ public static partial class ExplorationManager {
             ExplorationMarkKind.Sacrifice => "过剩的生命".Translate(),
             ExplorationMarkKind.Infrastructure => "远古物流接口".Translate(),
             ExplorationMarkKind.Ultimate => mark.ContentId == "exploration" ? "长夜中的回声".Translate() : "没有尽头的库房".Translate(),
-            ExplorationMarkKind.SilentCache => string.Format("{0}遗迹".Translate(), new[] { "", "普通".Translate(), "精良".Translate(), "珍贵".Translate() }[mark.Quality]),
+            ExplorationMarkKind.SilentCache => string.Format("{0}遗迹".Translate(), mark.Quality switch {
+                1 => "普通".Translate(), 2 => "精良".Translate(), 3 => "珍贵".Translate(), _ => string.Empty,
+            }),
             _ => "远古广播".Translate(),
         };
     }
@@ -370,7 +373,7 @@ public static partial class ExplorationManager {
     /// <summary>按字段和集合元素独立恢复探索状态，所有引用校验在读完各块后执行。</summary>
     public static void Import(BinaryReader reader) {
         lock (Sync) {
-            IntoOtherSave();
+            ClearImportedStateUnsafe();
             reader.ReadBlocks(
                 ("NextMarkId", r => {
                     int id = r.ReadInt32();
@@ -380,7 +383,7 @@ public static partial class ExplorationManager {
                 ("StoryCompleted", r => {
                     int step = r.ReadInt32();
                     if (step < 0 || step > 18) { throw new InvalidDataException("探索进度无效。"); }
-                    storyCompleted = step;
+                    Volatile.Write(ref storyCompleted, step);
                 }),
                 ("NextTimedGenerationTick", r => nextTimedGenerationTick = r.ReadInt64()),
                 ("RandomSeed", r => randomSeed = r.ReadUInt32()),
@@ -419,8 +422,9 @@ public static partial class ExplorationManager {
                 if (record.Mark.Kind == ExplorationMarkKind.SilentCache) { CollectedSilentMarks.Add(record.Mark.Id); }
             }
             foreach (int id in Challenges.Keys.ToArray()) {
-                if (FindMark(id) == null) { Challenges.Remove(id); }
+                if (FindMark(id) == null) { RemoveChallengeUnsafe(id); }
             }
+            ResetChallengeTargetsUnsafe();
             int largestId = ActiveMarks.Concat(Records.Select(record => record.Mark)).Concat(DiscoveredMarks.Values)
                 .Select(mark => mark.Id).DefaultIfEmpty(0).Max();
             if (largestId >= nextMarkId && largestId < int.MaxValue) { nextMarkId = largestId + 1; }
@@ -440,10 +444,11 @@ public static partial class ExplorationManager {
     /// <summary>读取已有的探索格式6；新写入使用独立字段块。</summary>
     public static void ImportLegacy(BinaryReader reader) {
         lock (Sync) {
-            IntoOtherSave();
+            ClearImportedStateUnsafe();
             int version = reader.ReadInt32();
             if (version != 6) { throw new InvalidDataException("不支持的探索存档格式。"); }
-            nextMarkId = reader.ReadInt32(); storyCompleted = reader.ReadInt32(); nextTimedGenerationTick = reader.ReadInt64(); randomSeed = reader.ReadUInt32();
+            nextMarkId = reader.ReadInt32(); Volatile.Write(ref storyCompleted, reader.ReadInt32());
+            nextTimedGenerationTick = reader.ReadInt64(); randomSeed = reader.ReadUInt32();
             capacityHintShown = reader.ReadBoolean();
             for (int i = 0; i < 2; i++) { UltimateSteps[i] = Math.Max(0, Math.Min(6, reader.ReadInt32())); UltimateInputs[i] = Math.Max(0, Math.Min(UltimateMemoryCost, reader.ReadInt32())); }
             int count = ReadCount(reader);
@@ -477,14 +482,20 @@ public static partial class ExplorationManager {
     /// <summary>切档时清除所有快照、几何和任务状态。</summary>
     public static void IntoOtherSave() {
         lock (Sync) {
-            ActiveMarks.Clear(); SilentMarks.Clear(); CollectedSilentMarks.Clear(); Records.Clear();
-            ClearChallenges();
-            LastBroadcastTicks.Clear(); DiscoveredMarks.Clear(); VisitedPlanets.Clear(); DeliveryResults.Clear();
-            Array.Clear(UltimateSteps, 0, 2); Array.Clear(UltimateInputs, 0, 2);
-            nextMarkId = 1; storyCompleted = 0; nextTimedGenerationTick = 0; randomSeed = 0x8F3A51C7u;
-            capacityHintShown = false; matrixMilestoneId = -1; broadcastSnapshot = []; broadcastDirty = true; snapshotDirty = false;
-            recordsSnapshot = null; nearbySnapshot = []; nearbyPlanet = 0; nearbyQuality = 0; nearbyDirty = true;
+            ClearImportedStateUnsafe();
+            ResetDeliverySession();
         }
+    }
+
+    private static void ClearImportedStateUnsafe() {
+        ActiveMarks.Clear(); SilentMarks.Clear(); CollectedSilentMarks.Clear(); Records.Clear();
+        ClearChallenges();
+        ResetChallengeTargetsUnsafe();
+        LastBroadcastTicks.Clear(); DiscoveredMarks.Clear(); VisitedPlanets.Clear(); DeliveryResults.Clear();
+        Array.Clear(UltimateSteps, 0, 2); Array.Clear(UltimateInputs, 0, 2);
+        nextMarkId = 1; Volatile.Write(ref storyCompleted, 0); nextTimedGenerationTick = 0; randomSeed = 0x8F3A51C7u;
+        capacityHintShown = false; matrixMilestoneId = -1; broadcastSnapshot = []; broadcastDirty = true; snapshotDirty = false;
+        recordsSnapshot = null; nearbySnapshot = []; nearbyPlanet = 0; nearbyQuality = 0; nearbyDirty = true;
     }
 
     /// <summary>判断首个电磁矩阵实际生产里程碑，不把科技解锁当成已经生产。</summary>
@@ -508,6 +519,11 @@ public static partial class ExplorationManager {
         AddMark(planet, next == 4 ? ExplorationMarkKind.PlanetDetector : ExplorationMarkKind.Story, next);
     }
 
+    private static readonly (int TechId, string ContentId)[] InfrastructureMilestones = [
+        (T行星物流系统, GrowthTechnologyManager.PlanetaryInteractionTechnologyContentId),
+        (T星际物流系统, GrowthTechnologyManager.InterstellarInteractionTechnologyContentId),
+    ];
+
     private static void EnsureMilestones() {
         if (!FirstRelicClaimed) { return; }
         if (!capacityHintShown && DataCenterInventory.GetItemCapacity(IFE高级交互塔) >= 1000) {
@@ -519,12 +535,14 @@ public static partial class ExplorationManager {
             && !ActiveMarks.Any(m => m.Kind == ExplorationMarkKind.Sacrifice)) {
             AddMark(SelectActivePlanet(), ExplorationMarkKind.Sacrifice);
         }
-        foreach (var pair in new[] {
-            (T行星物流系统, GrowthTechnologyManager.PlanetaryInteractionTechnologyContentId),
-            (T星际物流系统, GrowthTechnologyManager.InterstellarInteractionTechnologyContentId) }) {
-            if (GameMain.history.TechUnlocked(pair.Item1) && !ResearchManager.IsContentUnlocked(pair.Item2)
-                && !ActiveMarks.Any(m => m.ContentId == pair.Item2)) {
-                AddMark(SelectActivePlanet(), ExplorationMarkKind.Infrastructure, 0, pair.Item2);
+        foreach (var (techId, contentId) in InfrastructureMilestones) {
+            if (!GameMain.history.TechUnlocked(techId) || ResearchManager.IsContentUnlocked(contentId)) { continue; }
+            bool alreadyActive = false;
+            foreach (ExplorationMark mark in ActiveMarks) {
+                if (mark.ContentId == contentId) { alreadyActive = true; break; }
+            }
+            if (!alreadyActive) {
+                AddMark(SelectActivePlanet(), ExplorationMarkKind.Infrastructure, 0, contentId);
             }
         }
     }
@@ -706,7 +724,7 @@ public static partial class ExplorationManager {
             if (!CollectedSilentMarks.Add(mark.Id)) { return; }
         } else if (!ActiveMarks.Remove(mark)) { return; }
         if (mark.Kind is ExplorationMarkKind.FirstRelic or ExplorationMarkKind.PlanetDetector or ExplorationMarkKind.Story) {
-            storyCompleted = Math.Max(storyCompleted, mark.ItemId);
+            Volatile.Write(ref storyCompleted, Math.Max(storyCompleted, mark.ItemId));
             CompleteStory(mark.ItemId);
         } else if (mark.Kind == ExplorationMarkKind.Sacrifice) {
             ResearchManager.UnlockSacrifice();
@@ -756,7 +774,7 @@ public static partial class ExplorationManager {
         if (mark.Quality >= 2 && ResearchManager.TryRecoverPage(ref randomSeed, out string page)) {
             mark.ContentId = page; mark.ItemId = IFE残片; mark.Count = 0; return;
         }
-        if (ResearchManager.GetDirectionSnapshots().Sum(s => s.PendingContentCount) < 8) {
+        if (ResearchManager.GetPendingContentCount() < 8) {
             string[] candidates = ResearchManager.GetPotentialContentIds();
             if (candidates.Length > 0) {
                 string id = candidates[NextInt(candidates.Length)];

@@ -1,5 +1,4 @@
 ﻿using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using FE.Logic.Enhancements.Stacking;
 using HarmonyLib;
@@ -33,13 +32,12 @@ public static partial class StationWindowPresentation {
         sliderOriginalSize.Clear();
         sliderOriginalPosition.Clear();
         storageWidth.Clear();
+        storageButtonOriginalX.Clear();
         storagePopup.Clear();
-        transferGameObjects.Clear();
-        capacityGameObjects.Clear();
+        transferButtons.Clear();
+        capacityButtons.Clear();
         stationPilerLabelOriginalState.Clear();
-        slotIsMyPopup.Clear();
-        slotIsTransfer.Clear();
-        slotPopupBoxRect.Clear();
+        windowSpacingX = 0f;
     }
 
     /// <summary>每个实际打开的槽位独立注入按钮，覆盖其他模组动态新增的行。</summary>
@@ -47,44 +45,37 @@ public static partial class StationWindowPresentation {
     [HarmonyPrefix]
     [HarmonyPatch(typeof(UIStationStorage), nameof(UIStationStorage._OnOpen))]
     public static void UIStationStorage__OnOpen_Prefix(UIStationStorage __instance) {
-        // 原始 _OnOpen 会先调用 RefreshValues，按钮必须在此之前就绪。
-        transferGameObjects[__instance] = CreateStorageModeButton(__instance, "FE_transferModeButton",
-            () => ShowTransferPopup(__instance));
-        capacityGameObjects[__instance] = CreateStorageModeButton(__instance, "FE_capacityModeButton",
-            () => ShowCapacityPopup(__instance));
+        // 原始 _OnOpen 会先调用 RefreshValues，按钮与基准坐标必须在此之前就绪。
+        CacheStorageButtonBaseX(__instance);
+        if (!transferButtons.ContainsKey(__instance)) {
+            transferButtons[__instance] = CreateStorageModeButton(__instance.localSdButton, "FE_transferModeButton",
+                () => ShowStorageModePopup(__instance, true));
+            capacityButtons[__instance] = CreateStorageModeButton(__instance.localSdButton, "FE_capacityModeButton",
+                () => ShowStorageModePopup(__instance, false));
+        }
         __instance.popupBoxRect.SetAsLastSibling();
     }
 
-    /// <summary>按本行按钮名复用控件，每次打开只绑定当前行的一个回调。</summary>
-    /// <param name="storage">按钮所属的物流槽。</param>
-    /// <param name="name">本行内部唯一的对象名。</param>
-    /// <param name="onClick">本次打开时的模式弹窗操作。</param>
-    /// <returns>本行创建或复用的模式按钮。</returns>
-    private static GameObject CreateStorageModeButton(UIStationStorage storage, string name, Action onClick) {
-        Transform parent = storage.localSdButton.transform.parent;
+    /// <summary>用原版按钮创建本行模式控件，并在对象存活期间复用组件与点击回调。</summary>
+    private static StorageModeButtonView CreateStorageModeButton(Button template, string name, Action onClick) {
+        Transform parent = template.transform.parent;
         Transform existing = parent.Find(name);
         GameObject go = existing != null ? existing.gameObject
-            : GameObject.Instantiate(storage.localSdButton.gameObject, parent, false);
+            : GameObject.Instantiate(template.gameObject, parent, false);
         go.name = name;
-        Button button = go.GetComponent<Button>();
-        button.onClick.RemoveAllListeners();
-        button.onClick.AddListener(() => onClick());
+        StorageModeButtonView view = new() {
+            GameObject = go,
+            Button = go.GetComponent<Button>(),
+            Label = go.GetComponentInChildren<Text>(true),
+            Icon = go.GetComponent<Image>(),
+            Rect = go.GetComponent<RectTransform>(),
+        };
+        view.Button.onClick.RemoveAllListeners();
+        view.Button.onClick.AddListener(() => onClick());
         go.SetActive(false);
-        return go;
+        return view;
     }
 
-    /// <summary>关闭独立物流站存储槽时移除模式按钮事件</summary>
-    /// <param name="__instance">当前的 UIStationStorage 实例</param>
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(UIStationStorage), nameof(UIStationStorage._OnClose))]
-    public static void UIStationStorage__OnClose_Postfix(UIStationStorage __instance) {
-        if (transferGameObjects.TryGetValue(__instance, out GameObject transfer)) {
-            transfer.GetComponent<Button>().onClick.RemoveAllListeners();
-        }
-        if (capacityGameObjects.TryGetValue(__instance, out GameObject capacity)) {
-            capacity.GetComponent<Button>().onClick.RemoveAllListeners();
-        }
-    }
 
     /// <summary>关闭槽位弹窗后恢复原版位置。</summary>
     [HarmonyPostfix]
@@ -98,10 +89,15 @@ public static partial class StationWindowPresentation {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(UIStationStorage), nameof(UIStationStorage.RefreshValues))]
     public static void UIStationStorage_RefreshValues_Postfix(UIStationStorage __instance) {
-        // 重命名
         UIStationStorage storage = __instance;
+        if (storage == null || storage.stationWindow?.factory == null || storage.station == null
+            || storage.station.entityId <= 0) {
+            return;
+        }
+
         if (storagePopup.TryGetValue(storage, out StorageModePopup popup)
-            && (popup.Rect == null || !popup.Rect.gameObject.activeSelf || popup.Slot != GetPopupStateKey(storage))) {
+            && (popup.Rect == null || !popup.Rect.gameObject.activeSelf
+                || popup.Slot != GetPopupStateKey(storage))) {
             storage.ClosePopMenu();
         }
         float spacingX = GetStorageSpacing(storage);
@@ -109,27 +105,26 @@ public static partial class StationWindowPresentation {
         int buildingID = storage.stationWindow.factory.entityPool[storage.station.entityId].protoId;
 
         // 栏位本身
-        RectTransform rectTransform = storage.transform.GetComponent<RectTransform>();
+        RectTransform rectTransform = storage.transform as RectTransform;
         // 如果不是物流交互站，则恢复原版布局和按钮状态
         if (!IsInteractionStation(buildingID)) {
             if (storagePopup.ContainsKey(storage)) { storage.ClosePopMenu(); }
-            // 还原栏位宽度、沙盒锁位置
-            if (rectTransform != null && storageWidth.TryRemove(storage, out float addedWidth)) {
+            // 还原栏位宽度、沙盒锁与原版物流按钮位置
+            if (rectTransform != null && storageWidth.TryGetValue(storage, out float addedWidth)) {
+                storageWidth.Remove(storage);
                 rectTransform.sizeDelta =
                     new Vector2(rectTransform.sizeDelta.x - addedWidth, rectTransform.sizeDelta.y);
-                RectTransform keepModeComponent = storage.keepModeButton.GetComponent<RectTransform>();
-                keepModeComponent.anchoredPosition = new Vector2(keepModeComponent.anchoredPosition.x + addedWidth,
-                    keepModeComponent.anchoredPosition.y);
+                RectTransform keepModeComponent = storage.keepModeButton?.transform as RectTransform;
+                if (keepModeComponent != null) {
+                    keepModeComponent.anchoredPosition = new Vector2(keepModeComponent.anchoredPosition.x + addedWidth,
+                        keepModeComponent.anchoredPosition.y);
+                }
+                RestoreStorageButtonBaseX(storage);
             }
 
             // 隐藏两个新增的按钮
-            if (transferGameObjects.TryGetValue(storage, out GameObject transferGO)) {
-                transferGO.SetActive(false);
-            }
-
-            if (capacityGameObjects.TryGetValue(storage, out GameObject capacityGO)) {
-                capacityGO.SetActive(false);
-            }
+            HideStorageModeButton(transferButtons, storage);
+            HideStorageModeButton(capacityButtons, storage);
 
             return;
         }
@@ -137,69 +132,58 @@ public static partial class StationWindowPresentation {
         // 增加栏位宽度、向前移动沙盒锁位置
         // 初次遇到自定义塔时扩展栏位宽度，并把沙盒锁按钮向前移
         if (rectTransform != null && !storageWidth.ContainsKey(storage)) {
-            storageWidth.TryAdd(storage, spacingX);
+            CacheStorageButtonBaseX(storage);
+            storageWidth[storage] = spacingX;
             rectTransform.sizeDelta =
                 new Vector2(rectTransform.sizeDelta.x + spacingX, rectTransform.sizeDelta.y);
-            RectTransform keepModeComponent = storage.keepModeButton.GetComponent<RectTransform>();
-            keepModeComponent.anchoredPosition = new Vector2(keepModeComponent.anchoredPosition.x - spacingX,
-                keepModeComponent.anchoredPosition.y);
+            RectTransform keepModeComponent = storage.keepModeButton?.transform as RectTransform;
+            if (keepModeComponent != null) {
+                keepModeComponent.anchoredPosition = new Vector2(keepModeComponent.anchoredPosition.x - spacingX,
+                    keepModeComponent.anchoredPosition.y);
+            }
         }
 
-        // 向前移动两个原版的按钮
-        // PS:这两个按钮每次都会自动回去，所有每次都需要移动
+        // 基于原版基准 X 绝对定位原版按钮，避免空槽或行星塔远程按钮在原版未重置时每帧向左漂移。
         if (storageWidth.ContainsKey(storage)) {
-            RectTransform localComponent = storage.localSdButton.GetComponent<RectTransform>();
-            localComponent.anchoredPosition = new Vector2(localComponent.anchoredPosition.x - spacingX,
-                localComponent.anchoredPosition.y);
-            RectTransform remoteComponent = storage.remoteSdButton.GetComponent<RectTransform>();
-            remoteComponent.anchoredPosition = new Vector2(remoteComponent.anchoredPosition.x - spacingX,
-                remoteComponent.anchoredPosition.y);
+            RectTransform localComponent = storage.localSdButton?.transform as RectTransform;
+            if (localComponent != null) {
+                float localBaseX =
+                    GetOrCacheOriginal(storageButtonOriginalX, localComponent, x => x.anchoredPosition.x);
+                localComponent.anchoredPosition = new Vector2(localBaseX - spacingX, localComponent.anchoredPosition.y);
+            }
+            RectTransform remoteComponent = storage.remoteSdButton?.transform as RectTransform;
+            if (remoteComponent != null) {
+                float remoteBaseX =
+                    GetOrCacheOriginal(storageButtonOriginalX, remoteComponent, x => x.anchoredPosition.x);
+                remoteComponent.anchoredPosition = new Vector2(remoteBaseX - spacingX, remoteComponent.anchoredPosition.y);
+            }
         }
 
         // 根据塔类型计算垂直位置
-        var localImgRT = storage.localSdImage?.rectTransform;
-        var remoteImgRT = storage.remoteSdImage?.rectTransform;
-        float topY, bottomY;
-        if (storage.station != null && storage.station.isStellar && localImgRT != null && remoteImgRT != null) {
-            // 大塔：使用与官方按钮相同的 Y (14 / -14)
-            topY = localImgRT.anchoredPosition.y;
-            bottomY = remoteImgRT.anchoredPosition.y;
-        } else if (localImgRT != null) {
-            // 小塔：位于官方按钮的中心
-            float centerY = localImgRT.anchoredPosition.y;
-            float halfGap = (localImgRT.sizeDelta.y - BtnHeight) / 2f;
-            // 中间增加 4f 的空隙（上下各 +2f）
-            const float PlanetExtraGap = 4f;
-            halfGap += PlanetExtraGap / 2f;
-            topY = centerY + halfGap;
-            bottomY = centerY - halfGap;
-        } else {
-            topY = BtnYOffset;
-            bottomY = -BtnYOffset;
-        }
+        (float topY, float bottomY) = GetStorageModeButtonY(storage);
 
         // 原版本地物流模式按钮用于确定我们新按钮的起始坐标
-        RectTransform refRect = storage.localSdButton.GetComponent<RectTransform>();
+        RectTransform refRect = storage.localSdButton?.transform as RectTransform;
+        if (refRect == null) {
+            return;
+        }
 
         int planetId = storage.stationWindow?.factory?.planetId ?? 0;
+        bool buttonActive = storage.localSdButton.gameObject.activeSelf;
         int uploadMode = GetUploadMode(planetId, storage.station.entityId, storage.index);
         bool download = IsDownloadEnabled(planetId, storage.station.entityId, storage.index);
-        if (transferGameObjects.TryGetValue(storage, out GameObject tTrans)) {
-            tTrans.SetActive(storage.localSdButton.gameObject.activeSelf);
-            tTrans.GetComponentInChildren<Text>().text = UploadModeText(uploadMode);
-            tTrans.GetComponent<Image>().color = uploadMode == 0 ? storage.noneSpColor
-                : uploadMode == 1 ? storage.supplyColor : storage.demandColor;
-            RectTransform rt = tTrans.GetComponent<RectTransform>();
-            rt.anchoredPosition = new Vector2(refRect.anchoredPosition.x + spacingX, topY);
-            rt.sizeDelta = new Vector2(rt.sizeDelta.x, BtnHeight);
+        if (transferButtons.TryGetValue(storage, out StorageModeButtonView transfer)) {
+            RenderStorageModeButton(transfer, uploadMode, upload: true,
+                uploadMode == 0 ? storage.noneSpColor
+                    : uploadMode == 1 ? storage.supplyColor : storage.demandColor,
+                buttonActive,
+                new Vector2(refRect.anchoredPosition.x + spacingX, topY));
         }
-        if (capacityGameObjects.TryGetValue(storage, out GameObject cTrans)) {
-            cTrans.SetActive(storage.localSdButton.gameObject.activeSelf);
-            cTrans.GetComponentInChildren<Text>().text = (download ? "开启下载" : "关闭下载").Translate();
-            cTrans.GetComponent<Image>().color = download ? storage.demandColor : storage.noneSpColor;
-            RectTransform rt = cTrans.GetComponent<RectTransform>();
-            rt.anchoredPosition = new Vector2(refRect.anchoredPosition.x + spacingX, bottomY);
-            rt.sizeDelta = new Vector2(rt.sizeDelta.x, BtnHeight);
+        if (capacityButtons.TryGetValue(storage, out StorageModeButtonView capacity)) {
+            RenderStorageModeButton(capacity, download ? 1 : 0, upload: false,
+                download ? storage.demandColor : storage.noneSpColor,
+                buttonActive,
+                new Vector2(refRect.anchoredPosition.x + spacingX, bottomY));
         }
     }
 
@@ -211,30 +195,35 @@ public static partial class StationWindowPresentation {
     public static void UIStationWindow_OnUpdate_Postfix(UIStationWindow __instance) {
         // 重命名
         UIStationWindow stationWindow = __instance;
+        if (stationWindow?.factory == null || stationWindow.transport == null
+            || stationWindow.stationId <= 0
+            || stationWindow.stationId >= stationWindow.transport.stationPool.Length) {
+            return;
+        }
         StationComponent station = stationWindow.transport.stationPool[stationWindow.stationId];
+        if (station == null || station.id != stationWindow.stationId || station.entityId <= 0) {
+            return;
+        }
         // 获取塔对应的物品ID
         int buildingID = stationWindow.factory.entityPool[station.entityId].protoId;
         // 如果不是自定义的塔
         if (!IsInteractionStation(buildingID)) {
             return;
         }
-        float spacingX = GetWindowSpacing(stationWindow);
-
-        // 是否解锁曲速
+        float spacingX = windowSpacingX;
         bool logisticShipWarpDrive = GameMain.history.logisticShipWarpDrive;
-        // 增加能量条的宽度
-        stationWindow.powerGroupRect.sizeDelta =
-            new Vector2((station.isStellar ? (logisticShipWarpDrive ? 320f : 380f) : 440f) + spacingX, 40f);
-        // 调整能量数值的位置
-        float num2 = (float)station.energy / (float)station.energyMax;
-        float num4 = (station.isStellar ? (logisticShipWarpDrive ? 180f : 240f) : 300f) + spacingX;
-        if ((double)num2 > 0.699999988079071) {
-            stationWindow.energyText.rectTransform.anchoredPosition =
-                new Vector2(Mathf.Round((float)((double)num4 * (double)num2 - 30.0)), 0.0f);
-        } else {
-            stationWindow.energyText.rectTransform.anchoredPosition =
-                new Vector2(Mathf.Round((float)((double)num4 * (double)num2 + 30.0)), 0.0f);
+        Vector2 targetPowerSize = new((station.isStellar ? (logisticShipWarpDrive ? 320f : 380f) : 440f) + spacingX, 40f);
+        if (stationWindow.powerGroupRect.sizeDelta != targetPowerSize) {
+            stationWindow.powerGroupRect.sizeDelta = targetPowerSize;
         }
+
+        // 调整能量数值的位置，每帧随电量变化。
+        float energyMax = station.energyMax > 0 ? station.energyMax : 1f;
+        float num2 = (float)station.energy / energyMax;
+        float num4 = (station.isStellar ? (logisticShipWarpDrive ? 180f : 240f) : 300f) + spacingX;
+        stationWindow.energyText.rectTransform.anchoredPosition = num2 > 0.7f
+            ? new Vector2(Mathf.Round(num4 * num2 - 30f), 0f)
+            : new Vector2(Mathf.Round(num4 * num2 + 30f), 0f);
     }
 
     /// <summary>切换站点 ID 时更新 UI 面板宽度与文本</summary>
@@ -242,32 +231,33 @@ public static partial class StationWindowPresentation {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(UIStationWindow), nameof(UIStationWindow.OnStationIdChange))]
     public static void UIStationWindow_OnStationIdChange_Postfix(UIStationWindow __instance) {
-        __instance.event_lock = true;
-        StationComponent station = __instance.transport?.stationPool[__instance.stationId];
-        bool isModStation = IsModStation(__instance, station);
-        SetWindowWidenState(__instance, isModStation);
-        if (station == null || station.id != __instance.stationId) {
-            __instance.event_lock = false;
-            return;
+        bool wasLocked = __instance.event_lock;
+        try {
+            __instance.event_lock = true;
+            // 站点变化时按实际行宽确定扩宽量，RefreshTrans 与能量条共用该值。
+            StationComponent station = __instance.transport != null
+                && __instance.stationId > 0 && __instance.stationId < __instance.transport.stationPool.Length
+                    ? __instance.transport.stationPool[__instance.stationId]
+                    : null;
+            bool isModStation = IsModStation(__instance, station);
+            windowSpacingX = isModStation ? GetWindowSpacing(__instance, station) : 0f;
+            AdjustSliders(__instance, windowSpacingX);
+            if (station == null || station.id != __instance.stationId) {
+                return;
+            }
+
+            // 六层前只扩展交互站；六层后普通物流站也显示统一上限。
+            if (!IsPilerEnhancementAvailable(__instance.factory, station)) {
+                RestoreStationPilerLabel(__instance.techPilerButton);
+                return;
+            }
+
+            ApplyStationPilerUI(station, __instance.techPilerButton, __instance.minPilerSlider,
+                __instance.minPilerValue, __instance.minPilerGroup.gameObject, __instance.pilerTechGroup.gameObject);
         }
-
-        // 六层前只扩展交互站；六层后普通物流站也显示统一上限。
-        if (!isModStation && !StackingManager.IsUnlocked) {
-            RestoreStationPilerLabel(__instance.techPilerButton);
-            __instance.event_lock = false;
-            return;
+        finally {
+            __instance.event_lock = wasLocked;
         }
-
-        ApplyInteractionStationPilerLabel(__instance.techPilerButton);
-        RefreshInteractionStationPilerUI(
-            station,
-            __instance.minPilerSlider,
-            __instance.minPilerValue,
-            __instance.minPilerGroup.gameObject,
-            __instance.pilerTechGroup.gameObject
-        );
-
-        __instance.event_lock = false;
     }
 
     /// <summary>
@@ -281,32 +271,41 @@ public static partial class StationWindowPresentation {
         }
 
         bool isModStation = IsModStation(__instance, station);
-        AdjustSliders(__instance, isModStation);
+        // OnStationIdChange 会在返回前先调用 RefreshTrans，这里同步刷新当前站点行扩宽量，
+        // 避免首次打开或从原版物流站切换至交互站时仍沿用旧的 0 宽度。
+        windowSpacingX = isModStation ? GetWindowSpacing(__instance, station) : 0f;
         RectTransform windowTrans = __instance.windowTrans;
         if (windowTrans == null) {
             return;
         }
 
         float originalWidth = GetOrCacheOriginal(windowOriginalWidth, windowTrans, x => x.sizeDelta.x);
-        float targetWidth = originalWidth + (isModStation ? GetWindowSpacing(__instance) : 0f);
-        windowTrans.sizeDelta = new Vector2(targetWidth, windowTrans.sizeDelta.y);
+        float targetWidth = originalWidth + (isModStation ? windowSpacingX : 0f);
+        if (windowTrans.sizeDelta.x != targetWidth) {
+            windowTrans.sizeDelta = new Vector2(targetWidth, windowTrans.sizeDelta.y);
+        }
 
         if (!isModStation) {
             return;
         }
 
-        ItemProto building = LDB.items.Select(IFE行星内物流交互站);
-        int maxStack = building.MaxStack();
-        if (maxStack <= 1) {
+        if (GetInteractionStationMaxStack() <= 1) {
             // 没解锁堆叠，不调整
             return;
         }
 
         if (station.isStellar) {
-            __instance.windowTrans.sizeDelta = new Vector2(targetWidth,
-                360f + 76f * station.storage.Length + 36f);
-            __instance.panelDownTrans.anchoredPosition =
-                new Vector2(__instance.panelDownTrans.anchoredPosition.x, 186f);
+            if (__instance.tabIndex == 1) {
+                __instance.windowTrans.sizeDelta = new Vector2(targetWidth,
+                    360f + 76f * station.storage.Length + 36f + 94f);
+                __instance.panelDownTrans.anchoredPosition =
+                    new Vector2(__instance.panelDownTrans.anchoredPosition.x, 280f);
+            } else {
+                __instance.windowTrans.sizeDelta = new Vector2(targetWidth,
+                    360f + 76f * station.storage.Length + 36f);
+                __instance.panelDownTrans.anchoredPosition =
+                    new Vector2(__instance.panelDownTrans.anchoredPosition.x, 186f);
+            }
         } else {
             __instance.windowTrans.sizeDelta = new Vector2(targetWidth,
                 300f + 76f * station.storage.Length + 36f);
@@ -315,51 +314,93 @@ public static partial class StationWindowPresentation {
         }
     }
 
-    /// <summary>在独立面板显示上传模式弹窗并更新按钮提示</summary>
-    /// <param name="__instance">当前的 UIStationStorage 实例</param>
-    private static void ShowTransferPopup(UIStationStorage __instance) {
-        UIStationStorage storage = __instance;
-        StationComponent station = __instance.station;
-        StationStore stationStore = new StationStore();
-        if (station != null && storage.index < station.storage.Length)
-            stationStore = station.storage[storage.index];
-        ItemProto itemProto1 = LDB.items.Select(stationStore.itemId);
-        ItemProto itemProto2 =
-            LDB.items.Select((int)storage.stationWindow.factory.entityPool[storage.station.entityId].protoId);
-        if (itemProto1 == null || itemProto2 == null)
+    /// <summary>在独立面板展开上传或下载模式菜单，两种菜单共用同一套槽位校验。</summary>
+    /// <param name="storage">当前的 UIStationStorage 实例</param>
+    /// <param name="upload">true 为上传菜单，false 为下载菜单</param>
+    private static void ShowStorageModePopup(UIStationStorage storage, bool upload) {
+        StationComponent station = storage?.station;
+        PlanetFactory factory = storage?.stationWindow?.factory;
+        if (station == null || factory == null) {
             return;
+        }
 
-        int mode = GetUploadMode(storage.stationWindow?.factory?.planetId ?? 0, station.entityId, storage.index);
-        int first = GetUploadOption(mode, 0);
-        int second = GetUploadOption(mode, 1);
-        storage.optionImage0.color = first == 0 ? storage.noneSpColor : first == 1 ? storage.supplyColor : storage.demandColor;
-        storage.optionImage1.color = second == 0 ? storage.noneSpColor : second == 1 ? storage.supplyColor : storage.demandColor;
-        storage.optionText0.text = UploadModeText(first);
-        storage.optionText1.text = UploadModeText(second);
-        ToggleStorageModePopup(storage, upload: true);
+        StationStore stationStore = new();
+        if (storage.index >= 0 && storage.index < station.storage.Length) {
+            stationStore = station.storage[storage.index];
+        }
+        ItemProto itemProto1 = LDB.items.Select(stationStore.itemId);
+        ItemProto itemProto2 = LDB.items.Select(factory.entityPool[station.entityId].protoId);
+        if (itemProto1 == null || itemProto2 == null) {
+            return;
+        }
+
+        if (upload) {
+            int mode = GetUploadMode(storage.stationWindow?.factory?.planetId ?? 0, station.entityId, storage.index);
+            int first = GetUploadOption(mode, 0);
+            int second = GetUploadOption(mode, 1);
+            storage.optionImage0.color = first == 0 ? storage.noneSpColor
+                : first == 1 ? storage.supplyColor : storage.demandColor;
+            storage.optionImage1.color = second == 0 ? storage.noneSpColor
+                : second == 1 ? storage.supplyColor : storage.demandColor;
+            storage.optionText0.text = UploadModeText(first);
+            storage.optionText1.text = UploadModeText(second);
+        } else {
+            // 容量弹窗无需根据当前模式读取字典，直接展示选项
+            storage.optionImage0.color = storage.noneSpColor;
+            storage.optionImage1.color = storage.demandColor;
+            storage.optionText0.text = "关闭下载".Translate();
+            storage.optionText1.text = "开启下载".Translate();
+        }
+
+        ToggleStorageModePopup(storage, upload);
     }
 
-    /// <summary>在独立面板显示下载模式弹窗并设置文本与颜色</summary>
-    /// <param name="__instance">当前的 UIStationStorage 实例</param>
-    private static void ShowCapacityPopup(UIStationStorage __instance) {
-        UIStationStorage storage = __instance;
-        StationComponent station = __instance.station;
-        StationStore stationStore = new StationStore();
-        if (station != null && storage.index < station.storage.Length)
-            stationStore = station.storage[storage.index];
-        ItemProto itemProto1 = LDB.items.Select(stationStore.itemId);
-        ItemProto itemProto2 =
-            LDB.items.Select((int)storage.stationWindow.factory.entityPool[storage.station.entityId].protoId);
-        if (itemProto1 == null || itemProto2 == null)
-            return;
+    /// <summary>按语言、文本、颜色与位置缓存判定是否需要重写模式按钮。</summary>
+    private static void RenderStorageModeButton(StorageModeButtonView view, int mode, bool upload, Color color,
+        bool active, Vector2 position) {
+        if (view.GameObject.activeSelf != active) { view.GameObject.SetActive(active); }
+        if (!active) { return; }
 
-        // 容量弹窗无需根据当前模式读取字典，直接展示选项
-        storage.optionImage0.color = storage.noneSpColor;
-        storage.optionImage1.color = storage.demandColor;
-        storage.optionText0.text = "关闭下载".Translate();
-        storage.optionText1.text = "开启下载".Translate();
-        ToggleStorageModePopup(storage, upload: false);
+        var state = (mode, Localization.CurrentLanguageIndex, color);
+        if (view.Rendered != state) {
+            if (view.Label != null) {
+                view.Label.text = upload ? UploadModeText(mode) : (mode == 1 ? "开启下载" : "关闭下载").Translate();
+            }
+            if (view.Icon != null) { view.Icon.color = color; }
+            view.Rendered = state;
+        }
+        if (view.Rect != null && view.Rect.anchoredPosition != position) { view.Rect.anchoredPosition = position; }
+        if (view.Rect != null && view.Rect.sizeDelta.y != BtnHeight) {
+            view.Rect.sizeDelta = new Vector2(view.Rect.sizeDelta.x, BtnHeight);
+        }
     }
+
+    /// <summary>隐藏本行未使用的模式按钮。</summary>
+    private static void HideStorageModeButton(Dictionary<UIStationStorage, StorageModeButtonView> cache,
+        UIStationStorage storage) {
+        if (cache.TryGetValue(storage, out StorageModeButtonView view) && view?.GameObject != null
+            && view.GameObject.activeSelf) {
+            view.GameObject.SetActive(false);
+        }
+    }
+
+    /// <summary>按塔类型计算本行上下两个模式按钮的 Y 坐标。</summary>
+    private static (float TopY, float BottomY) GetStorageModeButtonY(UIStationStorage storage) {
+        RectTransform localImgRT = storage?.localSdImage?.rectTransform;
+        RectTransform remoteImgRT = storage?.remoteSdImage?.rectTransform;
+        if (storage?.station != null && storage.station.isStellar && localImgRT != null && remoteImgRT != null) {
+            // 大塔：使用与官方按钮相同的 Y (14 / -14)
+            return (localImgRT.anchoredPosition.y, remoteImgRT.anchoredPosition.y);
+        }
+        if (localImgRT != null) {
+            // 小塔：位于官方按钮的中心，中间再留 4f 空隙（上下各 +2f）
+            float centerY = localImgRT.anchoredPosition.y;
+            float halfGap = (localImgRT.sizeDelta.y - BtnHeight) / 2f + 2f;
+            return (centerY + halfGap, centerY - halfGap);
+        }
+        return (BtnYOffset, -BtnYOffset);
+    }
+
 
     /// <summary>拦截原始本地物流按钮点击并复位弹窗</summary>
     /// <param name="__instance">当前的 UIStationStorage 实例</param>
@@ -452,18 +493,11 @@ public static partial class StationWindowPresentation {
         }
 
         // 六层研究后，普通物流站也使用同一堆叠选择范围。
-        int buildingID = __instance.factory.entityPool[station.entityId].protoId;
-        if (!IsInteractionStation(buildingID) && !StackingManager.IsUnlocked) {
+        if (!IsPilerEnhancementAvailable(__instance.factory, station)) {
             return true;
         }
 
-        // 不是自动
-        if (!__instance.techPilerCheck.enabled) {
-            int newVal = GetClampedPilerCount(value);
-
-            __instance.transport.stationPool[__instance.stationId].pilerCount = newVal;
-            __instance.minPilerValue.text = newVal.ToString();
-        }
+        ApplyManualPilerCount(station, __instance.techPilerCheck, __instance.minPilerValue, value);
 
         __instance.OnStationIdChange();
         return false;
@@ -485,17 +519,11 @@ public static partial class StationWindowPresentation {
         }
 
         // 六层研究后，普通物流站也使用同一堆叠选择范围。
-        int buildingID = __instance.factory.entityPool[station.entityId].protoId;
-        if (!IsInteractionStation(buildingID) && !StackingManager.IsUnlocked) {
+        if (!IsPilerEnhancementAvailable(__instance.factory, station)) {
             return true;
         }
 
-        __instance.techPilerCheck.enabled = !__instance.techPilerCheck.enabled;
-        int maxStack = GetInteractionStationMaxStack();
-        __instance.transport.stationPool[__instance.stationId].pilerCount =
-            __instance.techPilerCheck.enabled
-                ? 0
-                : maxStack;
+        ToggleAutomaticPilerCount(station, __instance.techPilerCheck);
         __instance.OnStationIdChange();
         return false;
     }
@@ -507,8 +535,7 @@ public static partial class StationWindowPresentation {
     /// <summary>独立物流站面板：滑块原始位置缓存</summary>
     private static readonly Dictionary<RectTransform, Vector2> sliderOriginalPosition = [];
 
-    /// <summary>独立物流站面板：记录栏位是否已加宽</summary>
-    private static readonly ConcurrentDictionary<UIStationStorage, float> storageWidth = new();
+    private static readonly Dictionary<UIStationStorage, float> storageWidth = [];
     private readonly struct StorageModePopup(RectTransform rect, float originalX, bool upload,
         (long stationEntityId, int slotIndex) slot) {
         public readonly RectTransform Rect = rect;
@@ -519,10 +546,22 @@ public static partial class StationWindowPresentation {
 
     private static readonly Dictionary<UIStationStorage, StorageModePopup> storagePopup = [];
 
-    /// <summary>独立物流站面板：传输模式按钮GameObject缓存</summary>
-    private static readonly ConcurrentDictionary<UIStationStorage, GameObject> transferGameObjects = new();
-    /// <summary>独立物流站面板：容量模式按钮GameObject缓存</summary>
-    private static readonly ConcurrentDictionary<UIStationStorage, GameObject> capacityGameObjects = new();
+    /// <summary>本行模式按钮的控件引用与上次渲染结果，渲染一致时跳过赋值。</summary>
+    private sealed class StorageModeButtonView {
+        public GameObject GameObject;
+        public Button Button;
+        public Text Label;
+        public Image Icon;
+        public RectTransform Rect;
+        public (int Mode, int Language, Color Color)? Rendered;
+    }
+
+    /// <summary>独立物流站面板：传输模式按钮缓存</summary>
+    private static readonly Dictionary<UIStationStorage, StorageModeButtonView> transferButtons = [];
+    /// <summary>独立物流站面板：容量模式按钮缓存</summary>
+    private static readonly Dictionary<UIStationStorage, StorageModeButtonView> capacityButtons = [];
+    /// <summary>独立物流站面板：当前站点的行扩宽量，站点变化时重算。</summary>
+    private static float windowSpacingX;
 
     private sealed class StationPilerLabelState {
         public StationPilerLabelState(string text, string stringKey, string translation, bool hasLocalizer) {
@@ -539,7 +578,7 @@ public static partial class StationWindowPresentation {
     }
 
     /// <summary>缓存原版集装上限 label 状态，用于从交互站切回原版站时恢复。</summary>
-    private static readonly ConcurrentDictionary<Text, StationPilerLabelState> stationPilerLabelOriginalState = new();
+    private static readonly Dictionary<Text, StationPilerLabelState> stationPilerLabelOriginalState = [];
 
     private static void ApplyInteractionStationPilerLabel(UIButton techPilerButton) {
         Text text = GetStationPilerLabelText(techPilerButton);
@@ -593,59 +632,41 @@ public static partial class StationWindowPresentation {
     /// 调整独立物流站面板中滑块控件的位置和尺寸
     /// </summary>
     /// <param name="window">物流站窗口实例</param>
-    /// <param name="shouldWiden">是否需要加宽</param>
-    private static void AdjustSliders(UIStationWindow window, bool shouldWiden) {
-        // 如果窗口为空，直接返回
+    /// <param name="delta">相对原版布局增加的宽度。</param>
+    private static void AdjustSliders(UIStationWindow window, float delta) {
         if (window == null) {
             return;
         }
 
-        // 窗口扩宽使用实际槽位的最大按钮宽度，不受其他面板的布局缓存影响。
-        float delta = shouldWiden ? GetWindowSpacing(window) : 0f;
+        AdjustSliderLayout(window.maxChargePowerSlider, window.maxChargePowerValue, delta);
+        AdjustSliderLayout(window.maxTripDroneSlider, window.maxTripDroneValue, delta);
+        AdjustSliderLayout(window.maxTripVesselSlider, window.maxTripVesselValue, delta);
+        AdjustSliderLayout(window.warperDistanceSlider, window.warperDistanceValue, delta);
+        AdjustSliderLayout(window.minDeliverDroneSlider, window.minDeliverDroneValue, delta);
+        AdjustSliderLayout(window.minDeliverVesselSlider, window.minDeliverVesselValue, delta);
+        AdjustSliderLayout(window.maxMiningSpeedSlider, window.maxMiningSpeedValue, delta);
+        AdjustSliderLayout(window.minPilerSlider, window.minPilerValue, delta);
+    }
 
-        // 定义需要调整的所有滑块控件及其对应的数值文本组件
-        (Slider slider, Component valueText)[] controls = [
-            (window.maxChargePowerSlider, window.maxChargePowerValue),
-            (window.maxTripDroneSlider, window.maxTripDroneValue),
-            (window.maxTripVesselSlider, window.maxTripVesselValue),
-            (window.warperDistanceSlider, window.warperDistanceValue),
-            (window.minDeliverDroneSlider, window.minDeliverDroneValue),
-            (window.minDeliverVesselSlider, window.minDeliverVesselValue),
-            (window.maxMiningSpeedSlider, window.maxMiningSpeedValue),
-            (window.minPilerSlider, window.minPilerValue)
-        ];
-        // 遍历所有滑块控件，调整其位置和尺寸
-        foreach ((Slider slider, Component valueText) in controls) {
-            // 跳过空的滑块控件
-            if (slider == null) {
-                continue;
-            }
-
-            // 获取滑块的RectTransform组件
-            RectTransform sliderRect = slider.GetComponent<RectTransform>();
-            if (sliderRect == null) {
-                continue;
-            }
-
-            // 获取滑块的原始尺寸和位置（首次访问时缓存）
-            Vector2 originalSize = GetOrCacheOriginal(sliderOriginalSize, sliderRect, x => x.sizeDelta);
-            Vector2 originalPosition = GetOrCacheOriginal(sliderOriginalPosition, sliderRect, x => x.anchoredPosition);
-
-            // 调整滑块的宽度和水平位置
-            sliderRect.sizeDelta = new Vector2(originalSize.x + delta, originalSize.y);
-            sliderRect.anchoredPosition = new Vector2(originalPosition.x + delta, originalPosition.y);
-
-            // 如果存在数值文本，也调整其位置
-            RectTransform valueRect = valueText?.GetComponent<RectTransform>();
-            if (valueRect != null) {
-                // 获取数值文本的原始位置（首次访问时缓存）
-                Vector2 originalValuePosition =
-                    GetOrCacheOriginal(sliderOriginalPosition, valueRect, x => x.anchoredPosition);
-                // 调整数值文本的水平位置
-                valueRect.anchoredPosition =
-                    new Vector2(originalValuePosition.x + delta, originalValuePosition.y);
-            }
+    /// <summary>按原版基准位置平移单个滑块及其数值文本。</summary>
+    private static void AdjustSliderLayout(Slider slider, Component valueText, float delta) {
+        RectTransform sliderRect = slider?.GetComponent<RectTransform>();
+        if (sliderRect == null) {
+            return;
         }
+
+        Vector2 originalSize = GetOrCacheOriginal(sliderOriginalSize, sliderRect, x => x.sizeDelta);
+        Vector2 originalPosition = GetOrCacheOriginal(sliderOriginalPosition, sliderRect, x => x.anchoredPosition);
+        sliderRect.sizeDelta = new Vector2(originalSize.x + delta, originalSize.y);
+        sliderRect.anchoredPosition = new Vector2(originalPosition.x + delta, originalPosition.y);
+
+        RectTransform valueRect = valueText?.GetComponent<RectTransform>();
+        if (valueRect == null) {
+            return;
+        }
+        Vector2 originalValuePosition =
+            GetOrCacheOriginal(sliderOriginalPosition, valueRect, x => x.anchoredPosition);
+        valueRect.anchoredPosition = new Vector2(originalValuePosition.x + delta, originalValuePosition.y);
     }
 
     /// <summary>
@@ -665,19 +686,21 @@ public static partial class StationWindowPresentation {
         return IsInteractionStation(buildingID);
     }
 
-    /// <summary>
-    /// 设置独立物流站面板的加宽状态
-    /// </summary>
-    /// <param name="window">物流站窗口</param>
-    /// <param name="shouldWiden">是否加宽</param>
-    private static void SetWindowWidenState(UIStationWindow window, bool shouldWiden) {
-        // 校验窗口和窗口Transform的有效性
-        if (window?.windowTrans == null) {
-            return;
-        }
 
-        // 调用AdjustSliders调整所有滑块的位置和尺寸
-        AdjustSliders(window, shouldWiden);
+    /// <summary>六层研究后普通物流站也使用统一强化上限。</summary>
+    private static bool IsPilerEnhancementAvailable(PlanetFactory factory, StationComponent station) {
+        if (factory == null || station == null || station.entityId <= 0) {
+            return false;
+        }
+        return StackingManager.IsUnlocked ||
+            IsInteractionStation(factory.entityPool[station.entityId].protoId);
+    }
+
+    /// <summary>写入交互站集装上限标签与滑块状态。</summary>
+    private static void ApplyStationPilerUI(StationComponent station, UIButton techPilerButton,
+        Slider minPilerSlider, Text minPilerValue, GameObject minPilerGroup, GameObject pilerTechGroup) {
+        ApplyInteractionStationPilerLabel(techPilerButton);
+        RefreshInteractionStationPilerUI(station, minPilerSlider, minPilerValue, minPilerGroup, pilerTechGroup);
     }
 
     /// <summary>将模式菜单放在当前槽位的两列按钮左侧，保留原版纵向排布。</summary>
@@ -720,31 +743,56 @@ public static partial class StationWindowPresentation {
     /// <param name="storage">物流窗口中的实际槽位。</param>
     /// <returns>本地物流按钮宽度加额外间距；无槽位时为0。</returns>
     private static float GetStorageSpacing(UIStationStorage storage) {
-        RectTransform button = storage?.localSdButton?.GetComponent<RectTransform>();
+        RectTransform button = storage?.localSdButton?.transform as RectTransform;
         return button != null ? button.sizeDelta.x + ExtraSpacing : 0f;
     }
 
     /// <summary>按窗口当前站点的实际槽位取得扩宽量，兼容不同数量与宽度的行。</summary>
-    /// <param name="window">当前物流站窗口。</param>
-    /// <returns>实际槽位中模式按钮所需的最大横向空间，单位为像素。</returns>
-    private static float GetWindowSpacing(UIStationWindow window) {
-        UIStationStorage[] rows = window?.storageUIs;
+    private static float GetWindowSpacing(UIStationWindow window, StationComponent station) {
+        UIStationStorage[] rows = window.storageUIs;
         if (rows == null) { return 0f; }
-        StationComponent station = window.stationId > 0 && window.transport != null
-            ? window.transport.stationPool[window.stationId] : null;
-        int count = Math.Min(rows.Length, station?.storage?.Length ?? rows.Length);
+        int count = Math.Min(rows.Length, station.storage.Length);
         float spacing = 0f;
         for (int i = 0; i < count; i++) { spacing = Math.Max(spacing, GetStorageSpacing(rows[i])); }
         return spacing;
     }
-    /// <summary>槽位弹窗状态：记录弹窗是否由本Mod接管</summary>
-    private static readonly ConcurrentDictionary<(long stationEntityId, int slotIndex), bool> slotIsMyPopup = new();
-    /// <summary>槽位弹窗状态：记录当前是传输模式(true)还是容量模式(false)</summary>
-    private static readonly ConcurrentDictionary<(long stationEntityId, int slotIndex), bool> slotIsTransfer = new();
-    /// <summary>槽位弹窗状态：记录弹窗RectTransform引用</summary>
-    private static readonly ConcurrentDictionary<(long stationEntityId, int slotIndex), RectTransform>
-        slotPopupBoxRect =
-            new();
+    private static readonly Dictionary<RectTransform, float> storageButtonOriginalX = [];
+
+    private static void CacheStorageButtonBaseX(UIStationStorage storage) {
+        if (storage == null) {
+            return;
+        }
+        if (storage.localSdButton != null) {
+            RectTransform localRect = storage.localSdButton.GetComponent<RectTransform>();
+            if (localRect != null) {
+                GetOrCacheOriginal(storageButtonOriginalX, localRect, x => x.anchoredPosition.x);
+            }
+        }
+        if (storage.remoteSdButton != null) {
+            RectTransform remoteRect = storage.remoteSdButton.GetComponent<RectTransform>();
+            if (remoteRect != null) {
+                GetOrCacheOriginal(storageButtonOriginalX, remoteRect, x => x.anchoredPosition.x);
+            }
+        }
+    }
+
+    private static void RestoreStorageButtonBaseX(UIStationStorage storage) {
+        if (storage == null) {
+            return;
+        }
+        if (storage.localSdButton != null) {
+            RectTransform localRect = storage.localSdButton.GetComponent<RectTransform>();
+            if (localRect != null && storageButtonOriginalX.TryGetValue(localRect, out float localBaseX)) {
+                localRect.anchoredPosition = new Vector2(localBaseX, localRect.anchoredPosition.y);
+            }
+        }
+        if (storage.remoteSdButton != null) {
+            RectTransform remoteRect = storage.remoteSdButton.GetComponent<RectTransform>();
+            if (remoteRect != null && storageButtonOriginalX.TryGetValue(remoteRect, out float remoteBaseX)) {
+                remoteRect.anchoredPosition = new Vector2(remoteBaseX, remoteRect.anchoredPosition.y);
+            }
+        }
+    }
 
     /// <summary>获取或缓存RectTransform的原始Vector2值</summary>
     private static Vector2 GetOrCacheOriginal(Dictionary<RectTransform, Vector2> cache, RectTransform rect,
@@ -774,18 +822,16 @@ public static partial class StationWindowPresentation {
         return value;
     }
 
-    /// <summary>
-    /// 获取经过上限限制后的集装数量
-    /// </summary>
-    /// <param name="value">滑块数值</param>
-    /// <returns>限制后的整数值</returns>
-    private static int GetClampedPilerCount(float value) {
-        // 获取当前交互站由全局堆叠科技允许的最大堆叠数
-        int maxStack = GetInteractionStationMaxStack();
-        // 将滑块浮点值四舍五入为整数
-        int newValue = Mathf.RoundToInt(value);
-        // 如果超过上限则限制为上限值，否则保持原值
-        return newValue > maxStack ? maxStack : newValue;
+    private static void ApplyManualPilerCount(StationComponent station, Image automaticCheck, Text valueText, float value) {
+        if (automaticCheck.enabled) { return; }
+        int count = Mathf.Min(Mathf.RoundToInt(value), GetInteractionStationMaxStack());
+        station.pilerCount = count;
+        valueText.text = count.ToString();
+    }
+
+    private static void ToggleAutomaticPilerCount(StationComponent station, Image automaticCheck) {
+        automaticCheck.enabled = !automaticCheck.enabled;
+        station.pilerCount = automaticCheck.enabled ? 0 : GetInteractionStationMaxStack();
     }
 
     /// <summary>
@@ -831,41 +877,6 @@ public static partial class StationWindowPresentation {
         return (stationKey, storage.index);
     }
 
-    /// <summary>
-    /// 从总控面板存储槽位获取弹窗状态键值（带星球前缀）。
-    /// </summary>
-    private static (long stationEntityId, int slotIndex) GetPopupStateKey(UIControlPanelStationStorage storage) {
-        if (storage == null) {
-            return (0L, -1);
-        }
-        long stationKey = storage.station != null
-            ? GetStationKey(storage.factory?.planetId ?? 0, storage.station.entityId)
-            : 0L;
-        return (stationKey, storage.index);
-    }
-
-    /// <summary>
-    /// 从状态字典读取弹窗标记，不存在时返回false
-    /// </summary>
-    /// <param name="stateDictionary">状态字典</param>
-    /// <param name="key">键值</param>
-    /// <returns>标记状态</returns>
-    private static bool GetPopupFlag(ConcurrentDictionary<(long stationEntityId, int slotIndex), bool> stateDictionary,
-        (long stationEntityId, int slotIndex) key) {
-        // 统一读取字典中的布尔状态，不存在时按 false 处理。
-        return stateDictionary.TryGetValue(key, out bool value) && value;
-    }
-
-    /// <summary>
-    /// 清理指定键的所有弹窗状态
-    /// </summary>
-    /// <param name="key">键值</param>
-    private static void ClearPopupState((long stationEntityId, int slotIndex) key) {
-        // 一个键对应三份弹窗状态，这里一次性清干净，避免残留脏状态。
-        slotIsMyPopup.TryRemove(key, out _);
-        slotIsTransfer.TryRemove(key, out _);
-        slotPopupBoxRect.TryRemove(key, out _);
-    }
 
     /// <summary>
     /// 切档或重导入时先将所有处于偏移态的弹窗恢复到原始坐标并收起，再清理激活标记；
@@ -879,34 +890,7 @@ public static partial class StationWindowPresentation {
         }
         storagePopup.Clear();
 
-        foreach (UIControlPanelStationStorage cpStorage in new List<UIControlPanelStationStorage>(controlPanelStoragePopup.Keys)) {
-            if (cpStorage != null && cpStorage.popupBoxRect != null) {
-                cpStorage.popupBoxRect.gameObject.SetActive(false);
-                SetControlPanelStoragePopupShift(cpStorage, false);
-            }
-        }
-        controlPanelStoragePopup.Clear();
-
-        PruneDestroyedRectKeys(controlPanelStoragePopupOriginalX);
-
-        slotIsMyPopup.Clear();
-        slotIsTransfer.Clear();
-        slotPopupBoxRect.Clear();
+        ResetControlPanelPopups();
     }
 
-    private static void PruneDestroyedRectKeys<TValue>(Dictionary<RectTransform, TValue> dict) {
-        List<RectTransform> deadKeys = null;
-        foreach (RectTransform rect in dict.Keys) {
-            if (rect == null) {
-                deadKeys ??= [];
-                deadKeys.Add(rect);
-            }
-        }
-        if (deadKeys == null) {
-            return;
-        }
-        foreach (RectTransform dead in deadKeys) {
-            dict.Remove(dead);
-        }
-    }
 }

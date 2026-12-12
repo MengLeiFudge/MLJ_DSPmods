@@ -1,8 +1,8 @@
 using System.Collections.Generic;
 using System.IO;
 using FE.Compatibility.Nebula;
-using FE.Logic.DataCenter;
 using FE.Logic.Civilization.Monument;
+using FE.Logic.DataCenter;
 using FE.Logic.Fractionation.Recipes;
 using static FE.Utils.Utils;
 
@@ -13,7 +13,7 @@ namespace FE.Logic.Civilization;
 /// </summary>
 public static class CivilizationModule {
     private static readonly object NotificationSync = new();
-    private static readonly Queue<string> PendingNotifications = [];
+    private static volatile Queue<string> pendingNotifications;
     /// <summary>已结算的回收结果，在主线程逐条显示；由 NotificationSync 保护。</summary>
     private static readonly Queue<ExplorationMark> PendingRecoveries = [];
     private static bool version22NoticePending;
@@ -22,7 +22,7 @@ public static class CivilizationModule {
     private static long lastProcessedSecond = long.MinValue;
     /// <summary>上次执行探索认领的 10 刻（六分之一秒）序号，与按秒逻辑同理按序号变化触发。</summary>
     private static long lastProcessedClaimSlot = long.MinValue;
-    private static bool civilizationSnapshotPending;
+    private static volatile bool popupPending;
 
     /// <summary>
     /// 完成数据加载后的运行缓存初始化。
@@ -40,6 +40,7 @@ public static class CivilizationModule {
         }
 
         AdvancedRecipeCatalog.SyncUnlocks();
+        if (NebulaMultiplayerModAPI.IsMultiplayerActive && !NebulaMultiplayerModAPI.IsClient) { MonumentProjectiles.Flush(); }
         FlushPopups();
         long gameTick = GameMain.gameTick;
         if (gameTick == lastProcessedGameTick) {
@@ -64,26 +65,19 @@ public static class CivilizationModule {
             MonumentManager.Tick();
             MonumentReceivers.Refresh();
         }
-        bool dirty = ResearchManager.FlushMainThreadNotifications();
-        dirty |= ExplorationManager.TakeSnapshotDirty();
-        dirty |= DataCenterInventory.TakeSnapshotDirty();
-        dirty |= MetadataExtraction.TakeDirty();
-        dirty |= MonumentManager.TakeDirty();
-        dirty |= MonumentReceivers.TakeDirty();
-        dirty |= AbilityTasks.TakeDirty();
-        civilizationSnapshotPending |= dirty;
+        ResearchManager.FlushMainThreadNotifications();
         FlushNotifications();
 
         if (secondBoundary) {
-            if (!ExplorationManager.FirstRelicClaimed) {
-                ExplorationManager.EnsureFirstRelicMark();
-            }
             GrowthTechnologyManager.SyncRuntimeEffects();
             TutorialManager.UpdateMilestoneTips();
-            NebulaMultiplayerModAPI.BroadcastAdvancedFractionatorState();
-            if (civilizationSnapshotPending) {
-                NebulaMultiplayerModAPI.BroadcastCivilizationState();
-                civilizationSnapshotPending = false;
+            if (NebulaMultiplayerModAPI.IsMultiplayerActive && !NebulaMultiplayerModAPI.IsClient) {
+                bool civilizationDirty = ResearchManager.TakeSnapshotDirty() | ExplorationManager.TakeSnapshotDirty()
+                    | MetadataExtraction.TakeDirty() | MonumentManager.TakeDirty() | MonumentReceivers.TakeDirty() | AbilityTasks.TakeDirty();
+                bool dataCenterDirty = DataCenterInventory.TakeSnapshotDirty();
+                bool stationModesDirty = StationModeSync.TakeDirty();
+                NebulaMultiplayerModAPI.BroadcastAdvancedFractionatorState();
+                NebulaMultiplayerModAPI.BroadcastCivilizationState(civilizationDirty, dataCenterDirty, stationModesDirty);
             }
         }
     }
@@ -96,7 +90,9 @@ public static class CivilizationModule {
             return;
         }
         lock (NotificationSync) {
-            PendingNotifications.Enqueue(text);
+            var notifications = pendingNotifications ?? new Queue<string>();
+            notifications.Enqueue(text);
+            pendingNotifications = notifications;
         }
     }
 
@@ -109,17 +105,17 @@ public static class CivilizationModule {
             return;
         }
         MessageLog.Add(ExplorationManager.GetRecoveryText(mark));
-        lock (NotificationSync) { PendingRecoveries.Enqueue(mark); }
+        lock (NotificationSync) { PendingRecoveries.Enqueue(mark); popupPending = true; }
     }
 
     /// <summary>在成功载入2.2存档后，排队显示本次载入的游玩建议。</summary>
     public static void QueueVersion22Notice() {
-        lock (NotificationSync) { version22NoticePending = true; }
+        lock (NotificationSync) { version22NoticePending = true; popupPending = true; }
     }
 
     /// <summary>游戏界面就绪后逐条显示载入建议和回收结果，避免提示相互覆盖。</summary>
     private static void FlushPopups() {
-        if (UIRoot.instance?.uiGame?.active != true || UIMessageBox.activeCount > 0) { return; }
+        if (!popupPending || UIRoot.instance?.uiGame?.active != true || UIMessageBox.activeCount > 0) { return; }
         ExplorationMark recovery = null;
         bool showVersion22Notice;
         lock (NotificationSync) {
@@ -127,9 +123,13 @@ public static class CivilizationModule {
             if (showVersion22Notice) {
                 version22NoticePending = false;
             } else {
-                if (PendingRecoveries.Count == 0) { return; }
+                if (PendingRecoveries.Count == 0) {
+                    popupPending = false;
+                    return;
+                }
                 recovery = PendingRecoveries.Dequeue();
             }
+            popupPending = version22NoticePending || PendingRecoveries.Count > 0;
         }
         if (showVersion22Notice) {
             UIMessageBox.Show("FE.Save.Version22Notice.Title".Translate(), "FE.Save.Version22Notice.Body".Translate(),
@@ -178,7 +178,7 @@ public static class CivilizationModule {
     public static void AfterImport() {
         AdvancedRecipeCatalog.SyncUnlocks(force: true);
         ResearchManager.RefreshAdvancedTowerInventoryMilestones();
-        MonumentManager.Tick();
+        MonumentManager.Tick(refreshVanillaRecipes: false);
         GrowthTechnologyManager.SyncRuntimeEffects();
         if (!ExplorationManager.FirstRelicClaimed) {
             ExplorationManager.EnsureFirstRelicMark();
@@ -201,22 +201,25 @@ public static class CivilizationModule {
         lastProcessedGameTick = long.MinValue;
         lastProcessedSecond = long.MinValue;
         lastProcessedClaimSlot = long.MinValue;
-        civilizationSnapshotPending = false;
+        MemoryDeliverySync.ClearSessionState();
+        MonumentProjectiles.Clear();
+        StationModeSync.TakeDirty();
         lock (NotificationSync) {
-            PendingNotifications.Clear();
+            pendingNotifications = null;
+            popupPending = false;
             PendingRecoveries.Clear();
             version22NoticePending = false;
         }
     }
 
     private static void FlushNotifications() {
-        Queue<string> notifications = [];
+        if (pendingNotifications == null) { return; }
+        Queue<string> notifications;
         lock (NotificationSync) {
-            while (PendingNotifications.Count > 0) {
-                notifications.Enqueue(PendingNotifications.Dequeue());
-            }
+            notifications = pendingNotifications;
+            pendingNotifications = null;
         }
-        while (notifications.Count > 0) {
+        while (notifications != null && notifications.Count > 0) {
             UIRealtimeTip.Popup(notifications.Dequeue(), true, 2);
         }
     }

@@ -57,8 +57,8 @@ public static class LegacyProtoMigration {
     };
 
     private static readonly Dictionary<int, int> RecipeIds = new() {
-        [928] = RFE行星内物流交互站, // 1061
-        [929] = RFE星际物流交互站, // 1062
+        [928] = RFE行星内物流交互站, // 1011
+        [929] = RFE星际物流交互站, // 1012
     };
 
     // 仅枚举 v2.2.10 当前无对应物的旧 ID，不用 8000..8999 宽泛范围。
@@ -96,7 +96,8 @@ public static class LegacyProtoMigration {
     /// 导入物品 ID：2.2 存档及独立导入执行当前映射或退休清零，当前格式的 GameData 导入原样返回。
     /// </summary>
     public static int MapItemId(int id) {
-        if (!ShouldMapImportedId) {
+        // 窄区间：仅 2.2 物品 ID 段参与映射，其余 ID 原样返回。
+        if (!ShouldMapImportedId || id < 8001 || id > 8049) {
             return id;
         }
         if (ItemIds.TryGetValue(id, out int mapped)) {
@@ -109,7 +110,8 @@ public static class LegacyProtoMigration {
     /// 导入模型 ID：2.2 存档及独立导入执行当前映射或退休清零，当前格式的 GameData 导入原样返回。
     /// </summary>
     public static int MapModelId(int id) {
-        if (!ShouldMapImportedId) {
+        // 窄区间：仅 2.2 模型 ID 段参与映射，其余 ID 原样返回。
+        if (!ShouldMapImportedId || id < 601 || id > 617) {
             return id;
         }
         if (ModelIds.TryGetValue(id, out int mapped)) {
@@ -122,7 +124,8 @@ public static class LegacyProtoMigration {
     /// 导入配方 ID：2.2 存档及独立导入执行当前映射或退休清零，当前格式的 GameData 导入原样返回。
     /// </summary>
     public static int MapRecipeId(int id) {
-        if (!ShouldMapImportedId) {
+        // 窄区间：仅 2.2 配方 ID 段参与映射，其余 ID 原样返回。
+        if (!ShouldMapImportedId || id < 901 || id > 937) {
             return id;
         }
         if (RecipeIds.TryGetValue(id, out int mapped)) {
@@ -167,7 +170,7 @@ public static class LegacyProtoMigration {
             stream.Position = feDataStart;
             return reader.ReadInt32() is 1 or 2;
         } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
-            or FormatException or DecoderFallbackException) {
+            or FormatException or DecoderFallbackException or ArgumentException or NotSupportedException) {
             LogWarning($"[LegacySave] 无法读取 {saveName}.moddsv 的 FE 版本，已禁用 2.2 物理转换：{ex.Message}");
             return false;
         }
@@ -180,6 +183,21 @@ public static class LegacyProtoMigration {
     [HarmonyPatch(typeof(GameSave), nameof(GameSave.LoadCurrentGame))]
     public static void GameSave_LoadCurrentGame_Prefix(string saveName) {
         migratePendingSave = ReadLegacySaveGeneration(saveName);
+    }
+
+    /// <summary>
+    /// 读档结束时兜底清除 2.2 代际标记：正常退出时 GameData.Import 已消费该标记，
+    /// 异常退出时避免下一次独立导入或新读档误按旧格式转换。
+    /// </summary>
+    /// <param name="__exception">原始读档异常；成功时为 null，仅用于记录未完成的读档。</param>
+    [HarmonyFinalizer]
+    [HarmonyPatch(typeof(GameSave), nameof(GameSave.LoadCurrentGame))]
+    public static void GameSave_LoadCurrentGame_Finalizer(Exception __exception) {
+        // 正常退出时 GameData.Import 的 finalizer 已消费并清除标记；这里无论成功或异常都兜底清除。
+        migratePendingSave = false;
+        if (__exception != null) {
+            LogWarning($"[LegacySave] 读档未能完成，已清除 2.2 代际标记：{__exception.Message}");
+        }
     }
 
     /// <summary>
@@ -347,6 +365,10 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(AssemblerComponent), nameof(AssemblerComponent.Import))]
     public static void AssemblerComponent_Import_Postfix(ref AssemblerComponent __instance) {
+        if (!ShouldMapImportedId) {
+            return;
+        }
+
         int originalRecipeId = __instance.recipeId;
         int mappedRecipeId = MapRecipeId(originalRecipeId);
         if (WasRetiredContent(originalRecipeId, mappedRecipeId)) {
@@ -370,6 +392,10 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(EntityData), nameof(EntityData.Import))]
     public static void EntityData_Import_Postfix(ref EntityData __instance) {
+        if (!ShouldMapImportedId) {
+            return;
+        }
+
         int originalProtoId = __instance.protoId;
         int mappedItemId = MapItemId(originalProtoId);
         if (WasRetiredContent(originalProtoId, mappedItemId)) {
@@ -390,6 +416,10 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(PrebuildData), nameof(PrebuildData.Import))]
     public static void PrebuildData_Import_Postfix(ref PrebuildData __instance) {
+        if (!ShouldMapImportedId) {
+            return;
+        }
+
         int originalProtoId = __instance.protoId;
         int mappedItemId = MapItemId(originalProtoId);
         if (WasRetiredContent(originalProtoId, mappedItemId)) {
@@ -429,6 +459,10 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(StorageComponent), nameof(StorageComponent.Import))]
     public static void StorageComponent_Import_Postfix(StorageComponent __instance) {
+        if (!ShouldMapImportedId) {
+            return;
+        }
+
         if (__instance.grids == null) {
             return;
         }
@@ -443,9 +477,12 @@ public static class LegacyProtoMigration {
                 __instance.grids[i].stackSize = 0;
                 continue;
             }
-            ItemProto item = LDB.items.Select(mappedItemId);
-            if (item != null) {
-                __instance.grids[i].stackSize = item.StackSize;
+            // 只在映射到有效且不同的物品时重查堆叠，避免无用 LDB 查询覆盖存档原值。
+            if (mappedItemId > 0 && mappedItemId != originalItemId) {
+                ItemProto item = LDB.items.Select(mappedItemId);
+                if (item != null) {
+                    __instance.grids[i].stackSize = item.StackSize;
+                }
             }
         }
     }
@@ -453,6 +490,10 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(DeliveryPackage), nameof(DeliveryPackage.Import))]
     public static void DeliveryPackage_Import_Postfix(DeliveryPackage __instance) {
+        if (!ShouldMapImportedId) {
+            return;
+        }
+
         if (__instance.grids == null) {
             return;
         }
@@ -469,9 +510,12 @@ public static class LegacyProtoMigration {
                 __instance.grids[i].stackSize = 0;
                 continue;
             }
-            ItemProto item = LDB.items.Select(mappedItemId);
-            if (item != null) {
-                __instance.grids[i].stackSize = item.StackSize;
+            // 只在映射到有效且不同的物品时重查堆叠，避免无用 LDB 查询覆盖存档原值。
+            if (mappedItemId > 0 && mappedItemId != originalItemId) {
+                ItemProto item = LDB.items.Select(mappedItemId);
+                if (item != null) {
+                    __instance.grids[i].stackSize = item.StackSize;
+                }
             }
         }
     }
@@ -479,6 +523,10 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(StationStore), nameof(StationStore.Import))]
     public static void StationStore_Import_Postfix(ref StationStore __instance) {
+        if (!ShouldMapImportedId) {
+            return;
+        }
+
         int originalItemId = __instance.itemId;
         int mappedItemId = MapItemId(originalItemId);
         __instance.itemId = mappedItemId;
@@ -493,6 +541,10 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(CargoContainer), nameof(CargoContainer.Import))]
     public static void CargoContainer_Import_Postfix(CargoContainer __instance) {
+        if (!ShouldMapImportedId) {
+            return;
+        }
+
         if (__instance.cargoPool == null) {
             return;
         }
@@ -510,6 +562,10 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(TrashObject), nameof(TrashObject.Import))]
     public static void TrashObject_Import_Postfix(ref TrashObject __instance) {
+        if (!ShouldMapImportedId) {
+            return;
+        }
+
         int originalItemId = __instance.item;
         int mappedItemId = MapItemId(originalItemId);
         __instance.item = mappedItemId;
@@ -522,6 +578,10 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(FractionatorComponent), nameof(FractionatorComponent.Import))]
     public static void FractionatorComponent_Import_Postfix(ref FractionatorComponent __instance) {
+        if (!ShouldMapImportedId) {
+            return;
+        }
+
         int originalFluidId = __instance.fluidId;
         int originalProductId = __instance.productId;
         int mappedFluidId = MapItemId(originalFluidId);
@@ -543,6 +603,10 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(InserterComponent), nameof(InserterComponent.Import))]
     public static void InserterComponent_Import_Postfix(ref InserterComponent __instance) {
+        if (!ShouldMapImportedId) {
+            return;
+        }
+
         int originalItemId = __instance.itemId;
         int mappedItemId = MapItemId(originalItemId);
         __instance.filter = MapItemId(__instance.filter);
@@ -557,6 +621,10 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(DispenserComponent), nameof(DispenserComponent.Import))]
     public static void DispenserComponent_Import_Postfix(ref DispenserComponent __instance) {
+        if (!ShouldMapImportedId) {
+            return;
+        }
+
         __instance.filter = MapItemId(__instance.filter);
         if (__instance.holdupPackage == null) {
             __instance.holdupItemCount = 0;
@@ -582,6 +650,10 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(DroneData), nameof(DroneData.Import))]
     public static void DroneData_Import_Postfix(ref DroneData __instance) {
+        if (!ShouldMapImportedId) {
+            return;
+        }
+
         int originalItemId = __instance.itemId;
         int mappedItemId = MapItemId(originalItemId);
         __instance.itemId = mappedItemId;
@@ -594,6 +666,10 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(ShipData), nameof(ShipData.Import))]
     public static void ShipData_Import_Postfix(ref ShipData __instance) {
+        if (!ShouldMapImportedId) {
+            return;
+        }
+
         int originalItemId = __instance.itemId;
         int mappedItemId = MapItemId(originalItemId);
         __instance.itemId = mappedItemId;
@@ -606,6 +682,10 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(CourierData), nameof(CourierData.Import))]
     public static void CourierData_Import_Postfix(ref CourierData __instance) {
+        if (!ShouldMapImportedId) {
+            return;
+        }
+
         int originalItemId = __instance.itemId;
         int mappedItemId = MapItemId(originalItemId);
         __instance.itemId = mappedItemId;
@@ -618,6 +698,10 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(DispenserStore), nameof(DispenserStore.Import))]
     public static void DispenserStore_Import_Postfix(ref DispenserStore __instance) {
+        if (!ShouldMapImportedId) {
+            return;
+        }
+
         int originalItemId = __instance.itemId;
         int mappedItemId = MapItemId(originalItemId);
         __instance.itemId = mappedItemId;
@@ -630,6 +714,10 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(DeliveryLogisticOrder), nameof(DeliveryLogisticOrder.Import))]
     public static void DeliveryLogisticOrder_Import_Postfix(ref DeliveryLogisticOrder __instance) {
+        if (!ShouldMapImportedId) {
+            return;
+        }
+
         int originalItemId = __instance.itemId;
         int mappedItemId = MapItemId(originalItemId);
         __instance.itemId = mappedItemId;
@@ -642,6 +730,10 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(LocalLogisticOrder), nameof(LocalLogisticOrder.Import))]
     public static void LocalLogisticOrder_Import_Postfix(ref LocalLogisticOrder __instance) {
+        if (!ShouldMapImportedId) {
+            return;
+        }
+
         int originalItemId = __instance.itemId;
         int mappedItemId = MapItemId(originalItemId);
         __instance.itemId = mappedItemId;
@@ -654,6 +746,10 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(RemoteLogisticOrder), nameof(RemoteLogisticOrder.Import))]
     public static void RemoteLogisticOrder_Import_Postfix(ref RemoteLogisticOrder __instance) {
+        if (!ShouldMapImportedId) {
+            return;
+        }
+
         int originalItemId = __instance.itemId;
         int mappedItemId = MapItemId(originalItemId);
         __instance.itemId = mappedItemId;

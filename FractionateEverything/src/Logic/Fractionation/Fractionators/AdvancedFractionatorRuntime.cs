@@ -48,6 +48,13 @@ public sealed class AdvancedFractionatorState {
     /// <summary>实例锁内复用的待排空物品键；跨输入与旧食物缓存复用，不写入存档或联机状态。</summary>
     internal readonly List<int> UnprocessedInputIds = [];
 
+    /// <summary>实例锁内复用的生产/消耗统计批量提交缓冲，减少行星级统计数组锁争用；不持久化。</summary>
+    internal readonly List<(int ItemId, int Count)> PendingRegisterBuffer = [];
+
+    /// <summary>按 SelectedRecipeId 缓存的配方引用，避免热路径每帧查表；不持久化。</summary>
+    internal int CachedRecipeId;
+    internal WorldviewRecipe CachedRecipe;
+
     /// <summary>最近半秒实际配对轮数/秒，供产物与营养估算使用；不包含未配对回流。</summary>
     public double ProcessingRate;
 
@@ -161,6 +168,11 @@ public static partial class AdvancedFractionatorRuntime {
     }
 
     private static void ClearAllPlanetStateArrays() {
+        foreach (PlanetAdvancedStateArray stateArray in StateArraysByPlanet.Values) {
+            lock (stateArray.SyncRoot) {
+                stateArray.Buffer = [];
+            }
+        }
         StateArraysByPlanet.Clear();
         Interlocked.Increment(ref stateArrayGeneration);
         cachedStateArray = null;
@@ -190,12 +202,12 @@ public static partial class AdvancedFractionatorRuntime {
     public static AdvancedTowerStatus GetProcessingStatus(AdvancedFractionatorState state) {
         if (state == null) { return AdvancedTowerStatus.AwaitingRecipe; }
         lock (state) {
-            WorldviewRecipe recipe = RecipeManager.GetRecipe(state.SelectedRecipeId);
-            if (recipe == null || !ResearchManager.IsContentUnlocked(recipe.StableId)) {
+            WorldviewRecipe recipe = GetCachedRecipe(state);
+            if (recipe == null || !recipe.IsUnlockedCached) {
                 return AdvancedTowerStatus.AwaitingRecipe;
             }
             if (HasBlockedProduct(state, recipe)) { return AdvancedTowerStatus.ProductOutputBlocked; }
-            if (!CanProcessOutputs(state, recipe)) { return AdvancedTowerStatus.FlowOutputBlocked; }
+            if (!CanProcessFlowOutputs(state, recipe)) { return AdvancedTowerStatus.FlowOutputBlocked; }
             int rounds = GetAvailableRounds(state, recipe);
             if (rounds <= 0) { return AdvancedTowerStatus.MissingInput; }
             return AdvancedTowerStatus.Running;
@@ -325,12 +337,30 @@ public static partial class AdvancedFractionatorRuntime {
             ResetInputFlow(state);
             state.SnapshotDirty = true;
             state.SelectedRecipeId = persistentRecipeId;
+            state.CachedRecipeId = persistentRecipeId;
+            state.CachedRecipe = recipe;
             state.OutputCursor = 0;
             state.FlowOutputCursor = 0;
             fractionator.progress = 0;
-            MirrorVanillaFields(ref fractionator, state, factory.entitySignPool, fractionator.entityId, buildingId);
+            MirrorVanillaFields(ref fractionator, state, recipe, factory.entitySignPool, fractionator.entityId, buildingId);
         }
         return true;
+    }
+
+    private static WorldviewRecipe GetCachedRecipe(AdvancedFractionatorState state) {
+        int recipeId = state.SelectedRecipeId;
+        if (recipeId <= 0) {
+            state.CachedRecipeId = 0;
+            state.CachedRecipe = null;
+            return null;
+        }
+        if (state.CachedRecipeId == recipeId && state.CachedRecipe != null) {
+            return state.CachedRecipe;
+        }
+        WorldviewRecipe recipe = RecipeManager.GetRecipe(recipeId);
+        state.CachedRecipeId = recipeId;
+        state.CachedRecipe = recipe;
+        return recipe;
     }
 
     /// <summary>
@@ -346,22 +376,24 @@ public static partial class AdvancedFractionatorRuntime {
         AdvancedFractionatorState state = GetOrCreateState(factory, fractionator.id);
         if (NebulaMultiplayerModAPI.IsClient) {
             lock (state) {
+                WorldviewRecipe clientRecipe = GetCachedRecipe(state);
                 fractionator.isWorking = state.ProcessingRate > 0d || HasPositiveRate(state.InputRates);
-                MirrorVanillaFields(ref fractionator, state, signPool, entityId, buildingId);
+                MirrorVanillaFields(ref fractionator, state, clientRecipe, signPool, entityId, buildingId);
             }
             return fractionator.isWorking ? 1U : 0U;
         }
 
         lock (state) {
-            WorldviewRecipe recipe = RecipeManager.GetRecipe(state.SelectedRecipeId);
+            WorldviewRecipe selectedRecipe = GetCachedRecipe(state);
+            WorldviewRecipe recipe = selectedRecipe;
             if (recipe == null || recipe.RecipeType != FractionatorTowerCatalog.GetRecipeType(buildingId)
-                || !ResearchManager.IsContentUnlocked(recipe.StableId)) {
+                || !recipe.IsUnlockedCached) {
                 // 暂时不可运行不能抹去玩家选择；恢复目录或研究状态后仍使用同一配方。
                 recipe = null;
             }
 
             CargoTraffic cargoTraffic = factory.cargoTraffic;
-            double cargoRate = GetInputCargoRate(fractionator, cargoTraffic);
+            double cargoRate = GetInputCargoRate(in fractionator, cargoTraffic);
             state.FlowOutputCredit = Math.Min(1d, state.FlowOutputCredit + cargoRate / 60d);
             // 先排产物，再判断本帧是否只能直通；排出使阈值恢复后立即允许正常进料。
             if (fractionator.belt0 > 0 && fractionator.isOutput0) {
@@ -379,7 +411,7 @@ public static partial class AdvancedFractionatorRuntime {
             float durabilityEfficiency = GetDurabilityEfficiency(factory, entityId, state);
             int availableRounds = recipe == null ? 0 : GetAvailableRounds(state, recipe);
             bool canWork = recipe != null && availableRounds > 0 && durabilityEfficiency > 0f
-                && CanProcessOutputs(state, recipe);
+                && !passthrough && CanProcessFlowOutputs(state, recipe);
             int rounds = 0;
             int successfulRounds = 0;
             int readyRounds = AdvanceInputFlows(state, recipe, durabilityEfficiency, cargoRate, passthrough);
@@ -398,7 +430,7 @@ public static partial class AdvancedFractionatorRuntime {
             if (!canWork) { ConsumeFoodEnergy(state, IdleFoodEnergyPerSecond / 60d, consumeRegister); }
             EnsureDigestingFood(state, consumeRegister);
             ApplyDigestionDurability(factory, entityId, state);
-            MirrorVanillaFields(ref fractionator, state, signPool, entityId, buildingId);
+            MirrorVanillaFields(ref fractionator, state, selectedRecipe, signPool, entityId, buildingId);
             return fractionator.isWorking ? 1U : 0U;
         }
     }
@@ -527,6 +559,8 @@ public static partial class AdvancedFractionatorRuntime {
         }
         int failedCount = rounds - successCount;
         int consumedMain = 0;
+        List<(int ItemId, int Count)> pendingRegister = state.PendingRegisterBuffer;
+        pendingRegister.Clear();
 
         foreach (WorldviewRecipeInput input in recipe.InputArray) {
             if (input.ConsumeProbability >= 0.9999f) {
@@ -537,12 +571,12 @@ public static partial class AdvancedFractionatorRuntime {
                 if (failedOutput > 0) {
                     AddCount(state.FlowOutputs, input.ItemId, failedOutput);
                     AddCount(state.FlowOutputInc, input.ItemId,
-                        removed <= 0 ? 0 : removedInc * failedOutput / removed);
+                        removed <= 0 ? 0 : (int)((long)removedInc * failedOutput / removed));
                 }
                 int consumed = successCount * input.Count;
                 consumedMain += consumed;
                 if (consumed > 0) {
-                    lock (consumeRegister) { consumeRegister[input.ItemId] += consumed; }
+                    pendingRegister.Add((input.ItemId, consumed));
                     AbilityTasks.RecordMaterialUse(input.ItemId, consumed);
                 }
             } else {
@@ -552,10 +586,19 @@ public static partial class AdvancedFractionatorRuntime {
                 consumed = Math.Min(consumed, GetCount(state.Inputs, input.ItemId));
                 if (consumed > 0) {
                     TakeInput(state, input.ItemId, consumed);
-                    lock (consumeRegister) { consumeRegister[input.ItemId] += consumed; }
+                    pendingRegister.Add((input.ItemId, consumed));
                     AbilityTasks.RecordMaterialUse(input.ItemId, consumed);
                 }
             }
+        }
+        if (pendingRegister.Count > 0) {
+            lock (consumeRegister) {
+                for (int i = 0; i < pendingRegister.Count; i++) {
+                    var entry = pendingRegister[i];
+                    consumeRegister[entry.ItemId] += entry.Count;
+                }
+            }
+            pendingRegister.Clear();
         }
 
         ConsumeFoodEnergy(state, consumedMain, consumeRegister);
@@ -563,22 +606,32 @@ public static partial class AdvancedFractionatorRuntime {
             return 0;
         }
 
-        AbilityTasks.Record("Production", consumedMain);
-        AbilityTasks.Record(recipe.Kind switch {
+        string abilityKey = recipe.Kind switch {
             WorldviewRecipeKind.Replacement => "Conversion",
             WorldviewRecipeKind.TowerCultivation => "Cultivation",
             WorldviewRecipeKind.EmbryoBreeding => "Breeding",
-            _ => "Mineral",
-        }, successCount);
+            _ => null,
+        };
+        if (abilityKey != null) {
+            AbilityTasks.Record(abilityKey, successCount);
+        }
         if (recipe.Kind == WorldviewRecipeKind.Replacement) {
-            // 每次成功独立抽一个候选，不能把每项期望值都当作本轮必出。
-            lock (productRegister) {
-                for (int i = 0; i < successCount; i++) {
-                    WorldviewRecipeOutput output = recipe.SelectOutput(ref seed);
-                    int count = WorldviewRecipe.RollExpected(ref seed, recipe.GetOutputPerSuccess(output));
-                    AddCount(state.Products, output.ItemId, count);
-                    productRegister[output.ItemId] += count;
+            // 每次成功独立抽一个候选；先在行星锁外完成抽选与状态写入，再一次性批量登记统计。
+            for (int i = 0; i < successCount; i++) {
+                WorldviewRecipeOutput output = recipe.SelectOutput(ref seed);
+                int count = WorldviewRecipe.RollExpected(ref seed, recipe.GetOutputPerSuccess(output));
+                if (count <= 0) { continue; }
+                AddCount(state.Products, output.ItemId, count);
+                pendingRegister.Add((output.ItemId, count));
+            }
+            if (pendingRegister.Count > 0) {
+                lock (productRegister) {
+                    for (int i = 0; i < pendingRegister.Count; i++) {
+                        var entry = pendingRegister[i];
+                        productRegister[entry.ItemId] += entry.Count;
+                    }
                 }
+                pendingRegister.Clear();
             }
             return successCount;
         }
@@ -589,10 +642,19 @@ public static partial class AdvancedFractionatorRuntime {
                 continue;
             }
             AddCount(state.Products, output.ItemId, outputCount);
-            lock (productRegister) { productRegister[output.ItemId] += outputCount; }
+            pendingRegister.Add((output.ItemId, outputCount));
             if (FractionatorTowerCatalog.IsAdvancedTower(output.ItemId)) {
                 ResearchManager.NotifyAdvancedTowerObtained(output.ItemId);
             }
+        }
+        if (pendingRegister.Count > 0) {
+            lock (productRegister) {
+                for (int i = 0; i < pendingRegister.Count; i++) {
+                    var entry = pendingRegister[i];
+                    productRegister[entry.ItemId] += entry.Count;
+                }
+            }
+            pendingRegister.Clear();
         }
         return successCount;
     }
@@ -620,16 +682,30 @@ public static partial class AdvancedFractionatorRuntime {
     /// <param name="count">取出件数。</param>
     /// <returns>取出的增产点。</returns>
     private static int TakeInput(AdvancedFractionatorState state, int itemId, int count) {
-        int before = GetCount(state.Inputs, itemId);
-        int inc = TakeCount(state.Inputs, state.InputInc, itemId, count);
-        int remaining = GetCount(state.Inputs, itemId);
-        if (state.InputProgress.TryGetValue(itemId, out double progress)) {
-            if (remaining <= 0) { state.InputProgress.Remove(itemId); }
-            else { state.InputProgress[itemId] = Math.Min(remaining, Math.Max(0d, progress - (before - remaining))); }
+        if (!state.Inputs.TryGetValue(itemId, out int before) || before <= 0 || count <= 0) {
+            return 0;
         }
-        if (remaining <= 0) { state.InputCargo.Remove(itemId); }
-        else if (state.InputCargo.TryGetValue(itemId, out double cargo) && before > 0) {
-            state.InputCargo[itemId] = cargo * remaining / before;
+        int taken = Math.Min(before, count);
+        int remaining = before - taken;
+        int inc = 0;
+        if (state.InputInc.TryGetValue(itemId, out int totalInc) && totalInc > 0) {
+            inc = (int)((long)totalInc * taken / before);
+            int remainingInc = totalInc - inc;
+            if (remainingInc <= 0) { state.InputInc.Remove(itemId); }
+            else { state.InputInc[itemId] = remainingInc; }
+        }
+        if (remaining <= 0) {
+            state.Inputs.Remove(itemId);
+            state.InputProgress.Remove(itemId);
+            state.InputCargo.Remove(itemId);
+        } else {
+            state.Inputs[itemId] = remaining;
+            if (state.InputProgress.TryGetValue(itemId, out double progress)) {
+                state.InputProgress[itemId] = Math.Min(remaining, Math.Max(0d, progress - taken));
+            }
+            if (state.InputCargo.TryGetValue(itemId, out double cargo)) {
+                state.InputCargo[itemId] = cargo * remaining / before;
+            }
         }
         return inc;
     }
@@ -647,17 +723,15 @@ public static partial class AdvancedFractionatorRuntime {
         return rounds == int.MaxValue ? 0 : Math.Max(0, rounds);
     }
 
-    /// <summary>在本帧结算前检查各输出当前量；满足阈值即可完整结算，不预留本批结果空间。</summary>
-    /// <param name="state">调用方已持有实例锁的缓存。</param>
-    /// <param name="recipe">当前生产配方。</param>
-    /// <returns>全部主料回流和产物均低于各自阈值时为true。</returns>
-    private static bool CanProcessOutputs(AdvancedFractionatorState state, WorldviewRecipe recipe) {
+    /// <summary>在本帧结算前检查主料流动输出当前量（产物阈值已由调用方复用 passthrough 校验）。</summary>
+    private static bool CanProcessFlowOutputs(AdvancedFractionatorState state, WorldviewRecipe recipe) {
+        if (state.FlowOutputs.Count == 0) { return true; }
         foreach (WorldviewRecipeInput input in recipe.InputArray) {
             if (input.ConsumeProbability >= 0.9999f && GetCount(state.FlowOutputs, input.ItemId) >= OutputCapacity) {
                 return false;
             }
         }
-        return !HasBlockedProduct(state, recipe);
+        return true;
     }
 
     /// <summary>判断当前配方是否有产物达到阈值；与反应停止及输入直通共用。</summary>
@@ -665,6 +739,7 @@ public static partial class AdvancedFractionatorRuntime {
     /// <param name="recipe">当前生产配方。</param>
     /// <returns>任一产物达到或超过阈值时为true。</returns>
     private static bool HasBlockedProduct(AdvancedFractionatorState state, WorldviewRecipe recipe) {
+        if (state.Products.Count == 0) { return false; }
         foreach (WorldviewRecipeOutput output in recipe.ProductArray) {
             if (GetCount(state.Products, output.ItemId) >= OutputCapacity) { return true; }
         }
@@ -810,10 +885,14 @@ public static partial class AdvancedFractionatorRuntime {
         }
         int combatStatId = factory.entityPool[entityId].combatStatId;
         if (combatStatId > 0) {
-            lock (combatStats) {
-                combatStatId = factory.entityPool[entityId].combatStatId;
-                if (combatStatId > 0 && combatStatId < combatStats.buffer.Length) {
-                    combatStats.buffer[combatStatId].hpRecover = 0;
+            // 原型已将 HpRecover 设为 0；先无锁检查非零，避免每帧 60Hz 争抢全星系共享 combatStats 锁。
+            CombatStat[] buffer = combatStats.buffer;
+            if (buffer != null && combatStatId < buffer.Length && buffer[combatStatId].hpRecover != 0) {
+                lock (combatStats) {
+                    combatStatId = factory.entityPool[entityId].combatStatId;
+                    if (combatStatId > 0 && combatStatId < combatStats.buffer.Length) {
+                        combatStats.buffer[combatStatId].hpRecover = 0;
+                    }
                 }
             }
         }
@@ -838,8 +917,11 @@ public static partial class AdvancedFractionatorRuntime {
 
         // _fractionator_parallel 多线程同时触发断粮扣血时，GetCombatStat 可能扩容 DataPool<CombatStat>，须加锁串行化。
         lock (combatStats) {
-            skillSystem.GetCombatStat(ref target);
             combatStatId = factory.entityPool[entityId].combatStatId;
+            if (combatStatId <= 0) {
+                skillSystem.GetCombatStat(ref target);
+                combatStatId = factory.entityPool[entityId].combatStatId;
+            }
             if (combatStatId <= 0 || combatStatId >= combatStats.buffer.Length) {
                 return;
             }
@@ -856,8 +938,7 @@ public static partial class AdvancedFractionatorRuntime {
     }
 
     private static void MirrorVanillaFields(ref FractionatorComponent fractionator,
-        AdvancedFractionatorState state, SignData[] signPool, int entityId, int buildingId) {
-        WorldviewRecipe recipe = RecipeManager.GetRecipe(state.SelectedRecipeId);
+        AdvancedFractionatorState state, WorldviewRecipe recipe, SignData[] signPool, int entityId, int buildingId) {
         int inputItemId = recipe?.PrimaryInputId ?? 0;
         int productItemId = recipe?.PrimaryProductId ?? 0;
         double progress = recipe == null ? 0d : 1d;
@@ -870,14 +951,14 @@ public static partial class AdvancedFractionatorRuntime {
         }
         fractionator.progress = (int)(progress * ProgressPerRound);
         fractionator.fluidId = inputItemId;
-        fractionator.fluidInputCount = GetCount(state.Inputs, inputItemId);
-        fractionator.fluidInputInc = GetCount(state.InputInc, inputItemId);
-        fractionator.fluidInputCargoCount = state.InputCargo.TryGetValue(inputItemId, out double cargo) ? (float)cargo : 0f;
+        fractionator.fluidInputCount = inputItemId > 0 ? GetCount(state.Inputs, inputItemId) : 0;
+        fractionator.fluidInputInc = inputItemId > 0 ? GetCount(state.InputInc, inputItemId) : 0;
+        fractionator.fluidInputCargoCount = inputItemId > 0 && state.InputCargo.TryGetValue(inputItemId, out double cargo) ? (float)cargo : 0f;
         fractionator.fluidInputMax = InputCapacity;
-        fractionator.fluidOutputCount = SumCounts(state.FlowOutputs);
-        fractionator.fluidOutputInc = SumCounts(state.FlowOutputInc);
+        fractionator.fluidOutputCount = state.FlowOutputs.Count > 0 ? SumCounts(state.FlowOutputs) : 0;
+        fractionator.fluidOutputInc = state.FlowOutputInc.Count > 0 ? SumCounts(state.FlowOutputInc) : 0;
         fractionator.productId = productItemId;
-        fractionator.productOutputCount = GetCount(state.Products, productItemId);
+        fractionator.productOutputCount = productItemId > 0 ? GetCount(state.Products, productItemId) : 0;
         fractionator.productOutputMax = GetProductCapacity(recipe,
             recipe != null && recipe.ProductArray.Length > 0 ? recipe.ProductArray[0] : null);
         fractionator.produceProb = recipe == null

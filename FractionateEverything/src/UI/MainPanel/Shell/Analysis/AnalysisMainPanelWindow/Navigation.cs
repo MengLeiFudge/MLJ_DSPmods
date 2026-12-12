@@ -9,7 +9,6 @@ namespace FE.UI.MainPanel.Shell.Analysis;
 /// </summary>
 public partial class AnalysisMainPanelWindow {
     private void ConfigureTopCategoryButtons() {
-        topCategoryButtons.Clear();
         var categories = MainWindow.AnalysisPageCategories;
         if (categories.Count == 0) return;
 
@@ -55,24 +54,26 @@ public partial class AnalysisMainPanelWindow {
         UpdateTopCategoryHighlights();
     }
 
+    /// <summary>
+    /// 复用已有的顶部按钮池，只在容量不足时按模板补建，窗口重新打开时不再销毁重建。
+    /// </summary>
     private void EnsureTopCategoryButtonCapacity(int requiredCount) {
         UIButton template = nativeTopCategoryTemplateButton;
         if (template == null || headerCategoryHost == null) {
             return;
         }
 
-        Transform[] allTransforms = transform.GetComponentsInChildren<Transform>(true);
-        for (int i = 0; i < allTransforms.Length; i++) {
-            Transform child = allTransforms[i];
-            if (child != null && child.name.StartsWith("analysis-top-category-clone-", StringComparison.Ordinal)) {
-                Destroy(child.gameObject);
+        for (int i = topCategoryButtons.Count - 1; i >= 0; i--) {
+            UIButton button = topCategoryButtons[i];
+            if (button == null) {
+                if (!ReferenceEquals(button, null)) { uiButtonClickHandlers.Remove(button); }
+                topCategoryButtons.RemoveAt(i);
             }
         }
 
-        for (int i = 0; i < requiredCount; i++) {
+        while (topCategoryButtons.Count < requiredCount) {
             UIButton button = Instantiate(template, headerCategoryHost);
-            button.name = $"analysis-top-category-clone-{i}";
-
+            button.name = $"analysis-top-category-clone-{topCategoryButtons.Count}";
             topCategoryButtons.Add(button);
         }
 
@@ -338,16 +339,31 @@ public partial class AnalysisMainPanelWindow {
                 Vector2.zero, Vector2.one);
             RectTransform designRoot = GetOrCreateDesignRoot(currentPageContent);
             pageDef.CreateUI(this, designRoot);
-
-            HideNestedNavigationInContent(currentPageContent);
         } else {
             currentPageContent = existing as RectTransform;
         }
 
         if (currentPageContent != null) {
-            HideNestedNavigationInContent(currentPageContent);
-            currentPageHiddenNavigationLanguageIndex = Localization.CurrentLanguageIndex;
+            EnsurePageNavigationSanitized(currentPageContent);
             currentPageContent.gameObject.SetActive(true);
         }
+    }
+
+    /// <summary>
+    /// 已构建页面只在首次显示或语言变化后扫描内部导航元素，切换页面时不再递归重扫。
+    /// </summary>
+    private void EnsurePageNavigationSanitized(RectTransform pageContent) {
+        if (pageContent == null) {
+            return;
+        }
+
+        int languageIndex = Localization.CurrentLanguageIndex;
+        if (sanitizedPageLanguageIndex.TryGetValue(pageContent, out int sanitizedIndex)
+            && sanitizedIndex == languageIndex) {
+            return;
+        }
+
+        HideNestedNavigationInContent(pageContent);
+        sanitizedPageLanguageIndex[pageContent] = languageIndex;
     }
 }

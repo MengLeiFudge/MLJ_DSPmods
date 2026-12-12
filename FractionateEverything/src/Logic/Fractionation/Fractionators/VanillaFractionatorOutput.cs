@@ -91,32 +91,34 @@ public static partial class ProcessManager {
         if (path == null || itemId <= 0 || count <= 0) {
             return 0;
         }
-        // 带头状态只用来估算可叠数量；真正写入时 TryUpdateItemAtHeadAndFillBlank 会在锁内重新校验。
-        int room = maxStack;
-        if (path.TestBlankAtHead() < 0) {
-            int cargoId = path.GetCargoIdAtIndex(0, 10);
-            if (cargoId < 0 || cargoId >= path.cargoContainer.cargoPool.Length) {
+        // 在单次路径锁内完成带头检查与写入，避免并发线程在检查与写入之间修改带头导致竞态与重复加锁。
+        lock (path.buffer) {
+            int room = maxStack;
+            if (path.TestBlankAtHead() < 0) {
+                int cargoId = path.GetCargoIdAtIndex(0, 10);
+                if (cargoId < 0 || cargoId >= path.cargoContainer.cargoPool.Length) {
+                    return 0;
+                }
+                Cargo headCargo = path.cargoContainer.cargoPool[cargoId];
+                if (headCargo.item != itemId) {
+                    return 0;
+                }
+                room = maxStack - headCargo.stack;
+            }
+            int moved = Math.Min(Math.Min(count, room), byte.MaxValue);
+            if (moved <= 0) {
                 return 0;
             }
-            Cargo headCargo = path.cargoContainer.cargoPool[cargoId];
-            if (headCargo.item != itemId) {
+            int remainingCount = count;
+            int remainingInc = Math.Max(0, inc);
+            int splitInc = remainingInc > 0 ? split_inc(ref remainingCount, ref remainingInc, moved) : 0;
+            // 货物增产点是 byte，超出部分留在塔内，避免账面扣减多于实际随物品离开的数量。
+            byte cargoInc = (byte)Math.Min(byte.MaxValue, splitInc);
+            if (!path.TryUpdateItemAtHeadAndFillBlank(itemId, maxStack, (byte)moved, cargoInc)) {
                 return 0;
             }
-            room = maxStack - headCargo.stack;
+            movedInc = cargoInc;
+            return moved;
         }
-        int moved = Math.Min(Math.Min(count, room), byte.MaxValue);
-        if (moved <= 0) {
-            return 0;
-        }
-        int remainingCount = count;
-        int remainingInc = Math.Max(0, inc);
-        int splitInc = remainingInc > 0 ? split_inc(ref remainingCount, ref remainingInc, moved) : 0;
-        // 货物增产点是 byte，超出部分留在塔内，避免账面扣减多于实际随物品离开的数量。
-        byte cargoInc = (byte)Math.Min(byte.MaxValue, splitInc);
-        if (!path.TryUpdateItemAtHeadAndFillBlank(itemId, maxStack, (byte)moved, cargoInc)) {
-            return 0;
-        }
-        movedInc = cargoInc;
-        return moved;
     }
 }

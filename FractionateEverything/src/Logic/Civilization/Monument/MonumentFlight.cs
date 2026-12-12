@@ -66,6 +66,7 @@ internal static class MonumentFlight {
     [HarmonyPrefix]
     [HarmonyPatch(typeof(DysonSwarm), nameof(DysonSwarm.BulletGameTick))]
     private static void ArriveSails(DysonSwarm __instance) {
+        if (__instance?.starData == null || !MonumentManager.IsMonumentStar(__instance.starData.id)) { return; }
         for (int i = 1; i < __instance.bulletCursor; i++) {
             ref SailBullet bullet = ref __instance.bulletPool[i];
             if (bullet.id != i || bullet.state >= 0 || bullet.t + 1f / 60f < bullet.maxt) { continue; }

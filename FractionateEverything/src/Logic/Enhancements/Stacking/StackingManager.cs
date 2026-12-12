@@ -75,6 +75,9 @@ public static class StackingManager {
         ? 4.0 / Math.Max(1, cachedCurrentMaxStack)
         : 1.0;
 
+    public static volatile int CachedCompatibleMaxStack4 = BaseUnlockedMaxStack;
+    public static volatile int CachedLabTransferLimit = 5;
+
     public static int GetFractionatorMaxStack() => cachedCurrentMaxStack;
 
     public static int GetLogisticStationMaxStack() => cachedIsUnlocked
@@ -99,6 +102,9 @@ public static class StackingManager {
             : StationResearchStack;
         // 先更新层数再发布解锁标记，保证无锁读取不会读到已解锁但层数仍为 1 的瞬态。
         cachedCurrentMaxStack = stack;
+        int compatible4 = unlocked ? Math.Max(BaseUnlockedMaxStack, stack) : BaseUnlockedMaxStack;
+        CachedCompatibleMaxStack4 = compatible4;
+        CachedLabTransferLimit = Math.Max(5, (5 * compatible4 + 3) / 4);
         cachedIsUnlocked = unlocked;
     }
 
@@ -134,8 +140,11 @@ public static class StackingManager {
         configuredMaxStack = LockedMaxStack;
         cachedIsUnlocked = false;
         cachedCurrentMaxStack = LockedMaxStack;
+        CachedCompatibleMaxStack4 = BaseUnlockedMaxStack;
+        CachedLabTransferLimit = 5;
         lastSyncedStack = -1;
         lastSyncedUnlocked = false;
+        MonitorStackPatch.ClearWideSampleCaches();
     }
 
     private static int ClampConfiguredMaxStack(int stack) {
@@ -180,6 +189,6 @@ public static class StackingManager {
     private static void RefreshStackDependents() {
         ProcessManager.RefreshFractionatorRuntimeConfig();
         FractionatorManager.SetFractionatorCacheSize();
-        FE.Logic.Enhancements.VanillaRecipes.VanillaRecipeManager.SyncRuntimeStateAfterImport();
+        FE.Logic.Enhancements.VanillaRecipes.VanillaRecipeManager.RefreshComputedTimes();
     }
 }
