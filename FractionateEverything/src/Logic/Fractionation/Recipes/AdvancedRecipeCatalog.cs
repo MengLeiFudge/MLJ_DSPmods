@@ -40,6 +40,7 @@ public static class AdvancedRecipeCatalog {
                 WorldviewRecipeKind.Replacement => "FE.AdvancedRecipe.ConversionDescription",
                 WorldviewRecipeKind.TowerCultivation => "FE.Recipe.CultivationDescription",
                 WorldviewRecipeKind.EmbryoBreeding => "FE.Recipe.BreedingDescription",
+                WorldviewRecipeKind.TowerConvergence => "FE.Recipe.ConvergenceDescription",
                 _ => recipe.ContainsInput(IFE记忆源点) ? "FE.Recipe.MemoryDescription" : "FE.Recipe.CatalysisDescription",
             };
             row += (column - 1) / 14;
@@ -130,6 +131,7 @@ public static class AdvancedRecipeCatalog {
         >= 30111 and <= 30117 => RFE高级矿物扩展展示起始 + persistentId - 30111,
         >= 30201 and <= 30203 => RFE高级培育展示起始 + persistentId - 30201,
         >= 30211 and <= 30213 => RFE高级繁育展示起始 + persistentId - 30211,
+        30221 => RFE三塔归源展示,
         >= 30301 and <= 30329 => RFE高级转化展示起始 + persistentId - 30301,
         >= 399999 and < 412000 => FE.Logic.Civilization.Monument.MonumentCatalog.GetRecipeProtoId(persistentId),
         _ => 0,

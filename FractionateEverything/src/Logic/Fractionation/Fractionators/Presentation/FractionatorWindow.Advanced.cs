@@ -4,6 +4,7 @@ using CommonAPI.Systems;
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
 using FE.Logic.Fractionation.Recipes;
+using FE.UI.Controls;
 using FE.UI.Foundation;
 using HarmonyLib;
 using UnityEngine;
@@ -18,11 +19,12 @@ namespace FE.Logic.Fractionation.Fractionators.Presentation;
 /// <summary>基础塔与高级塔共用固定网格，按真实缓存展示输入、流出与产物。</summary>
 public static partial class FractionatorWindow {
     private const float WindowWidth = 510f;
-    private const float WindowHeight = 448f;
+    private const float WindowHeight = 474f;
     private const int VisibleSlots = 4;
     private const float RateDisplayInterval = 0.5f;
     private const int RateSampleCount = 4;
     private static RectTransform advancedRoot;
+    private static MyCheckBox fullStackOutputCheckBox;
     private static UIFractionatorWindow advancedSlotTemplate;
     private static ProductSlot advancedRecipeSlot;
     private static ProductSlot advancedFoodSlot;
@@ -167,6 +169,18 @@ public static partial class FractionatorWindow {
         advancedProducts = CreateAdvancedSection(new Rect(18f, 266f, WindowWidth - 36f, 110f), ProductSlotKind.Main);
         advancedFlowArrows = CreateAdvancedArrows(vanillaWindow, false, new Vector2(WindowWidth / 2f, -230f));
         advancedProductArrows = CreateAdvancedArrows(vanillaWindow, true, new Vector2(WindowWidth / 2f, -258f));
+        MyCheckBox.InitBaseObject();
+        fullStackOutputCheckBox = MyCheckBox.CreateCheckBox(24f, 396f, advancedRoot, true,
+            "FE.Tower.RequireFullStackOutput", 14).WithSmallerBox(18f);
+        UiTextStyle.Apply(fullStackOutputCheckBox.labelText, UiTextTone.Body);
+        UIButton button = fullStackOutputCheckBox.uiButton;
+        button.tips.type = UIButton.ItemTipType.Other;
+        button.tips.topLevel = true;
+        button.tips.corner = 2;
+        button.tips.tipTitle = "FE.Tower.RequireFullStackOutput".Translate();
+        button.tips.tipText = "FE.Tower.RequireFullStackOutputTip".Translate();
+        button.UpdateTip();
+        fullStackOutputCheckBox.OnChecked += OnFullStackOutputChecked;
     }
 
     private static AdvancedSection CreateAdvancedSection(Rect bounds, ProductSlotKind kind) {
@@ -338,6 +352,19 @@ public static partial class FractionatorWindow {
         advancedFoodRate.gameObject.SetActive(advanced);
         advancedFoodRemaining.gameObject.SetActive(advanced);
         if (!advanced) { advancedDiscardHint.gameObject.SetActive(false); }
+    }
+
+    private static void OnFullStackOutputChecked() {
+        UIFractionatorWindow src = sourceWindow;
+        PlanetFactory factory = src?.factory;
+        FractionatorComponent[] pool = factory?.factorySystem?.fractionatorPool;
+        if (src?.active != true || pool == null || src.fractionatorId <= 0 || src.fractionatorId >= pool.Length) {
+            return;
+        }
+        ref FractionatorComponent fractionator = ref pool[src.fractionatorId];
+        if (fractionator.id != src.fractionatorId) { return; }
+        AdvancedRecipeSelectionSync.SetRequireFullStackAndSync(factory, fractionator.entityId,
+            fullStackOutputCheckBox.Checked, manual: true);
     }
 
     private static void OpenAdvancedPicker() {
@@ -831,7 +858,10 @@ public static partial class FractionatorWindow {
         double fullRate = MaxBeltSpeed * stack;
         bool available = recipe != null && RecipeAvailabilityStore.IsAvailable(recipe);
         int avgInc = fractionator.fluidInputCount > 0 ? fractionator.fluidInputInc / fractionator.fluidInputCount : 0;
-        float success = available ? Math.Min(1f, recipe.SuccessRatio * (1f + (float)MaxTableMilli(avgInc))) : 0f;
+        float pointsBonus = (float)MaxTableMilli(avgInc);
+        float success = !available ? 0f : recipe is WorldviewRecipe worldview
+            ? worldview.GetBasicSuccessProbability(pointsBonus)
+            : Math.Min(1f, recipe.SuccessRatio * (1f + pointsBonus));
         for (int i = 0; i < VisibleSlots; i++) {
             int inputId = i == 0 ? fractionator.fluidId : 0;
             RenderAdvancedSlot(advancedInputs.Slots[i], inputId, i == 0 ? fractionator.fluidInputCount : 0,

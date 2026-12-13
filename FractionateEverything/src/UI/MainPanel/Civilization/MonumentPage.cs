@@ -16,6 +16,7 @@ public sealed class MonumentPage : CardBrowserPage {
     protected override IReadOnlyList<PageCard> ReadCards() {
         var state = MonumentManager.Snapshot();
         var detail = new StringBuilder("FE.Monument.Guide".Translate());
+        detail.AppendLine().AppendLine().Append("FE.Monument.StarWeightRules".Translate());
         detail.AppendLine().AppendLine().AppendFormat("FE.Monument.Status".Translate(), state.Structure, state.Growth,
             state.Progress, state.Cost, state.Sets, state.Rate, MetadataExtraction.ExternalMultiplier);
         detail.AppendLine().AppendLine();
@@ -30,6 +31,9 @@ public sealed class MonumentPage : CardBrowserPage {
                 Progress = state.Cost > 0 ? (float)(state.Progress / state.Cost) : 0,
             },
         };
+        foreach (MonumentStarSnapshot star in MonumentManager.GetStarSnapshots()) {
+            cards.Add(BuildStarCard(star));
+        }
         foreach (var entry in MetadataExtraction.Snapshot()) {
             if (LDB.items.Select(entry.MatrixId) is not ItemProto matrix) { continue; }
             cards.Add(new PageCard {
@@ -41,5 +45,25 @@ public sealed class MonumentPage : CardBrowserPage {
             });
         }
         return cards;
+    }
+
+    private static PageCard BuildStarCard(MonumentStarSnapshot star) {
+        long structureCapacity = star.Structures * 10L;
+        string bottleneck = star.BottleneckMatrixId == 0 ? "FE.Monument.StructureBottleneck".Translate()
+            : LDB.items.Select(star.BottleneckMatrixId)?.name ?? "?";
+        string status = string.Format("FE.Monument.StarStatus".Translate(), star.EffectiveSets, star.CrystalRatePerMinute);
+        string bottleneckLine = string.Format("FE.Monument.StarBottleneck".Translate(), bottleneck, star.BottleneckCount);
+        string structures = string.Format("FE.Monument.StarStructureCapacity".Translate(), star.Structures, structureCapacity);
+        var detail = new StringBuilder(status).Append("  ·  ").AppendLine(bottleneckLine.WithColor(Orange)).AppendLine()
+            .AppendLine(star.BottleneckMatrixId == 0 ? structures.WithColor(Orange) : structures);
+        foreach (var pair in star.SailCounts) {
+            string matrix = LDB.items.Select(pair.Key)?.name ?? "?";
+            string line = string.Format("FE.Monument.MatrixCount".Translate(), matrix, pair.Value);
+            detail.AppendLine(pair.Value == star.BottleneckCount ? line.WithColor(Orange) : line);
+        }
+        return new PageCard {
+            Key = $"star:{star.StarId}", Title = $"{star.StarName}  {star.StarWeight:0}×", ItemId = IFE丰碑火箭,
+            Status = status + "  ·  " + bottleneck, Detail = detail.ToString(), DetailItems = [IFE丰碑火箭, IFE丰碑结晶],
+        };
     }
 }

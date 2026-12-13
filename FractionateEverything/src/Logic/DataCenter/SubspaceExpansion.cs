@@ -3,6 +3,7 @@ using System.IO;
 using System.Threading;
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
+using FE.Logic.Civilization.Relics;
 using FE.Logic.Items;
 using static FE.Utils.Utils;
 
@@ -24,28 +25,50 @@ public static class SubspaceExpansion {
     /// <summary>自动入库超额物料的不可逆价值累计；每分钟折算一次永久扩容。</summary>
     private static double overflowValue;
     private static double overflowGain;
-    private static double cachedCapacityScale = 1d;
+    private static double cachedBaseScale = 1d;
     private static long lastSecond = long.MinValue;
     private static bool snapshotDirty;
 
-    /// <summary>当前永久容量倍率，初始为1，停供不会下降；热路径无锁读取避免与库存锁嵌套。</summary>
-    public static double CapacityScale => Volatile.Read(ref cachedCapacityScale);
+    /// <summary>当前永久容量倍率，含已收集遗物的倍率；库存热路径无锁读取。</summary>
+    public static double CapacityScale => Math.Min(MaximumScale,
+        Volatile.Read(ref cachedBaseScale) * RelicBonuses.SubspaceCapacityMultiplier);
 
-    private static double GetScaleUnsafe() {
+    private static double GetBaseScaleUnsafe() {
         double scale = 1d + overflowGain;
         foreach (double gain in Gains) { scale += gain; }
-        return Math.Min(MaximumScale, scale);
+        return scale;
     }
 
-    private static void PublishScaleUnsafe() => Volatile.Write(ref cachedCapacityScale, GetScaleUnsafe());
+    private static void PublishScaleUnsafe() => Volatile.Write(ref cachedBaseScale, GetBaseScaleUnsafe());
 
     /// <summary>仅登记已从自动来源扣除的超额物料价值；不生成任何可提取实体。</summary>
     internal static void AddOverflowValue(double value) {
         if (value <= 0d || double.IsNaN(value) || double.IsInfinity(value)) { return; }
         lock (Sync) {
-            overflowValue = Math.Min(double.MaxValue - value, overflowValue) + value;
-            snapshotDirty = true;
+            AccumulateOverflowUnsafe(value);
         }
+    }
+
+    /// <summary>主机收到探索扩容脉冲时立即累加溢出价值并发布容量倍率。</summary>
+    public static void AddOverflowPulse(double value) {
+        if (NebulaMultiplayerModAPI.IsClient || value <= 0d || double.IsNaN(value) || double.IsInfinity(value)) { return; }
+        lock (Sync) {
+            if (GrowthTechnologyManager.UltimateCapacity) { return; }
+            AccumulateOverflowUnsafe(value);
+            RefreshOverflowGainUnsafe();
+            PublishScaleUnsafe();
+        }
+    }
+
+    private static void AccumulateOverflowUnsafe(double value) {
+        overflowValue = Math.Min(double.MaxValue - value, overflowValue) + value;
+        snapshotDirty = true;
+    }
+
+    private static void RefreshOverflowGainUnsafe() {
+        double gain = Math.Min(MaximumScale - 1d, Math.Sqrt(1d + overflowValue / 100000000d) - 1d);
+        snapshotDirty |= gain != overflowGain;
+        overflowGain = gain;
     }
 
     /// <summary>是否已达到终极仓储任务要求的累计容量。</summary>
@@ -90,7 +113,7 @@ public static class SubspaceExpansion {
     /// <param name="stage">已经通过资格检查的矩阵档位，范围0～5。</param>
     /// <returns>本档剩余供料空间。</returns>
     private static int GetSupplyRoomUnsafe(int stage) =>
-        GetScaleUnsafe() >= MaximumScale ? 0 : SupplyLimit - Supplies[stage];
+        CapacityScale >= MaximumScale ? 0 : SupplyLimit - Supplies[stage];
 
     /// <summary>每秒并行消费各档供料，各自积分；每分钟更新溢出贡献，不补算离线时间。</summary>
     /// <param name="gameTick">60刻每秒的原版游戏时钟。</param>
@@ -102,12 +125,10 @@ public static class SubspaceExpansion {
             bool minuteChanged = lastSecond == long.MinValue || second / 60L != lastSecond / 60L;
             lastSecond = second;
             if (minuteChanged) {
-                // 一亿铁铜等价的超额物料增加约0.414倍率，规模越大边际收益越低。
-                double gain = Math.Min(MaximumScale - 1d, Math.Sqrt(1d + overflowValue / 100000000d) - 1d);
-                snapshotDirty |= gain != overflowGain;
-                overflowGain = gain;
+                RefreshOverflowGainUnsafe();
+                PublishScaleUnsafe();
             }
-            if (GetScaleUnsafe() >= MaximumScale) { PublishScaleUnsafe(); return; }
+            if (CapacityScale >= MaximumScale) { return; }
             for (int stage = 0; stage < Supplies.Length; stage++) {
                 if (Supplies[stage] <= 0) { continue; }
                 Supplies[stage]--;
@@ -124,13 +145,29 @@ public static class SubspaceExpansion {
     /// <summary>供界面读取所有正在生效的矩阵位，不公开增长数值。</summary>
     public static int GetActiveMatrixMask() {
         lock (Sync) {
-            if (GrowthTechnologyManager.UltimateCapacity || GetScaleUnsafe() >= MaximumScale) { return 0; }
+            if (GrowthTechnologyManager.UltimateCapacity || CapacityScale >= MaximumScale) { return 0; }
             int mask = 0;
             for (int stage = 0; stage < Supplies.Length; stage++) {
                 if (Supplies[stage] > 0) { mask |= 1 << stage; }
             }
             return mask;
         }
+    }
+
+    /// <summary>按蓝至白矩阵顺序取得供料缓存和各档倍率增量。</summary>
+    public static (int MatrixId, int SupplySeconds, double Gain)[] GetTierSnapshots() {
+        lock (Sync) {
+            var tiers = new (int MatrixId, int SupplySeconds, double Gain)[Supplies.Length];
+            for (int i = 0; i < tiers.Length; i++) {
+                tiers[i] = (ItemManager.MainProgressMatrixIds[i], Supplies[i], Gains[i]);
+            }
+            return tiers;
+        }
+    }
+
+    /// <summary>已经折算并计入有限仓储倍率的永久溢出增量。</summary>
+    public static double OverflowGain {
+        get { lock (Sync) { return overflowGain; } }
     }
 
     /// <summary>由库存快照调度统一取走并清除扩容状态的待同步标记。</summary>

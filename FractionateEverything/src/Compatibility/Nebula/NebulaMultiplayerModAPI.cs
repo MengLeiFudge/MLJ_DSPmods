@@ -6,6 +6,7 @@ using System.Linq.Expressions;
 using System.Reflection;
 using BepInEx.Bootstrap;
 using FE.Logic.Civilization;
+using FE.Logic.Civilization.Relics;
 using FE.Logic.DataCenter;
 using FE.Logic.Enhancements.Stacking;
 using FE.Logic.Fractionation.Fractionators;
@@ -25,8 +26,8 @@ namespace FE.Compatibility.Nebula;
 /// </summary>
 public static class NebulaMultiplayerModAPI {
     public const string GUID = NebulaModAPI.API_GUID;
-    /// <summary>联机规则修订：交互站槽位模式使用带星球身份的快照格式。</summary>
-    public const int ProtocolVersion = 23;
+    /// <summary>联机规则修订：支持单塔满堆输出同步、古文明遗物认领及分阶段破译规则。</summary>
+    public const int ProtocolVersion = 24;
     public static bool Enable;
     public static Assembly assembly;
 
@@ -82,7 +83,7 @@ public static class NebulaMultiplayerModAPI {
             }
             INebulaPlayer player = GetJoinedPlayer(joined);
             if (player == null) { return; }
-            CivilizationStatePacket state = BuildCivilizationStatePacket(true, true, true);
+            CivilizationStatePacket state = BuildCivilizationStatePacket(true, true, true, includeBasicTowerFlags: true);
             if (state == null) { return; }
             player.SendPacket(state);
             AdvancedFractionatorStatePacket towers = BuildAdvancedFractionatorStatePacket(fullSnapshot: true);
@@ -132,8 +133,8 @@ public static class NebulaMultiplayerModAPI {
 
     /// <summary>按脏标记打包文明快照；非主机或三个域都未变化时返回空。</summary>
     private static CivilizationStatePacket BuildCivilizationStatePacket(bool civilizationDirty, bool dataCenterDirty,
-        bool stationModesDirty) {
-        if (!civilizationDirty && !dataCenterDirty && !stationModesDirty) {
+        bool stationModesDirty, bool includeBasicTowerFlags = false) {
+        if (!civilizationDirty && !dataCenterDirty && !stationModesDirty && !includeBasicTowerFlags) {
             return null;
         }
         if (!NebulaModAPI.IsMultiplayerActive
@@ -146,6 +147,7 @@ public static class NebulaMultiplayerModAPI {
         if (civilizationDirty) { blocks.Add(("Civilization", CivilizationModule.Export)); }
         if (dataCenterDirty) { blocks.Add(("DataCenter", Export)); }
         if (stationModesDirty) { blocks.Add(("StationModes", FE.Logic.Station.StationManager.Export)); }
+        if (includeBasicTowerFlags) { blocks.Add(("BasicTowerFlags", FractionatorOutputState.ExportNonDefaultFullStackFlags)); }
 
         // 旧版 v23 读端无条件用包内 Frag/Memory 覆盖本地余额，即使缺少 DataCenter 块；
         // 因此这两个字段始终写当前真实值，不能留零。缺少 DataCenter 块时旧读端的清空/导入不会执行，
@@ -429,7 +431,8 @@ public class CivilizationStatePacketProcessor : BasePacketProcessor<Civilization
                     Import(br);
                     dataCenterApplied = true;
                 }),
-                ("StationModes", FE.Logic.Station.StationManager.Import)
+                ("StationModes", FE.Logic.Station.StationManager.Import),
+                ("BasicTowerFlags", FractionatorOutputState.ImportNonDefaultFullStackFlags)
             );
         }
         if (StackingManager.ConfiguredMaxStack != packet.configuredMaxStack) {
@@ -537,6 +540,9 @@ public class CivilizationActionPacket {
     /// <summary>按主机持有的玩家位置记录邻近发现。</summary>
     public const int DiscoverExploration = 3;
 
+    /// <summary>客户端请求主机核验并认领古文明遗物纪念品。</summary>
+    public const int ClaimRelic = 4;
+
     public int actionType { get; set; }
 
     /// <summary>待认领的探索点位 ID；位置由主机连接数据提供。</summary>
@@ -568,6 +574,9 @@ public class CivilizationActionPacketProcessor : BasePacketProcessor<Civilizatio
                 break;
             case CivilizationActionPacket.ClaimExploration:
                 ExplorationManager.TryClaimFromClient(packet.markId, position, planetId);
+                break;
+            case CivilizationActionPacket.ClaimRelic:
+                RelicManager.TryClaimFromClient(packet.markId, position, planetId);
                 break;
         }
     }
@@ -608,6 +617,10 @@ public class BuildingChangePacketProcessor : BasePacketProcessor<BuildingChangeP
             case 2:
                 applied = AdvancedRecipeSelectionSync.ApplyPacket(
                     packet.planetId, packet.entityId, packet.itemId);
+                break;
+            case 3:
+                applied = AdvancedRecipeSelectionSync.ApplyRequireFullStackPacket(
+                    packet.planetId, packet.entityId, packet.itemId != 0);
                 break;
             default:
                 return;

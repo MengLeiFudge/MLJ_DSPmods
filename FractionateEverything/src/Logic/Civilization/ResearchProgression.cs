@@ -2,6 +2,7 @@
 using System.IO;
 using System.Threading;
 using FE.Compatibility.Nebula;
+using FE.Logic.Civilization.Relics;
 using FE.Logic.Fractionation.Recipes;
 using static FE.Utils.Utils;
 
@@ -15,6 +16,9 @@ public static partial class ResearchManager {
     /// <summary>源点阶段恢复的逐次成功概率；源点不损毁，失败继续流回。</summary>
     private const float MemoryAnalysisSuccessRatio = 0.02f;
     private static readonly long[] StageMemoryInputs = new long[6];
+    // 从最近结束的分钟起，保存已按遗物折算的三次投入。
+    private static readonly long[] RecentMinuteOfferings = new long[3];
+    private static double effectiveMemoryOffering;
     private static bool sacrificeUnlocked;
     private static long memoryMinute = -1;
     private static long minuteMemoryCount;
@@ -35,19 +39,26 @@ public static partial class ResearchManager {
         }
     }
 
-    /// <summary>上一完整分钟的Memory投入为三类高级塔提供的统一相对增益。</summary>
+    /// <summary>三分钟有效献祭速率为三类高级塔提供的统一相对增益。</summary>
     public static float MemorySuccessBoost => Volatile.Read(ref memoryBoost);
 
-    /// <summary>当前完整分钟窗口内已实际投入的献祭Memory。</summary>
+    /// <summary>最近三个完整分钟的有效源点献祭速率，单位为份/分钟。</summary>
+    public static double EffectiveMemoryOffering => Volatile.Read(ref effectiveMemoryOffering);
+
+    /// <summary>当前源点献祭成功率增益档位，范围0～15。</summary>
+    public static int MemoryBoostTier => Math.Min(15, (int)Math.Round(MemorySuccessBoost / 0.05f));
+
+    /// <summary>下一档所需的有效献祭速率，满档时为0。</summary>
+    public static int NextMemoryTierRequirement => MemoryBoostTier >= 15 ? 0 : (MemoryBoostTier + 1) * (MemoryBoostTier + 1);
+
+    /// <summary>可触发传说领悟的最低有效献祭速率，单位为份/分钟。</summary>
+    public const int LegendaryOfferingThreshold = 50;
+
+    /// <summary>本分钟已实际投入的献祭源点数量。</summary>
     public static long CurrentMemoryOffering { get { lock (Sync) { return minuteMemoryCount; } } }
 
-    /// <summary>千塔主线是否已开放塔体献祭。</summary>
+    /// <summary>《过剩的生命》是否已开放源点献祭和高级塔破译。</summary>
     public static bool SacrificeUnlocked => Volatile.Read(ref sacrificeUnlocked);
-
-    /// <summary>是否有任意高级塔达到过千塔库存门槛。</summary>
-    public static bool HasTowerInventoryMilestone {
-        get { lock (Sync) { return AdvancedTowerInventoryMilestones.Count > 0; } }
-    }
 
     /// <summary>阶段恢复内容身份，按序号取用避免热路径反复拼接字符串。</summary>
     private static readonly string[] StageContentIds =
@@ -84,10 +95,12 @@ public static partial class ResearchManager {
         }
     }
 
-    /// <summary>由千塔剧情节点开放献祭，库存里程碑保留各类独立资格。</summary>
+    /// <summary>回收《过剩的生命》后，立即开放献祭和阶段破译席位。</summary>
     public static void UnlockSacrifice() {
         lock (Sync) {
-            sacrificeUnlocked = true;
+            if (sacrificeUnlocked) { return; }
+            Volatile.Write(ref sacrificeUnlocked, true);
+            PublishAnalysisRuntimeSnapshotUnsafe();
             snapshotDirty = true;
         }
     }
@@ -108,7 +121,7 @@ public static partial class ResearchManager {
     /// <param name="contentId">配方或特质身份。</param>
     /// <returns>完成一份内容所需的期望成功投入数；流回和损毁不计入进度。</returns>
     public static int GetExpectedSampleCount(string contentId) {
-        if (IsTraitContent(contentId)) { return 20000; }
+        if (IsTraitContent(contentId)) { return 200; }
         int stage = ContentDefinitions.TryGetValue(contentId, out ResearchContentDefinition definition)
             ? definition.Tier : 0;
         return SampleBudgets[Math.Max(0, Math.Min(6, stage))];
@@ -167,18 +180,43 @@ public static partial class ResearchManager {
         }
     }
 
-    /// <summary>完整分钟切换时发布上一个窗口的增益；跨过空窗口时增益为零。</summary>
+    /// <summary>分钟切换时推进三分钟窗口，并为达标且实际有投入的刚结束分钟结算一次领悟。</summary>
     /// <param name="minute">当前游戏分钟。</param>
     private static void AdvanceMemoryMinute(long minute) {
-        if (memoryMinute == minute) { return; }
-        if (memoryMinute == minute - 1 && minuteMemoryCount >= 50 && SacrificeUnlocked) {
-            RecoverOfferingLegendaryUnsafe();
+        if (memoryMinute < 0) {
+            memoryMinute = minute;
+            return;
         }
-        memoryBoost = memoryMinute == minute - 1
-            ? (float)Math.Min(0.75d, 0.05d * Math.Floor(Math.Sqrt(minuteMemoryCount))) : 0f;
+        if (minute <= memoryMinute) { return; }
+
+        long delta = minute - memoryMinute;
+        double adjusted = Math.Round(minuteMemoryCount * RelicBonuses.MemoryOfferingMultiplier,
+            MidpointRounding.AwayFromZero);
+        PushMinuteOfferingUnsafe(adjusted >= long.MaxValue ? long.MaxValue : (long)adjusted);
+        for (int i = 0; i < Math.Min(RecentMinuteOfferings.Length, delta - 1); i++) {
+            PushMinuteOfferingUnsafe(0L);
+        }
         minuteMemoryCount = 0;
         memoryMinute = minute;
+        UpdateMemoryOfferingUnsafe();
+        if (delta == 1 && SacrificeUnlocked && RecentMinuteOfferings[0] > 0
+            && effectiveMemoryOffering >= LegendaryOfferingThreshold) {
+            RecoverOfferingLegendaryUnsafe();
+        }
         snapshotDirty = true;
+    }
+
+    private static void PushMinuteOfferingUnsafe(long count) {
+        RecentMinuteOfferings[2] = RecentMinuteOfferings[1];
+        RecentMinuteOfferings[1] = RecentMinuteOfferings[0];
+        RecentMinuteOfferings[0] = count;
+    }
+
+    private static void UpdateMemoryOfferingUnsafe() {
+        double avg3 = ((double)RecentMinuteOfferings[0] + RecentMinuteOfferings[1] + RecentMinuteOfferings[2]) / 3d;
+        double effective = Math.Max(RecentMinuteOfferings[0], avg3);
+        Volatile.Write(ref effectiveMemoryOffering, effective);
+        Volatile.Write(ref memoryBoost, (float)Math.Min(0.75d, 0.05d * Math.Floor(Math.Sqrt(effective))));
     }
 
     /// <summary>写入任务资格、阶段累计投入和当前分钟窗口。</summary>
@@ -189,6 +227,9 @@ public static partial class ResearchManager {
             ("MemoryMinute", w => w.Write(memoryMinute)),
             ("MinuteMemoryCount", w => w.Write(minuteMemoryCount)),
             ("MemoryBoost", w => w.Write(memoryBoost)),
+            ("RecentMinuteOfferings", w => {
+                for (int i = 0; i < RecentMinuteOfferings.Length; i++) { w.Write(RecentMinuteOfferings[i]); }
+            }),
             ("StageMemoryInputs", w => w.WriteList(StageMatrices, (item, id) => {
                 item.Write(id);
                 item.Write(StageMemoryInputs[Array.IndexOf(StageMatrices, id)]);
@@ -199,6 +240,7 @@ public static partial class ResearchManager {
     /// <summary>按独立字段和矩阵身份恢复成长状态，缺项保持默认值。</summary>
     private static void ReadProgression(BinaryReader reader) {
         ResetProgression();
+        bool hasRecentOfferings = false;
         reader.ReadBlocks(
             ("SacrificeUnlocked", r => sacrificeUnlocked = r.ReadBoolean()),
             ("MemoryMinute", r => memoryMinute = r.ReadInt64()),
@@ -207,12 +249,23 @@ public static partial class ResearchManager {
                 float boost = r.ReadSingle();
                 memoryBoost = float.IsNaN(boost) ? 0f : Math.Max(0f, Math.Min(0.75f, boost));
             }),
+            ("RecentMinuteOfferings", r => {
+                long newest = Math.Max(0L, r.ReadInt64());
+                long previous = Math.Max(0L, r.ReadInt64());
+                long oldest = Math.Max(0L, r.ReadInt64());
+                RecentMinuteOfferings[0] = newest;
+                RecentMinuteOfferings[1] = previous;
+                RecentMinuteOfferings[2] = oldest;
+                hasRecentOfferings = true;
+            }),
             ("StageMemoryInputs", r => r.ReadList(item => {
                 int index = Array.IndexOf(StageMatrices, item.ReadInt32());
                 long count = Math.Max(0L, item.ReadInt64());
                 if (index >= 0) { StageMemoryInputs[index] = count; }
             }, 12000))
         );
+        if (hasRecentOfferings) { UpdateMemoryOfferingUnsafe(); }
+        else { RestoreOfferingFromBoostUnsafe(); }
     }
 
     /// <summary>读取已有的顺序布局成长块。</summary>
@@ -225,6 +278,14 @@ public static partial class ResearchManager {
         for (int i = 0; i < StageMemoryInputs.Length; i++) {
             StageMemoryInputs[i] = Math.Max(0L, reader.ReadInt64());
         }
+        RestoreOfferingFromBoostUnsafe();
+    }
+
+    /// <summary>旧档仅保存增益，按当前档位的最低速率补入最近一条记录。</summary>
+    private static void RestoreOfferingFromBoostUnsafe() {
+        int tier = MemoryBoostTier;
+        RecentMinuteOfferings[0] = (long)tier * tier;
+        UpdateMemoryOfferingUnsafe();
     }
 
     /// <summary>切档或导入前清空当前存档的成长状态。</summary>
@@ -235,6 +296,8 @@ public static partial class ResearchManager {
         memoryMinute = -1;
         minuteMemoryCount = 0;
         memoryBoost = 0;
+        effectiveMemoryOffering = 0d;
+        Array.Clear(RecentMinuteOfferings, 0, RecentMinuteOfferings.Length);
         Array.Clear(StageMemoryInputs, 0, StageMemoryInputs.Length);
     }
 }

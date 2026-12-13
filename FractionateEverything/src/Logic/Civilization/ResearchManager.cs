@@ -4,6 +4,7 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using FE.Compatibility.Nebula;
+using FE.Logic.Civilization.Relics;
 using FE.Logic.DataCenter;
 using FE.Logic.Fractionation.Fractionators;
 using FE.Logic.Fractionation.Recipes;
@@ -14,7 +15,7 @@ using static FE.Utils.Utils;
 namespace FE.Logic.Civilization;
 
 /// <summary>
-/// 一项先由探索、信号或专用制样取得线索，再由对应共享槽解析的内容。
+/// 一项按对应入口恢复的研究内容，包含样本解析、塔体破译和阶段资料。
 /// </summary>
 public sealed class ResearchContentDefinition(string id, string displayName, int tier) {
     /// <summary>稳定内容 ID。</summary>
@@ -61,10 +62,8 @@ public enum AnalysisMode {
     FragmentBroadcast,
     /// <summary>矩阵被低概率接收为扩容供料。</summary>
     MatrixExpansion,
-    /// <summary>塔体献祭产生实体源点。</summary>
-    TowerSacrifice,
     /// <summary>源点投入分钟献祭。</summary>
-    MemorySacrifice,
+    MemorySacrifice = 5,
     /// <summary>过量矩阵低效凝结源点。</summary>
     MatrixSacrifice,
     /// <summary>电路板概率制取置换研究的实物样本。</summary>
@@ -90,7 +89,7 @@ public readonly struct AnalysisOutcome(AnalysisMode mode, float successRatio, fl
         AnalysisMode.Research => "解析",
         AnalysisMode.FragmentBroadcast => "广播解析",
         AnalysisMode.MatrixExpansion => "FE.Storage.ExpansionMode",
-        AnalysisMode.TowerSacrifice or AnalysisMode.MemorySacrifice or AnalysisMode.MatrixSacrifice => "献祭",
+        AnalysisMode.MemorySacrifice or AnalysisMode.MatrixSacrifice => "献祭",
         AnalysisMode.SamplePreparation => "FE.Analysis.Preparation",
         _ => "待机",
     };
@@ -124,15 +123,16 @@ public static partial class ResearchManager {
     /// 供逐帧路径无锁读取的研究状态副本；研究状态每次变化后整体替换。
     /// </summary>
     private sealed class AnalysisRuntimeSnapshot(long version, Dictionary<int, string[]> candidatesByItemId,
-        HashSet<string> unlockedContents) {
+        HashSet<string> unlockedContents, int decodingSlots) {
         /// <summary>本进程内递增的发布版本，切档和导入也会失效界面缓存。</summary>
         public readonly long Version = version;
         public readonly Dictionary<int, string[]> CandidatesByItemId = candidatesByItemId;
         public readonly HashSet<string> UnlockedContents = unlockedContents;
+        public readonly int DecodingSlots = decodingSlots;
     }
 
-    /// <summary>高级塔库存达到此数量后，对应特质可以进入探索候选。</summary>
-    public const int AdvancedTowerEligibilityThreshold = 1000;
+    /// <summary>全部高级塔破译完成后开放的三塔归源配方 ID。</summary>
+    public const string TowerConvergenceRecipeId = "interaction-convergence:memory";
 
     private const int MaximumImportedCollectionCount = 12000;
 
@@ -158,9 +158,10 @@ public static partial class ResearchManager {
     private static readonly Dictionary<int, int> DirectionProgress = [];
     private static readonly HashSet<int> BootstrapTowerGrants = [];
     private static readonly HashSet<int> AcquiredAdvancedTowers = [];
+    // 保留旧档的千塔库存记录，供存档往返读取。
     private static readonly HashSet<int> AdvancedTowerInventoryMilestones = [];
     private static readonly Queue<string> PendingNotifications = [];
-    private static AnalysisRuntimeSnapshot analysisRuntimeSnapshot = new(0, [], []);
+    private static AnalysisRuntimeSnapshot analysisRuntimeSnapshot = new(0, [], [], 0);
 
     /// <summary>当前研究只读快照的版本，用于配方选项缓存失效。</summary>
     public static long AnalysisSnapshotVersion => Volatile.Read(ref analysisRuntimeSnapshot).Version;
@@ -221,6 +222,20 @@ public static partial class ResearchManager {
         }
     }
 
+    /// <summary>取得三类高级塔并累计成功培育至少32次后，可生成《过剩的生命》。</summary>
+    public static bool HasSacrificeMilestone => HasAcquiredAllAdvancedTowers && AbilityTasks.Count("Cultivation") >= 32;
+
+    /// <summary>回收剧情后，黄、紫、绿矩阵阶段各提供一个破译席位。</summary>
+    public static int TotalDecodingSlots => SacrificeUnlocked ? Math.Max(0, Math.Min(3, CurrentMatrixStage - 2)) : 0;
+
+    /// <summary>已破译的高级塔数量，包括从旧档读入的特质。</summary>
+    public static int DecodedAdvancedTowerCount {
+        get { lock (Sync) { return GetDecodedAdvancedTowerCountUnsafe(); } }
+    }
+
+    /// <summary>当前是否还能完成一种高级塔特质。</summary>
+    public static bool HasAvailableDecodingSlot => DecodedAdvancedTowerCount < TotalDecodingSlots;
+
     /// <summary>
     /// 依据当前配方目录建立多对多解析池。该方法只建立定义，不改写存档状态。
     /// </summary>
@@ -273,11 +288,10 @@ public static partial class ResearchManager {
     }
 
     /// <summary>
-    /// 判断指定物品是否已有待解析具体内容。Frag 和高级塔仍保留各自的特殊消耗路径。
+    /// 判断指定物品是否有待解析内容或独立处理入口。
     /// </summary>
     public static bool CanAnalyzeDirection(int itemId) {
-        if (itemId == IFE丰碑结晶 || itemId == IFE残片 || itemId == IFE记忆源点
-            || SacrificeUnlocked && FractionatorTowerCatalog.IsAdvancedTower(itemId)) {
+        if (itemId is IFE丰碑结晶 or IFE残片 or IFE记忆源点) {
             return true;
         }
         return CanResearchSample(itemId, Volatile.Read(ref analysisRuntimeSnapshot));
@@ -299,6 +313,11 @@ public static partial class ResearchManager {
         }
         if (!CanResearchSample(itemId, Volatile.Read(ref analysisRuntimeSnapshot))) {
             return false;
+        }
+        if (FractionatorTowerCatalog.IsAdvancedTower(itemId)) {
+            successRatio = 0.02f;
+            destroyRatio = 0.02f;
+            return true;
         }
         float value = itemId > 0 && itemId < ItemManager.itemValue.Length ? ItemManager.itemValue[itemId] : 0f;
         // maxValue表示尚未估值，不能当作极高价值；缺少估值的样本使用原矿基准。
@@ -336,14 +355,8 @@ public static partial class ResearchManager {
         if (TryGetAnalysisProbabilities(itemId, out float successRatio, out float destroyRatio)) {
             return new(AnalysisMode.Research, successRatio, destroyRatio, 1f - successRatio - destroyRatio);
         }
-        if (SacrificeUnlocked) {
-            if (itemId == IFE记忆源点) {
-                return new(AnalysisMode.MemorySacrifice, processing, 0f, 1f - processing);
-            }
-            if (FractionatorTowerCatalog.IsAdvancedTower(itemId)) {
-                float success = (float)(AnalysisProcessingRatio * OfferingYieldRatio);
-                return new(AnalysisMode.TowerSacrifice, success, processing - success, 1f - processing);
-            }
+        if (itemId == IFE记忆源点 && SacrificeUnlocked) {
+            return new(AnalysisMode.MemorySacrifice, processing, 0f, 1f - processing);
         }
         return new(AnalysisMode.Idle, 0f, 0f, 1f);
     }
@@ -357,7 +370,7 @@ public static partial class ResearchManager {
         AnalysisMode.Research when itemId != IFE记忆源点 && itemId != IFE丰碑结晶 && productId == itemId => outcome.SuccessRatio,
         AnalysisMode.SamplePreparation => outcome.SuccessRatio
             * GetPreparationCount(productId) / Math.Max(1, GetPreparationCount()),
-        AnalysisMode.TowerSacrifice or AnalysisMode.MatrixSacrifice when productId == IFE记忆源点 => outcome.SuccessRatio,
+        AnalysisMode.MatrixSacrifice when productId == IFE记忆源点 => outcome.SuccessRatio,
         _ => 0f,
     };
 
@@ -384,13 +397,12 @@ public static partial class ResearchManager {
     /// </summary>
     public static string[] GetPotentialContentIds() {
         lock (Sync) {
+            int stage = CurrentMatrixStage;
             return ContentDefinitions.Values
-                .Where(definition => !definition.Id.StartsWith("technology:", StringComparison.Ordinal)
-                                     && !definition.Id.StartsWith("stage:", StringComparison.Ordinal)
+                .Where(definition => definition.Tier <= stage
                                      && !UnlockedContents.Contains(definition.Id)
                                      && !ExploredContents.Contains(definition.Id)
-                                     && definition.Tier <= CurrentMatrixStage
-                                     && IsSampleContent(definition.Id)
+                                     && RecipeManager.GetRecipe(definition.Id)?.UnlockTier == RecipeUnlockTier.Rare
                                      && IsContentExplorableUnsafe(definition.Id))
                 .OrderBy(definition => definition.Tier)
                 .ThenBy(definition => definition.Id, StringComparer.Ordinal)
@@ -461,7 +473,8 @@ public static partial class ResearchManager {
     public static ResearchDirectionSnapshot[] GetDirectionSnapshots() {
         lock (Sync) {
             return DirectionPools
-                .Where(pair => EligibleDirections.Contains(pair.Key))
+                .Where(pair => EligibleDirections.Contains(pair.Key)
+                    || analysisRuntimeSnapshot.CandidatesByItemId.ContainsKey(pair.Key))
                 .OrderBy(pair => pair.Key)
                 .Select(pair => {
                     string[] candidates = GetCandidateIdsUnsafe(pair.Key);
@@ -477,8 +490,8 @@ public static partial class ResearchManager {
 
     internal static int GetPendingContentCount() {
         int count = 0;
-        foreach (string[] candidates in Volatile.Read(ref analysisRuntimeSnapshot).CandidatesByItemId.Values) {
-            count += candidates.Length;
+        foreach (var pair in Volatile.Read(ref analysisRuntimeSnapshot).CandidatesByItemId) {
+            if (!FractionatorTowerCatalog.IsAdvancedTower(pair.Key)) { count += pair.Value.Length; }
         }
         return count;
     }
@@ -587,14 +600,6 @@ public static partial class ResearchManager {
         }
         if (itemId == I电路板 && GetPreparationCount() > 0) { return ProcessPreparationBatch(count, ref seed); }
 
-        AnalysisRuntimeSnapshot runtimeSnapshot = Volatile.Read(ref analysisRuntimeSnapshot);
-        if (!CanResearchSample(itemId, runtimeSnapshot)) {
-            if (!FractionatorTowerCatalog.IsAdvancedTower(itemId) || !SacrificeUnlocked) { return default; }
-            int processed = WorldviewRecipe.RollExpected(ref seed, count * AnalysisProcessingRatio);
-            int output = WorldviewRecipe.RollExpected(ref seed, processed * OfferingYieldRatio);
-            return new(processed, output, IFE记忆源点, output);
-        }
-
         if (!TryGetAnalysisProbabilities(itemId, out float successRatio, out float destroyRatio)) { return default; }
         var (successCount, destroyedCount) = RollAnalysisCounts(count, successRatio, destroyRatio, ref seed);
         if (successCount == 0 && destroyedCount == 0) { return default; }
@@ -602,10 +607,8 @@ public static partial class ResearchManager {
         int analysisSuccessCount;
         lock (Sync) {
             // 锁外查询只作快筛，锁内复核防止并发完成后继续损毁或推进。
-            if (!CanResearchSample(itemId, Volatile.Read(ref analysisRuntimeSnapshot))) { return default; }
+            if (!analysisRuntimeSnapshot.CandidatesByItemId.TryGetValue(itemId, out string[] candidates)) { return default; }
             if (successCount == 0) { return new(destroyedCount); }
-            var candidatesByItemId = analysisRuntimeSnapshot.CandidatesByItemId;
-            if (!candidatesByItemId.TryGetValue(itemId, out string[] candidates)) { return default; }
 
             int progress = GetDirectionProgressUnsafe(itemId);
             int remainingSuccesses = successCount;
@@ -619,7 +622,7 @@ public static partial class ResearchManager {
                 } else {
                     expected = GetExpectedSampleCount(target);
                 }
-                double progressPerSuccess = 10000d / expected;
+                double progressPerSuccess = 10000d / expected * RelicBonuses.AnalysisProgressMultiplier;
                 int successesToComplete = Math.Max(1,
                     (int)Math.Ceiling((10000 - progress) / progressPerSuccess));
                 int appliedSuccesses = Math.Min(remainingSuccesses, successesToComplete);
@@ -691,29 +694,16 @@ public static partial class ResearchManager {
     }
 
     /// <summary>
-    /// 在亚空间中的同类高级塔首次达到门槛时，永久开放对应特质的探索候选。
+    /// 在亚空间库存中确认已实际取得对应的高级塔。
     /// </summary>
     public static void NotifyAdvancedTowerInventoryCount(int itemId, long inventoryCount) {
-        if (NebulaMultiplayerModAPI.IsClient || inventoryCount < AdvancedTowerEligibilityThreshold
-            || !FractionatorTowerCatalog.IsAdvancedTower(itemId)) {
-            return;
-        }
-        lock (Sync) {
-            bool changed = AcquiredAdvancedTowers.Add(itemId);
-            if (AdvancedTowerInventoryMilestones.Add(itemId)) {
-                changed = true;
-                QueueNotification(string.Format(
-                    "高级塔库存门槛".Translate(), GetItemName(itemId)));
-            }
-            if (changed) {
-                snapshotDirty = true;
-                PublishAnalysisRuntimeSnapshotUnsafe();
-            }
+        if (inventoryCount > 0 && !NebulaMultiplayerModAPI.IsClient) {
+            NotifyAdvancedTowerObtained(itemId);
         }
     }
 
     /// <summary>
-    /// 载入库存后补齐已经达到门槛的高级塔探索条件。
+    /// 载入库存后补齐当前存档中已实际取得的高级塔。
     /// </summary>
     public static void RefreshAdvancedTowerInventoryMilestones() {
         if (NebulaMultiplayerModAPI.IsClient) {
@@ -728,7 +718,7 @@ public static partial class ResearchManager {
     }
 
     /// <summary>
-    /// 获取上一完整分钟Memory献祭为指定高级塔提供的成功率增益。
+    /// 获取最近三分钟源点献祭为指定高级塔提供的成功率增益。
     /// </summary>
     /// <param name="towerItemId">高级塔物品身份。</param>
     /// <returns>三类高级塔共享的相对增益，其他物品为零。</returns>
@@ -736,16 +726,19 @@ public static partial class ResearchManager {
         FractionatorTowerCatalog.IsAdvancedTower(towerItemId) ? MemorySuccessBoost : 0f;
 
     /// <summary>
-    /// 每秒维护阶段资格，在完整分钟边界发布上一窗口的Memory献祭增益。
+    /// 每秒维护破译席位与阶段资格，主机在完整分钟边界更新献祭窗口。
     /// </summary>
     public static void UpdateSacrificeBoosts(long gameTick) {
-        if (NebulaMultiplayerModAPI.IsClient) {
-            return;
+        bool isClient = NebulaMultiplayerModAPI.IsClient;
+        if (!isClient) {
+            RefreshMatrixRecipes();
+            RefreshStageResearch();
         }
-        RefreshMatrixRecipes();
-        RefreshStageResearch();
         lock (Sync) {
-            AdvanceMemoryMinute(gameTick / 3600L);
+            if (analysisRuntimeSnapshot.DecodingSlots != TotalDecodingSlots) {
+                PublishAnalysisRuntimeSnapshotUnsafe();
+            }
+            if (!isClient) { AdvanceMemoryMinute(gameTick / 3600L); }
         }
     }
 
@@ -888,6 +881,7 @@ public static partial class ResearchManager {
             }
             discoveredContentCount = Math.Min(ContentDefinitions.Count,
                 Math.Max(discoveredContentCount, UnlockedContents.Count));
+            SyncTowerDecodingRecipesUnsafe(notify: false);
             RebuildRemainingDirectionPoolsUnsafe();
             ClearCompletedDirectionProgress();
             PublishAnalysisRuntimeSnapshotUnsafe();
@@ -965,16 +959,10 @@ public static partial class ResearchManager {
     /// <param name="contentId">本次解析完成的稳定内容身份。</param>
     /// <returns>首次恢复的高级塔物品 ID；没有奖励时为 0。</returns>
     private static int UnlockContent(string contentId) {
-        if (!UnlockedContents.Add(contentId)) {
-            return 0;
-        }
-
-        discoveredContentCount++;
+        if (!UnlockContentBatchUnsafe(contentId)) { return 0; }
         pendingSignalAccelerations++;
         mainThreadNotificationsPending = true;
-        ExploredContents.Remove(contentId);
-        ExploredContentDirections.Remove(contentId);
-        RemoveUnlockedContentFromPoolsUnsafe(contentId);
+        if (IsTraitContent(contentId)) { SyncTowerDecodingRecipesUnsafe(notify: true); }
         ClearCompletedDirectionProgress();
         ResearchContentDefinition definition = ContentDefinitions[contentId];
         QueueNotification(string.Format("解析发现：{0}".Translate(), definition.DisplayName));
@@ -1040,6 +1028,9 @@ public static partial class ResearchManager {
     }
 
     private static string[] GetCandidateIdsUnsafe(int itemId) {
+        if (FractionatorTowerCatalog.IsAdvancedTower(itemId)) {
+            return analysisRuntimeSnapshot.CandidatesByItemId.TryGetValue(itemId, out string[] traits) ? traits : [];
+        }
         if (!RemainingDirectionPools.TryGetValue(itemId, out List<string> remaining)
             || remaining.Count == 0) {
             return Array.Empty<string>();
@@ -1055,13 +1046,12 @@ public static partial class ResearchManager {
     private static int GetRemainingDirectionCountUnsafe(int itemId) =>
         RemainingDirectionPools.TryGetValue(itemId, out List<string> remaining) ? remaining.Count : 0;
 
-    private static bool AreAllTraitContents(string[] contentIds) {
-        foreach (string contentId in contentIds) {
-            if (!IsTraitContent(contentId)) {
-                return false;
-            }
+    private static int GetDecodedAdvancedTowerCountUnsafe() {
+        int count = 0;
+        foreach (var (_, contentId, _) in ResearchCatalog.TowerTraits) {
+            if (UnlockedContents.Contains(contentId)) { count++; }
         }
-        return contentIds.Length > 0;
+        return count;
     }
 
     private static bool IsTraitContent(string contentId) =>
@@ -1074,31 +1064,16 @@ public static partial class ResearchManager {
         contentId != null
         && ContentDefinitions.ContainsKey(contentId)
         && IsSampleContent(contentId)
-        && ContentDirections.TryGetValue(contentId, out IReadOnlyList<int> directions)
-        && directions.Contains(itemId)
         && IsExplorationDirectionUnsafe(contentId, itemId)
         && !UnlockedContents.Contains(contentId)
-        && !ExploredContents.Contains(contentId)
-        && IsContentExplorableUnsafe(contentId);
+        && !ExploredContents.Contains(contentId);
 
-    private static bool IsContentExplorableUnsafe(string contentId) {
-        if (!ContentDirections.ContainsKey(contentId)) {
-            return false;
-        }
-        return contentId switch {
-            AdvancedMineralTraitId =>
-                SacrificeUnlocked && AdvancedTowerInventoryMilestones.Contains(IFE高级矿物塔),
-            AdvancedInteractionTraitId =>
-                SacrificeUnlocked && AdvancedTowerInventoryMilestones.Contains(IFE高级交互塔),
-            AdvancedConversionTraitId =>
-                SacrificeUnlocked && AdvancedTowerInventoryMilestones.Contains(IFE高级转化塔),
-            _ => ContentDirections[contentId].Any(itemId =>
-                IsExplorationDirectionUnsafe(contentId, itemId)),
-        };
-    }
+    private static bool IsContentExplorableUnsafe(string contentId) =>
+        !IsTraitContent(contentId) && ContentDirections.ContainsKey(contentId);
 
     private static bool IsExplorationDirectionUnsafe(string contentId, int itemId) =>
-        ContentDirections.TryGetValue(contentId, out IReadOnlyList<int> directions) && directions.Contains(itemId);
+        !IsTraitContent(contentId)
+        && ContentDirections.TryGetValue(contentId, out IReadOnlyList<int> directions) && directions.Contains(itemId);
 
     private static void RebuildRemainingDirectionPoolsUnsafe() {
         RemainingDirectionPools.Clear();
@@ -1127,9 +1102,18 @@ public static partial class ResearchManager {
     private static void PublishAnalysisRuntimeSnapshotUnsafe() {
         Dictionary<int, string[]> candidatesByItemId = [];
         foreach (int itemId in EligibleDirections) {
+            if (FractionatorTowerCatalog.IsAdvancedTower(itemId)) { continue; }
             string[] candidates = GetCandidateIdsUnsafe(itemId);
             if (candidates.Length > 0) {
                 candidatesByItemId[itemId] = candidates;
+            }
+        }
+        int decodingSlots = TotalDecodingSlots;
+        if (GetDecodedAdvancedTowerCountUnsafe() < decodingSlots) {
+            foreach (var (itemId, contentId, _) in ResearchCatalog.TowerTraits) {
+                if (ContentDefinitions.ContainsKey(contentId) && !UnlockedContents.Contains(contentId)) {
+                    candidatesByItemId[itemId] = [contentId];
+                }
             }
         }
         foreach (WorldviewRecipe recipe in RecipeManager.WorldviewRecipes) {
@@ -1138,7 +1122,7 @@ public static partial class ResearchManager {
         SyncAcquiredTowerMaskUnsafe();
         Volatile.Write(ref analysisRuntimeSnapshot,
             new AnalysisRuntimeSnapshot(unchecked(analysisRuntimeSnapshot.Version + 1),
-                candidatesByItemId, [.. UnlockedContents]));
+                candidatesByItemId, [.. UnlockedContents], decodingSlots));
     }
 
     private static int GetRelatedCommonResource(int itemId) {

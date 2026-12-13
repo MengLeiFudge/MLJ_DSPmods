@@ -9,7 +9,7 @@ namespace FE.Logic.Civilization;
 public enum AnalysisRecordState {
     /// <summary>当前可探索，尚未获得线索；隐藏样本和结果。</summary>
     Undiscovered,
-    /// <summary>已有线索，使用实物样本的共享进度。</summary>
+    /// <summary>已有线索或当前可直接破译，显示实物样本的解析进度。</summary>
     Analyzing,
     /// <summary>已恢复，允许展示真实结果。</summary>
     Completed,
@@ -57,19 +57,21 @@ public static partial class ResearchManager {
     }
 
     /// <summary>按阶段和稳定身份列出解析三态；状态变化不改变排序，未知项不暴露实物或结果。</summary>
-    /// <returns>当前可探索以及已经获得线索或完成的样本内容，不含普通配方、传说及科技资料。</returns>
+    /// <returns>普通样本记录，以及当前可破译或已完成的塔体特质。</returns>
     public static AnalysisRecordSnapshot[] GetAnalysisRecordSnapshots() {
         lock (Sync) {
             List<AnalysisRecordSnapshot> records = [];
             foreach (ResearchContentDefinition definition in ContentDefinitions.Values
                          .Where(definition => !definition.Id.StartsWith("technology:", StringComparison.Ordinal)
-                             && !definition.Id.StartsWith("stage:", StringComparison.Ordinal) && IsSampleContent(definition.Id))
+                             && !definition.Id.StartsWith("stage:", StringComparison.Ordinal)
+                             && (IsTraitContent(definition.Id) || IsSampleContent(definition.Id)))
                          .OrderBy(definition => definition.Tier)
                          .ThenBy(definition => definition.Id, StringComparer.Ordinal)) {
                 string id = definition.Id;
                 bool completed = UnlockedContents.Contains(id);
-                bool known = completed || ExploredContents.Contains(id);
-                if (!known && (definition.Tier > CurrentMatrixStage || !IsContentExplorableUnsafe(id))) { continue; }
+                bool trait = IsTraitContent(id);
+                bool known = completed || (trait ? HasAvailableDecodingSlot : ExploredContents.Contains(id));
+                if (!known && (trait || definition.Tier > CurrentMatrixStage || !IsContentExplorableUnsafe(id))) { continue; }
                 int itemId = 0;
                 if (known && !ExploredContentDirections.TryGetValue(id, out itemId)
                     && ContentDirections.TryGetValue(id, out IReadOnlyList<int> directions)) {
@@ -78,7 +80,7 @@ public static partial class ResearchManager {
                 AnalysisRecordState state = completed ? AnalysisRecordState.Completed
                     : known ? AnalysisRecordState.Analyzing : AnalysisRecordState.Undiscovered;
                 records.Add(new AnalysisRecordSnapshot(id, state, itemId,
-                    completed || known && GrowthTechnologyManager.DirectedAnalysis ? definition.DisplayName : string.Empty,
+                    completed || !trait && known && GrowthTechnologyManager.DirectedAnalysis ? definition.DisplayName : string.Empty,
                     completed ? 10000 : known ? GetDirectionProgressUnsafe(itemId) : 0));
             }
             return records.ToArray();

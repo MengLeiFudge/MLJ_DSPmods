@@ -19,6 +19,8 @@ public static class FractionatorOutputState {
     /// (planetId, entityId) => List&lt;ProductOutputInfo&gt;
     /// </summary>
     public sealed class FractionatorExtraState {
+        /// <summary>是否等待整堆后向传送带输出。</summary>
+        public bool RequireFullStackOutput = true;
         /// <summary>
         /// 保存该分馏塔当前累计的扩展产物列表。
         /// </summary>
@@ -277,6 +279,7 @@ public static class FractionatorOutputState {
             FractionatorExtraState state = new();
             item.ReadBlocks(
                 ("Identity", field => key = (field.ReadInt32(), field.ReadInt32())),
+                ("RequireFullStack", field => state.RequireFullStackOutput = field.ReadBoolean()),
                 ("Products", field => field.ReadList(product => {
                     bool main = false; int id = 0, count = 0;
                     product.ReadBlocks(
@@ -315,10 +318,10 @@ public static class FractionatorOutputState {
     }
 
     /// <summary>
-    /// 写入分馏塔扩展输出状态（仅序列化仍有非空产物的分馏塔，并在实例锁内获取一致快照）。
+    /// 写入有产物或关闭满堆输出的基础塔状态，在实例锁内获取一致快照。
     /// </summary>
     public static void OutputExtendExport(BinaryWriter w) {
-        List<((int Planet, int Entity) Key, List<ProductOutputInfo> Products)> nonEmpty = [];
+        List<((int Planet, int Entity) Key, List<ProductOutputInfo> Products, bool RequireFullStack)> entries = [];
         foreach (var pair in outputDic.OrderBy(pair => pair.Key.Item1).ThenBy(pair => pair.Key.Item2)) {
             List<ProductOutputInfo> snapshot = null;
             lock (pair.Value) {
@@ -329,20 +332,50 @@ public static class FractionatorOutputState {
                     snapshot ??= [];
                     snapshot.Add(new ProductOutputInfo(output.isMainOutput, output.itemId, output.count));
                 }
-            }
-            if (snapshot is { Count: > 0 }) {
-                nonEmpty.Add((pair.Key, snapshot));
+                if (snapshot != null || !pair.Value.RequireFullStackOutput) {
+                    entries.Add((pair.Key, snapshot ?? [], pair.Value.RequireFullStackOutput));
+                }
             }
         }
 
-        w.WriteList(nonEmpty, (item, entry) => item.WriteBlocks(
+        w.WriteList(entries, (item, entry) => item.WriteBlocks(
             ("Identity", field => { field.Write(entry.Key.Planet); field.Write(entry.Key.Entity); }),
+            ("RequireFullStack", field => field.Write(entry.RequireFullStack)),
             ("Products", field => field.WriteList(entry.Products, (product, output) => product.WriteBlocks(
                 ("Main", value => value.Write(output.isMainOutput)),
                 ("Item", value => value.Write(output.itemId)),
                 ("Count", value => value.Write(output.count))
             )))
         ));
+    }
+
+    /// <summary>为中途加入的玩家写出关闭满堆输出的基础塔身份。</summary>
+    public static void ExportNonDefaultFullStackFlags(BinaryWriter w) {
+        List<(int Planet, int Entity)> disabled = [];
+        foreach (var pair in outputDic) {
+            lock (pair.Value) {
+                if (!pair.Value.RequireFullStackOutput) { disabled.Add(pair.Key); }
+            }
+        }
+        disabled.Sort();
+        w.WriteList(disabled, static (item, key) => {
+            item.Write(key.Planet);
+            item.Write(key.Entity);
+        });
+    }
+
+    /// <summary>用主机快照覆盖基础塔满堆开关，保留现有产物缓存。</summary>
+    public static void ImportNonDefaultFullStackFlags(BinaryReader r) {
+        foreach (FractionatorExtraState state in outputDic.Values) {
+            lock (state) { state.RequireFullStackOutput = true; }
+        }
+        r.ReadList(item => {
+            var key = (Planet: item.ReadInt32(), Entity: item.ReadInt32());
+            if (key.Planet <= 0 || key.Entity <= 0 || key.Entity == int.MaxValue) { return; }
+            // 工厂可以尚未加载，后续由运行器按同一实体身份取到开关。
+            FractionatorExtraState state = outputDic.GetOrAdd(key, static _ => new FractionatorExtraState());
+            lock (state) { state.RequireFullStackOutput = false; }
+        });
     }
 
     /// <summary>

@@ -9,6 +9,21 @@ using static FE.Utils.Utils;
 
 namespace FE.Logic.Civilization.Monument;
 
+/// <summary>按真实构件计算的单星系产能，矩阵帆字典以来源矩阵 ID 为键。</summary>
+internal sealed class MonumentStarSnapshot(int starId, string starName, double starWeight, long structures,
+    long effectiveSets, double crystalRatePerMinute, int bottleneckMatrixId, long bottleneckCount,
+    IReadOnlyDictionary<int, long> sailCounts) {
+    internal int StarId { get; } = starId;
+    internal string StarName { get; } = starName;
+    internal double StarWeight { get; } = starWeight;
+    internal long Structures { get; } = structures;
+    internal long EffectiveSets { get; } = effectiveSets;
+    internal double CrystalRatePerMinute { get; } = crystalRatePerMinute;
+    internal int BottleneckMatrixId { get; } = bottleneckMatrixId;
+    internal long BottleneckCount { get; } = bottleneckCount;
+    internal IReadOnlyDictionary<int, long> SailCounts { get; } = sailCounts;
+}
+
 /// <summary>永久加工进度与真实构件投影；建造只改变结晶产能，升阶才改变配方时间。</summary>
 internal static partial class MonumentManager {
     private static readonly object Sync = new();
@@ -19,7 +34,8 @@ internal static partial class MonumentManager {
     private static double factor = 1d;
     private static long effectiveSets;
     private static long structureCount;
-    private static readonly Dictionary<int, double> StarRates = [];
+    private static IReadOnlyList<MonumentStarSnapshot> starSnapshots = Array.Empty<MonumentStarSnapshot>();
+    internal static IReadOnlyList<int> SailItemIds { get; private set; } = Array.Empty<int>();
 
     internal static double SpeedFactor => Volatile.Read(ref factor);
     internal static long ProcessingLevel { get { lock (Sync) { return processingLevel; } } }
@@ -27,7 +43,11 @@ internal static partial class MonumentManager {
     internal static double MaterialRate { get; private set; }
     internal static IReadOnlyList<int> MatrixIds => matrixIds;
 
-    internal static void InitializeCatalog() => matrixIds = MonumentCatalog.MatrixIds.ToArray();
+    internal static void InitializeCatalog() {
+        matrixIds = MonumentCatalog.MatrixIds.ToArray();
+        SailItemIds = Array.AsReadOnly(LDB.items.dataArray.Where(item => item != null && MonumentCatalog.IsSail(item.ID))
+            .Select(item => item.ID).OrderBy(id => id).ToArray());
+    }
 
     /// <summary>费用按下一等级计算；浮点表示边界不改变等级递增规则。</summary>
     private static double LevelCost(long completed) {
@@ -67,13 +87,16 @@ internal static partial class MonumentManager {
         lock (Sync) { return (structureCount, processingLevel, processingCredit, LevelCost(processingLevel), effectiveSets, MaterialRate * 60d); }
     }
 
+    /// <summary>返回包含未开工规划的只读星系快照，按星系 ID 排序。</summary>
+    internal static IReadOnlyList<MonumentStarSnapshot> GetStarSnapshots() {
+        lock (Sync) { return starSnapshots; }
+    }
+
     internal static IReadOnlyDictionary<int, long> SailCounts() {
         lock (Sync) {
             var result = matrixIds.ToDictionary(id => id, _ => 0L);
-            foreach (var shell in Shells.Values) {
-                foreach (var pair in shell.Counts) {
-                    if (result.ContainsKey(pair.Key)) { result[pair.Key] += pair.Value; }
-                }
+            foreach (MonumentStarSnapshot star in starSnapshots) {
+                foreach (var pair in star.SailCounts) { result[pair.Key] += pair.Value; }
             }
             return result;
         }
@@ -136,7 +159,9 @@ internal static partial class MonumentManager {
 
     internal static void IntoOtherSave() {
         lock (Sync) {
-            MonumentStars.Clear(); Structures.Clear(); Shells.Clear(); StarRates.Clear(); SailAvailability.Clear();
+            MonumentStars.Clear(); Structures.Clear(); Shells.Clear(); SailAvailability.Clear();
+            RefreshStructuresBuffer.Clear(); RefreshSailsBuffer.Clear();
+            starSnapshots = Array.Empty<MonumentStarSnapshot>();
             processingLevel = structureCount = effectiveSets = 0;
             processingCredit = MaterialRate = 0d;
             Volatile.Write(ref factor, 1d); dirty = false;

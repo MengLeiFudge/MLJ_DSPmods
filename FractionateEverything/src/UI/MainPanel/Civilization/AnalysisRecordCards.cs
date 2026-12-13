@@ -1,4 +1,5 @@
-﻿using FE.Compatibility.Nebula;
+﻿using System;
+using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
 using FE.Logic.DataCenter;
 using FE.UI.MainPanel.Theme;
@@ -15,6 +16,9 @@ internal static class AnalysisRecordCards {
     /// <param name="record">已过滤公开范围的解析记录。</param>
     /// <returns>不包含未授权结果信息的卡片。</returns>
     internal static PageCard Create(AnalysisRecordSnapshot record) {
+        if (record.State != AnalysisRecordState.Undiscovered && record.Key.StartsWith("trait:", StringComparison.Ordinal)) {
+            return CreateTowerTraitCard(record);
+        }
         switch (record.State) {
             case AnalysisRecordState.Completed:
                 return new PageCard {
@@ -44,5 +48,19 @@ internal static class AnalysisRecordCards {
                     Detail = "FE.AnalysisSamplesPage.UndiscoveredDetail".Translate(),
                 };
         }
+    }
+
+    private static PageCard CreateTowerTraitCard(AnalysisRecordSnapshot record) {
+        bool completed = record.State == AnalysisRecordState.Completed;
+        string sample = LDB.items.Select(record.SampleItemId)?.name ?? "未知样本".Translate();
+        return new PageCard {
+            Key = record.Key, ItemId = record.SampleItemId, Tint = completed ? Gold : Blue,
+            Title = completed ? record.ResultName : sample, Progress = record.Progress / 10000f,
+            Status = completed ? "已恢复".Translate() : string.Format("解析进度 {0:0.#}%".Translate(), record.Progress / 100f),
+            Detail = completed
+                ? string.Format("FE.Tasks.TowerTraitCompleted".Translate(), sample)
+                : string.Format("FE.Tasks.TowerTraitAnalyzing".Translate(), sample,
+                    string.Format("FE.Analysis.AvailableStock".Translate(), PlayerInventoryAccess.GetItemTotalCount(record.SampleItemId))),
+        };
     }
 }

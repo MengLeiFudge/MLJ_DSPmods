@@ -9,6 +9,14 @@ namespace FE.Logic.Civilization;
 
 /// <summary>当前配方加载后构造的研究目录；不保存探索、解锁或解析进度。</summary>
 internal sealed class ResearchCatalog {
+    /// <summary>三种高级塔与对应破译特质的固定映射。</summary>
+    internal static IReadOnlyList<(int ItemId, string ContentId, string NameKey)> TowerTraits { get; } =
+        System.Array.AsReadOnly(new (int, string, string)[] {
+            (IFE高级矿物塔, AdvancedMineralTraitId, "FE高级矿物特质"),
+            (IFE高级交互塔, AdvancedInteractionTraitId, "FE高级交互特质"),
+            (IFE高级转化塔, AdvancedConversionTraitId, "FE高级转化特质"),
+        });
+
     private readonly Dictionary<string, ResearchContentDefinition> definitions = [];
     private readonly Dictionary<int, List<string>> directionPools = [];
     private readonly Dictionary<string, List<int>> contentDirections = [];
@@ -48,15 +56,10 @@ internal sealed class ResearchCatalog {
             AddToPool(recipe.AnalysisItemId, recipe.StableId);
         }
 
-        AddContentDefinition(new ResearchContentDefinition(AdvancedMineralTraitId,
-            "FE高级矿物特质".Translate(), 4));
-        AddContentDefinition(new ResearchContentDefinition(AdvancedInteractionTraitId,
-            "FE高级交互特质".Translate(), 4));
-        AddContentDefinition(new ResearchContentDefinition(AdvancedConversionTraitId,
-            "FE高级转化特质".Translate(), 4));
-        AddToPool(IFE高级矿物塔, AdvancedMineralTraitId);
-        AddToPool(IFE高级交互塔, AdvancedInteractionTraitId);
-        AddToPool(IFE高级转化塔, AdvancedConversionTraitId);
+        foreach (var (itemId, contentId, nameKey) in TowerTraits) {
+            AddContentDefinition(new ResearchContentDefinition(contentId, nameKey.Translate(), 3));
+            AddToPool(itemId, contentId);
+        }
         AddStageContentDefinitions();
         BuildUnlockCatalog();
     }

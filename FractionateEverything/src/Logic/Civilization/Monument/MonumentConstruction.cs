@@ -1,9 +1,11 @@
 ﻿using System;
 using System.Collections.Generic;
+using System.Collections.ObjectModel;
 using System.IO;
 using System.Linq;
 using FE.Compatibility.Mods;
 using FE.Compatibility.Nebula;
+using FE.Logic.Civilization.Relics;
 using HarmonyLib;
 using static FE.Utils.Utils;
 
@@ -324,14 +326,15 @@ internal static partial class MonumentManager {
         }
     }
 
+    /// <summary>返回恒星类型对所属星系丰碑结晶产能的倍率。</summary>
+    internal static double GetStarWeight(int starId) {
+        StarData star = GameMain.galaxy?.StarById(starId);
+        if (star == null || star.type != EStarType.GiantStar) { return 1d; }
+        if (star.spectr <= ESpectrType.K) { return 4d; }
+        return star.spectr is ESpectrType.B or ESpectrType.O ? 2d : 1d;
+    }
+
     private static void RefreshConstruction(double external) {
-        if (Structures.Count == 0 && Shells.Count == 0) {
-            StarRates.Clear();
-            effectiveSets = 0;
-            structureCount = 0;
-            MaterialRate = 0d;
-            return;
-        }
         RefreshStructuresBuffer.Clear();
         RemoveStructureKeysBuffer.Clear();
         foreach (var pair in Structures) {
@@ -381,27 +384,40 @@ internal static partial class MonumentManager {
         }
         if (snapshotChanged) { PublishSnapshotsUnlocked(); }
 
-        StarRates.Clear();
-        effectiveSets = 0;
+        long totalSets = 0;
         long totalStructures = 0;
         double totalMaterialRate = 0d;
-        foreach (var pair in RefreshStructuresBuffer) {
-            totalStructures += pair.Value;
-            if (!RefreshSailsBuffer.TryGetValue(pair.Key, out var counts) || matrixIds.Length == 0 || counts.Count == 0) { continue; }
-            long sets = long.MaxValue;
-            for (int i = 0; i < matrixIds.Length; i++) {
-                long count = counts.TryGetValue(matrixIds[i], out long c) ? c : 0L;
-                if (count < sets) { sets = count; }
-                if (sets == 0) { break; }
+        double relicMultiplier = RelicBonuses.MonumentRateMultiplier;
+        var snapshots = new List<MonumentStarSnapshot>(MonumentStars.Count);
+        foreach (int starId in MonumentStars.OrderBy(id => id)) {
+            StarData star = GameMain.galaxy?.StarById(starId);
+            if (star == null) { continue; }
+            RefreshStructuresBuffer.TryGetValue(starId, out long structures);
+            RefreshSailsBuffer.TryGetValue(starId, out var counts);
+            var sails = new Dictionary<int, long>(matrixIds.Length);
+            // 同量时以结构容量优先，否则按目录顺序保留第一个短板。
+            long bottleneckCount = structures * 10L;
+            int bottleneckMatrixId = 0;
+            foreach (int matrixId in matrixIds) {
+                long count = counts != null && counts.TryGetValue(matrixId, out long amount) ? amount : 0L;
+                sails.Add(matrixId, count);
+                if (count < bottleneckCount) {
+                    bottleneckCount = count;
+                    bottleneckMatrixId = matrixId;
+                }
             }
-            // 每枚实际建成的丰碑火箭支持十套；一百套提供两件结晶/分钟。
-            sets = Math.Min(sets, pair.Value * 10L);
-            effectiveSets += sets;
-            double rate = sets * 0.02d * external / 60d;
-            StarRates[pair.Key] = rate;
+            long sets = matrixIds.Length == 0 ? 0L : bottleneckCount;
+            double weight = GetStarWeight(starId);
+            double rate = sets * weight * 0.02d * external * relicMultiplier / 60d;
+            snapshots.Add(new MonumentStarSnapshot(starId, star.displayName, weight, structures, sets, rate * 60d,
+                bottleneckMatrixId, bottleneckCount, new ReadOnlyDictionary<int, long>(sails)));
+            totalStructures += structures;
+            totalSets += sets;
             totalMaterialRate += rate;
         }
+        starSnapshots = snapshots.AsReadOnly();
         structureCount = totalStructures;
+        effectiveSets = totalSets;
         MaterialRate = totalMaterialRate;
     }
 

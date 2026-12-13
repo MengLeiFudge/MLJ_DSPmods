@@ -813,6 +813,7 @@ public static partial class FractionatorWindow {
         }
 
         modWindow.titleText.text = building.name;
+        fullStackOutputCheckBox.Checked = AdvancedRecipeSelectionSync.GetRequireFullStack(src.factory, fractionator.entityId);
         if (advanced) {
             CaptureAdvancedRenderState(advancedState);
             WorldviewRecipe advancedRecipe = RecipeManager.GetRecipe(advancedRenderState.SelectedRecipeId);

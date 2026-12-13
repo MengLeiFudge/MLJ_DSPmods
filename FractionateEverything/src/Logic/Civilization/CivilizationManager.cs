@@ -1,7 +1,8 @@
-using System.Collections.Generic;
+﻿using System.Collections.Generic;
 using System.IO;
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization.Monument;
+using FE.Logic.Civilization.Relics;
 using FE.Logic.DataCenter;
 using FE.Logic.Fractionation.Recipes;
 using static FE.Utils.Utils;
@@ -56,8 +57,10 @@ public static class CivilizationModule {
         if (claimSlot != lastProcessedClaimSlot) {
             lastProcessedClaimSlot = claimSlot;
             ExplorationManager.GameTick(gameTick, secondBoundary);
+            RelicManager.CheckClaims();
         }
         if (secondBoundary) {
+            RelicManager.Discover();
             ResearchManager.UpdateSacrificeBoosts(gameTick);
             SubspaceExpansion.GameTick(gameTick);
             MetadataExtraction.Refresh();
@@ -73,7 +76,8 @@ public static class CivilizationModule {
             TutorialManager.UpdateMilestoneTips();
             if (NebulaMultiplayerModAPI.IsMultiplayerActive && !NebulaMultiplayerModAPI.IsClient) {
                 bool civilizationDirty = ResearchManager.TakeSnapshotDirty() | ExplorationManager.TakeSnapshotDirty()
-                    | MetadataExtraction.TakeDirty() | MonumentManager.TakeDirty() | MonumentReceivers.TakeDirty() | AbilityTasks.TakeDirty();
+                    | RelicManager.TakeDirty() | MetadataExtraction.TakeDirty() | MonumentManager.TakeDirty()
+                    | MonumentReceivers.TakeDirty() | AbilityTasks.TakeDirty();
                 bool dataCenterDirty = DataCenterInventory.TakeSnapshotDirty();
                 bool stationModesDirty = StationModeSync.TakeDirty();
                 NebulaMultiplayerModAPI.BroadcastAdvancedFractionatorState();
@@ -144,10 +148,12 @@ public static class CivilizationModule {
     /// 读取文明域状态。
     /// </summary>
     public static void Import(BinaryReader r) {
+        bool loadedRelics = false;
         r.ReadBlocks(
             ("Research", ResearchManager.Import),
             ("Exploration", ExplorationManager.ImportLegacy),
             ("ExplorationState", ExplorationManager.Import),
+            ("Relics", block => { loadedRelics = true; RelicManager.Import(block); }),
             ("Metadata", MetadataExtraction.ImportLegacy),
             ("MetadataState", MetadataExtraction.Import),
             ("Monument", MonumentManager.ImportLegacy),
@@ -156,6 +162,7 @@ public static class CivilizationModule {
             ("MonumentReceiversState", MonumentReceivers.Import),
             ("AbilityTasks", AbilityTasks.Import)
         );
+        if (!loadedRelics) { RelicManager.IntoOtherSave(); }
     }
 
     /// <summary>
@@ -165,6 +172,7 @@ public static class CivilizationModule {
         w.WriteBlocks(
             ("Research", ResearchManager.Export),
             ("ExplorationState", ExplorationManager.Export),
+            ("Relics", RelicManager.Export),
             ("MetadataState", MetadataExtraction.Export),
             ("MonumentState", MonumentManager.Export),
             ("MonumentReceiversState", MonumentReceivers.Export),
@@ -178,6 +186,7 @@ public static class CivilizationModule {
     public static void AfterImport() {
         AdvancedRecipeCatalog.SyncUnlocks(force: true);
         ResearchManager.RefreshAdvancedTowerInventoryMilestones();
+        RelicManager.AfterImport();
         MonumentManager.Tick(refreshVanillaRecipes: false);
         GrowthTechnologyManager.SyncRuntimeEffects();
         if (!ExplorationManager.FirstRelicClaimed) {
@@ -192,6 +201,7 @@ public static class CivilizationModule {
         GrowthTechnologyManager.ResetRuntimeCache();
         ResearchManager.IntoOtherSave();
         ExplorationManager.IntoOtherSave();
+        RelicManager.IntoOtherSave();
         CivilizationRecoveryManager.IntoOtherSave();
         MetadataExtraction.IntoOtherSave();
         MonumentManager.IntoOtherSave();
@@ -213,7 +223,7 @@ public static class CivilizationModule {
     }
 
     private static void FlushNotifications() {
-        if (pendingNotifications == null) { return; }
+        if (pendingNotifications == null || UIRoot.instance?.uiGame?.active != true) { return; }
         Queue<string> notifications;
         lock (NotificationSync) {
             notifications = pendingNotifications;

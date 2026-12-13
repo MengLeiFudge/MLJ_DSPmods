@@ -1232,11 +1232,11 @@
     "1041": "沈黙する装置"
   },
   "沉默的装置前字": {
-    "enUS": "The container buried in dust finally opened. Inside stood unfamiliar towers beside a few ordinary mineral samples. There was no maker's name and no complete manual.\n\nWhen power was connected, a faint glow returned within. Sending those minerals inside might reveal what the towers once did.\n\nRecovered devices and records are organized in the newly connected panel. Press [Shift + F] to view them.",
-    "zhCN": "埋在尘土下的容器终于打开了。里面是几座陌生的塔，旁边散落着几种再普通不过的矿石。没有制造者的署名，也没有完整的操作说明。\n\n接通电源后，塔内重新亮起了微光。将那些矿石送进去，也许就能弄清它们曾经在做什么。\n\n回收的装置和记录已经整理在新接通的面板里，按 [Shift + F] 可以查看。",
-    "frFR": "Le conteneur enfoui dans la poussière s'ouvrit enfin. Des tours inconnues s'y trouvaient avec quelques minerais ordinaires. Aucun nom de fabricant, aucune notice complète.\n\nUne faible lueur revint lorsqu'elles reçurent du courant. Y introduire ces minerais révélerait peut-être leur ancienne fonction.\n\nLes appareils et archives récupérés sont classés dans le panneau nouvellement connecté. Appuyez sur [Shift + F] pour les consulter.",
-    "1031": "Der staubbedeckte Behälter öffnete sich endlich. Darin standen fremde Türme neben gewöhnlichen Mineralproben. Weder ein Herstellername noch eine vollständige Anleitung war zu finden.\n\nNach dem Stromanschluss glomm es wieder schwach in ihrem Inneren. Vielleicht würden die Mineralien verraten, wozu die Türme einst dienten.\n\nGeborgene Geräte und Aufzeichnungen sind im neu verbundenen Fenster geordnet. Öffne es mit [Shift + F].",
-    "1041": "ほこりに埋もれた容器がようやく開いた。見慣れない塔のそばに、ごく普通の鉱石が散らばっている。製造者の名も、完全な説明書もない。\n\n電源をつなぐと、塔の内部に微光が戻った。鉱石を送り込めば、かつて何をしていたのか分かるかもしれない。\n\n回収した装置と記録は、新しく接続された画面に整理された。[Shift + F]で確認できる。"
+    "enUS": "The container buried in dust finally opened. Inside stood unfamiliar towers beside a few ordinary mineral samples. There was no maker's name and no complete manual.\n\nWhen power was connected, a faint glow returned within. Scrap notes scratched on the casing mention that the mineral tower responds not only to solid ore, but also to fluids such as crude oil, water, and sulfuric acid; and that successfully analyzed samples emerge intact from the analysis tower's front port and can be looped back in to keep progress moving.\n\nRecovered devices and records are organized in the newly connected panel. Press [Shift + F] to view them.",
+    "zhCN": "埋在尘土下的容器终于打开了。里面是几座陌生的塔，旁边散落着几种再普通不过的矿石。没有制造者的署名，也没有完整的操作说明。\n\n接通电源后，塔内重新亮起了微光。外壳边缘留着几行前人的实验速记：基础矿物塔不只对固体矿石有效，对原油、水、硫酸等流体同样有反应；而在基础解析塔里，解析成功的样本会从正面端口原样吐出，若重新导回循环，便能持续推进解析。\n\n回收的装置和记录已经整理在新接通的面板里，按 [Shift + F] 可以查看。",
+    "frFR": "Le conteneur enfoui dans la poussière s'ouvrit enfin. Des tours inconnues s'y trouvaient avec quelques minerais ordinaires. Aucun nom de fabricant, aucune notice complète.\n\nUne faible lueur revint lorsqu'elles reçurent du courant. Des notes gravées sur le boîtier signalent que la tour minérale réagit aussi aux fluides comme le pétrole brut, l'eau et l'acide sulfurique, et que les échantillons analysés avec succès ressortent intacts par le port avant de la tour d'analyse et peuvent être remis en boucle.\n\nLes appareils et archives récupérés sont classés dans le panneau nouvellement connecté. Appuyez sur [Shift + F] pour les consulter.",
+    "1031": "Der staubbedeckte Behälter öffnete sich endlich. Darin standen fremde Türme neben gewöhnlichen Mineralproben. Weder ein Herstellername noch eine vollständige Anleitung war zu finden.\n\nNach dem Stromanschluss glomm es wieder schwach in ihrem Inneren. Eingekratzte Notizen am Gehäuse erwähnen, dass der Mineralturm nicht nur auf feste Erze, sondern auch auf Flüssigkeiten wie Rohöl, Wasser und Schwefelsäure reagiert – und dass erfolgreich analysierte Proben unversehrt am Frontausgang des Analyseturms austreten und im Kreislauf zurückgeführt werden können.\n\nGeborgene Geräte und Aufzeichnungen sind im neu verbundenen Fenster geordnet. Öffne es mit [Shift + F].",
+    "1041": "ほこりに埋もれた容器がようやく開いた。見慣れない塔のそばに、ごく普通の鉱石が散らばっている。製造者の名も、完全な説明書もない。\n\n電源をつなぐと、塔の内部に微光が戻った。外装の縁には先人のメモが残されていた——基礎鉱物塔は固体の鉱石だけでなく、原油・水・硫酸などの流体にも反応すること、そして基礎解析塔で解析に成功したサンプルは正面ポートからそのまま排出されるため、循環へ戻せば解析を続けられることが記されている。\n\n回収した装置と記録は、新しく接続された画面に整理された。[Shift + F]で確認できる。"
   },
   "它们还活着标题": {
     "enUS": "Still Alive",
@@ -1260,11 +1260,11 @@
     "1041": "残された光"
   },
   "留下来的光前字": {
-    "enUS": "When the signal faded, a small glow remained where the tower had stood. The records called it Memory. Something that had once flowed through the tower had not entirely vanished.\n\nIcarus brought it to the analysis tower, and the damaged records answered again. Their experiences might help the companions still at work.",
-    "zhCN": "信号平息后，塔体原来的位置留下了一团微光。记录中把它称作“源点”。那些曾经在塔内流动的东西，似乎还没有完全消失。\n\n伊卡洛斯将它带到解析塔前，残缺的记录再次有了回应。它们留下的经历，也许能帮助仍在运转的同伴。",
-    "frFR": "Quand le signal s'éteignit, une lueur demeura à la place de la tour. Les archives l'appelaient Mémoire. Quelque chose qui avait circulé dans la tour n'avait pas tout à fait disparu.\n\nIcarus l'apporta à la tour d'analyse ; les archives abîmées répondirent de nouveau. Leur vécu pourrait aider leurs compagnons encore actifs.",
-    "1031": "Als das Signal erlosch, blieb am Standort des Turms ein schwaches Licht zurück. Die Aufzeichnungen nannten es Erinnerung. Etwas, das einst durch den Turm geflossen war, war nicht ganz verschwunden.\n\nIcarus brachte es zum Analyseturm, und die beschädigten Aufzeichnungen antworteten erneut. Ihre Erfahrungen könnten den noch arbeitenden Gefährten helfen.",
-    "1041": "信号が静まると、塔のあった場所に小さな光が残った。記録では「記憶コア」と呼ばれている。塔の中を流れていた何かは、完全には消えていないようだ。\n\nイカロスが解析塔に持っていくと、不完全な記録が再び応えた。残された経験が、まだ働く仲間を助けるかもしれない。"
+    "enUS": "When the signal faded, a small glow remained where the towers had answered one another. The records called it Memory. Something that had once flowed through them had not entirely vanished.\n\nFeeding Memory into the Basic Analysis Tower sustains a rolling offering boost for all advanced towers, while each matrix stage from Structure to Gravity opens one decoding slot to decipher an advanced tower's traits and reverse breeding. Once all three lineages are decoded, their combined convergence can condense Memory directly.",
+    "zhCN": "信号平息后，生命塔彼此呼应之处留下了一团微光。记录中把它称作“源点”。那些曾经在塔内流动的东西，似乎还没有完全消失。\n\n将源点持续送入基础解析塔，能通过平滑献祭为全部高级塔提供稳定的成功率加成；同时自结构、信息至引力矩阵阶段，每阶都将释放一个高级塔破译席位，按投入基础解析塔的先后解锁对应特质与反向繁育。当三类高级塔全部破译完毕，便可开启“三塔归源”直接凝结源点。",
+    "frFR": "Quand le signal s'éteignit, une lueur demeura là où les tours s'étaient répondu. Les archives l'appelaient Mémoire. Quelque chose qui avait circulé en elles n'avait pas tout à fait disparu.\n\nAlimenter la tour d'analyse en Mémoire entretient un bonus lissé pour toutes les tours avancées, tandis que les paliers Structure, Information et Gravité ouvrent chacun un emplacement de décodage pour débloquer les traits et l'élevage inverse d'une tour. Une fois les trois lignées décodées, la Convergence des trois tours condense directement la Mémoire.",
+    "1031": "Als das Signal erlosch, blieb dort, wo die Türme einander geantwortet hatten, ein schwaches Licht zurück. Die Aufzeichnungen nannten es Erinnerung.\n\nDas kontinuierliche Einspeisen von Erinnerung in den Basis-Analyseturm speist einen geglätteten Opferbonus für alle fortgeschrittenen Türme. Zugleich öffnen die Matrixstufen Struktur, Information und Gravitation jeweils einen Dekodierplatz für Eigenschaften und Rückzucht. Sind alle drei Linien entschlüsselt, lässt sich Erinnerung über die Drei-Turm-Konvergenz direkt verdichten.",
+    "1041": "信号が静まると、生命塔が呼応し合った跡に小さな光が残った。記録では「記憶コア」と呼ばれている。\n\n記憶コアを基礎解析塔へ継続投入すると、平滑化された奉納ボーナスが全上級塔を強化する。さらに構造・情報・重力の各マトリックス段階で上級塔の解読枠が1つずつ開き、投入した順に特性と逆繁殖が解放される。3種すべてを解読すると「三塔帰源」による記憶コア量産が可能になる。"
   },
   "遥远的回应标题": {
     "enUS": "An Answer from Afar",
@@ -3745,11 +3745,11 @@
     "1041": "亜空間は十分に広がった。群れをなす生命塔が、互いに応え合っているようだ。"
   },
   "FE.ExplorationManager.SacrificeRecovered": {
-    "enUS": "The chronicler never called them machines. Surplus life will become memories, leaving strength for companions still at work. Tower offerings have been restored.",
-    "zhCN": "记录者没有称它们为机器。过剩的生命将化作记忆，为仍在工作的同伴留下力量。塔体献祭已恢复。",
-    "frFR": "Le chroniqueur ne les appelait pas des machines. La vie en surplus deviendra des souvenirs, transmettant sa force aux compagnons encore actifs. L'offrande des tours est restaurée.",
-    "1031": "Der Chronist nannte sie nie Maschinen. Überschüssiges Leben wird zu Erinnerungen und hinterlässt Kraft für die noch arbeitenden Gefährten. Turmopfer wurden wiederhergestellt.",
-    "1041": "記録者は彼らを機械とは呼ばなかった。余剰の生命は記憶となり、働き続ける仲間に力を残す。塔体の奉納が復元された。"
+    "enUS": "The chronicler never called them machines. Surplus life leaves behind memories for companions still at work. Memory offerings and staged advanced-tower decoding are now open.",
+    "zhCN": "记录者没有称它们为机器。过剩的生命将化作源点，为仍在工作的同伴留下力量。源点持续献祭与分阶段高级塔破译已开放。",
+    "frFR": "Le chroniqueur ne les appelait jamais des machines. La vie en surplus laisse des souvenirs aux compagnons actifs. L'offrande de Mémoire et le décodage par paliers des tours avancées sont ouverts.",
+    "1031": "Der Chronist nannte sie nie Maschinen. Überschüssiges Leben hinterlässt Erinnerungen für arbeitende Gefährten. Erinnerungsopfer und die stufenweise Turmdekodierung sind jetzt freigeschaltet.",
+    "1041": "記録者は彼らを機械とは呼ばなかった。余剰の生命は記憶となり、働き続ける仲間に力を残す。記憶コアの継続奉納と段階的な上級塔解読が開放された。"
   },
   "FE.ExplorationManager.InfrastructureRecovered": {
     "enUS": "The ancient interface still awaits a connection. Logistics interaction technology has now appeared.",
@@ -4933,5 +4933,621 @@
     "frFR": "Tour de conversion avancée",
     "1031": "Verbesserter Umwandlungsturm",
     "1041": "上級転換塔"
+  },
+  "三塔归源": {
+    "enUS": "Tri-Tower Convergence",
+    "zhCN": "三塔归源",
+    "frFR": "Convergence des trois tours",
+    "1031": "Drei-Turm-Konvergenz",
+    "1041": "三塔帰源"
+  },
+  "FE.Recipe.ConvergenceDescription": {
+    "enUS": "Feed all three advanced tower lineages on a mixed belt in an Advanced Interaction Tower to condense high-yield Memory.",
+    "zhCN": "在高级交互塔中混带投入三种高级塔，将自循环生命体高效凝结为记忆源点。",
+    "frFR": "Alimentez les trois lignées de tours avancées sur un convoyeur mixte dans une tour d'interaction avancée pour condenser de la Mémoire.",
+    "1031": "Speise alle drei fortgeschrittenen Turmlinien auf einem Mischband in einen fortgeschrittenen Interaktionsturm ein, um Erinnerung zu verdichten.",
+    "1041": "上級交互塔へ3種の上級塔を混載ベルトで投入し、記憶コアを高効率で凝縮する。"
+  },
+  "FE.Tower.RequireFullStackOutput": {
+    "enUS": "Output full stack only",
+    "zhCN": "满堆叠再输出",
+    "frFR": "Sortie par pile complète",
+    "1031": "Nur volle Stapel ausgeben",
+    "1041": "フルスタックで出力"
+  },
+  "FE.Tower.RequireFullStackOutputTip": {
+    "enUS": "Checked (default): wait until a full cargo stack is ready before outputting to belts. Unchecked: output immediately whenever at least 1 item is buffered.",
+    "zhCN": "勾选（默认）：凑满当前集装整堆后再向传送带输出。取消勾选：缓存中只要有 1 件物品便立即输出。",
+    "frFR": "Coché (par défaut) : attend une pile complète avant de sortir sur le convoyeur. Décoché : sort immédiatement dès qu'au moins 1 objet est disponible.",
+    "1031": "Aktiviert (Standard): wartet auf einen vollen Stapel vor der Ausgabe. Deaktiviert: gibt sofort aus, sobald mindestens 1 Gegenstand im Puffer ist.",
+    "1041": "オン（初期値）：現在の最大スタック数が揃ってからベルトへ出力。オフ：キャッシュに1個以上あれば即座に出力します。"
+  },
+  "FE.Tasks.MemoryOfferingTitle": {
+    "enUS": "Continuous Memory Offering",
+    "zhCN": "源点持续献祭",
+    "frFR": "Offrande continue de Mémoire",
+    "1031": "Fortlaufendes Erinnerungsopfer",
+    "1041": "記憶コア継続奉納"
+  },
+  "FE.Tasks.MemoryOfferingStatus": {
+    "enUS": "Tier {0}/15 · Success +{1:P0}",
+    "zhCN": "档位 {0}/15 · 成功率 +{1:P0}",
+    "frFR": "Palier {0}/15 · Succès +{1:P0}",
+    "1031": "Stufe {0}/15 · Erfolg +{1:P0}",
+    "1041": "段階 {0}/15 · 成功率 +{1:P0}"
+  },
+  "FE.Tasks.MemoryOfferingDetail": {
+    "enUS": "3-min smoothed rate: {0:0.##}/min\nOffered this minute: {1:N0}\n{2}\nLegendary insight threshold: {3}/min (active minute required)",
+    "zhCN": "3 分钟平滑有效速率：{0:0.##} / 分钟\n本分钟已投入：{1:N0} 份\n{2}\n传说领悟门槛：{3} / 分钟（需本分钟有实际投入）",
+    "frFR": "Taux lissé sur 3 min : {0:0.##}/min\nOffert cette minute : {1:N0}\n{2}\nSeuil d'illumination légendaire : {3}/min (minute active requise)",
+    "1031": "Geglättete 3-Min-Rate: {0:0.##}/Min.\nIn dieser Minute geopfert: {1:N0}\n{2}\nLegendäre Erkenntnis ab: {3}/Min. (aktive Minute erforderlich)",
+    "1041": "3分平滑有効レート：{0:0.##}/分\n今分の投入数：{1:N0}\n{2}\n伝説啓示の閾値：{3}/分（今分の実投入が必要）"
+  },
+  "FE.Tasks.MemoryOfferingNextTier": {
+    "enUS": "Next tier requires {0}/min",
+    "zhCN": "下一档需求：{0} / 分钟",
+    "frFR": "Palier suivant requis : {0}/min",
+    "1031": "Nächste Stufe erfordert {0}/Min.",
+    "1041": "次の段階には {0}/分 が必要"
+  },
+  "FE.Tasks.MemoryOfferingMax": {
+    "enUS": "Maximum boost reached (+75%)",
+    "zhCN": "已达加成上限（+75%）",
+    "frFR": "Bonus maximal atteint (+75 %)",
+    "1031": "Maximaler Bonus erreicht (+75 %)",
+    "1041": "上限到達（+75%）"
+  },
+  "FE.Tasks.TowerDecodingTitle": {
+    "enUS": "Advanced Tower Decoding Slots",
+    "zhCN": "高级塔破译席位",
+    "frFR": "Emplacements de décodage des tours avancées",
+    "1031": "Dekodierplätze fortgeschrittener Türme",
+    "1041": "上級塔の解読枠"
+  },
+  "FE.Tasks.TowerDecodingStatus": {
+    "enUS": "Decoded {0} / Open slots {1}",
+    "zhCN": "已破译 {0} / 当前可用席位 {1}",
+    "frFR": "Décodées {0} / Emplacements ouverts {1}",
+    "1031": "Dekodiert {0} / Offene Plätze {1}",
+    "1041": "解読済み {0} / 開放枠 {1}"
+  },
+  "FE.Tasks.TowerDecodingDetail": {
+    "enUS": "Structure (Yellow), Information (Purple), and Gravity (Green) matrix stages each open 1 decoding slot (3 total). While a slot is open, feed any undecoded advanced tower into a Basic Analysis Tower; the first to finish claims the slot and unlocks both its trait tech chain and reverse embryo breeding. Decoding all three unlocks Tri-Tower Convergence.",
+    "zhCN": "黄糖（结构）、紫糖（信息）、绿糖（引力）三个阶段各开放 1 个高级塔破译席位（共 3 席）。有空席位时，将任意尚未破译的高级塔送入基础解析塔，率先破译完毕即占用席位，同步解锁该塔特质科技链与对应反向繁育；三塔全部破译完毕后自动开放“三塔归源”。",
+    "frFR": "Les paliers Structure (Jaune), Information (Violet) et Gravité (Vert) ouvrent chacun 1 emplacement de décodage (3 au total). Lorsqu'un emplacement est libre, envoyez une tour avancée non décodée dans la tour d'analyse : la première achevée occupe l'emplacement et débloque sa branche de traits et son élevage inverse. Décoder les trois débloque la Convergence des trois tours.",
+    "1031": "Die Matrixstufen Struktur (Gelb), Information (Violett) und Gravitation (Grün) öffnen jeweils 1 Dekodierplatz (insgesamt 3). Ist ein Platz frei, führe einen noch nicht dekodierten fortgeschrittenen Turm dem Basis-Analyseturm zu: Der zuerst abgeschlossene Turm belegt den Platz und schaltet Eigenschaftskette sowie Rückzucht frei. Alle drei schalten die Drei-Turm-Konvergenz frei.",
+    "1041": "黄（構造）・紫（情報）・緑（重力）マトリックスの各段階で解読枠が1つずつ開きます（計3枠）。空き枠がある間に未解読の上級塔を基礎解析塔へ投入すると、最初に完了した塔が枠を獲得し、対応する特性ツリーと逆繁殖が同時解放されます。3種すべてを解読すると「三塔帰源」が解放されます。"
+  },
+  "FE.Tasks.TowerTraitAnalyzing": {
+    "enUS": "Feed {0} into a Basic Analysis Tower to decode its trait and reverse breeding. Successful samples return intact from the front port.\n{1}",
+    "zhCN": "将 {0} 送入基础解析塔以破译其特质与反向繁育。解析成功的塔体会从正面端口原样返还。\n{1}",
+    "frFR": "Envoyez {0} dans une tour d'analyse pour décoder son trait et son élevage inverse. Les exemplaires réussis reviennent intacts par le port avant.\n{1}",
+    "1031": "Führe {0} einem Basis-Analyseturm zu, um Eigenschaft und Rückzucht zu dekodieren. Erfolgreiche Proben kehren unversehrt am Frontausgang zurück.\n{1}",
+    "1041": "{0} を基礎解析塔へ投入して特性と逆繁殖を解読します。成功したサンプルは正面ポートからそのまま返却されます。\n{1}"
+  },
+  "FE.Tasks.TowerTraitCompleted": {
+    "enUS": "{0} has been fully decoded. Its trait technology chain and reverse embryo breeding are unlocked.",
+    "zhCN": "{0} 已完成破译，对应特质科技链与反向繁育已开放。",
+    "frFR": "{0} a été entièrement décodée. Sa branche de traits et son élevage inverse sont débloqués.",
+    "1031": "{0} wurde vollständig dekodiert. Eigenschaftskette und Rückzucht sind freigeschaltet.",
+    "1041": "{0} の解読が完了し、対応する特性ツリーと逆繁殖が解放されました。"
+  },
+  "FE.Storage.CapacityInfinite": {
+    "enUS": "Subspace Capacity: ∞ (Ultimate Storage Unlocked)",
+    "zhCN": "当前亚空间容量：∞（已达成终极仓储）",
+    "frFR": "Capacité du sous-espace : ∞ (Stockage ultime débloqué)",
+    "1031": "Subraum-Kapazität: ∞ (Ultimativer Speicher freigeschaltet)",
+    "1041": "亜空間容量：∞（究極倉庫 解放済み）"
+  },
+  "FE.Storage.CapacityReady": {
+    "enUS": "Capacity Multiplier: ×{0:0.00} · 35× Ultimate Storage target reached",
+    "zhCN": "当前容量倍率：×{0:0.00} · 已达到 35× 无限仓储门槛",
+    "frFR": "Multiplicateur de capacité : ×{0:0.00} · Seuil 35× du Stockage ultime atteint",
+    "1031": "Kapazitätsmultiplikator: ×{0:0.00} · 35×-Ziel für Ultimativen Speicher erreicht",
+    "1041": "容量倍率：×{0:0.00} · 35× 究極倉庫の目標を達成"
+  },
+  "FE.Storage.CapacityProgress": {
+    "enUS": "Capacity Multiplier: ×{0:0.00} / ×{1:0.##} ({2:P1} toward Ultimate Storage)",
+    "zhCN": "当前容量倍率：×{0:0.00} / ×{1:0.##}（无限仓储进度 {2:P1}）",
+    "frFR": "Multiplicateur de capacité : ×{0:0.00} / ×{1:0.##} ({2:P1} vers le Stockage ultime)",
+    "1031": "Kapazitätsmultiplikator: ×{0:0.00} / ×{1:0.##} ({2:P1} bis Ultimativer Speicher)",
+    "1041": "容量倍率：×{0:0.00} / ×{1:0.##}（究極倉庫まで {2:P1}）"
+  },
+  "FE.Storage.TotalMultiplier": {
+    "enUS": "Global Capacity Multiplier: {0}",
+    "zhCN": "全局容量倍率：{0}",
+    "frFR": "Multiplicateur global de capacité : {0}",
+    "1031": "Globaler Kapazitätsmultiplikator: {0}",
+    "1041": "全体容量倍率：{0}"
+  },
+  "FE.Storage.Standby": {
+    "enUS": "Standby",
+    "zhCN": "待机",
+    "frFR": "Veille",
+    "1031": "Bereitschaft",
+    "1041": "待機"
+  },
+  "FE.Storage.ExpansionTierTip": {
+    "enUS": "Status: {0}\nSupply buffer: {1}/60s\nTier gain: +{2:0.00}×\nOverflow gain: +{3:0.00}×",
+    "zhCN": "状态：{0}\n供料缓存：{1} / 60 秒\n本档累计增益：+{2:0.00}×\n溢出累计贡献：+{3:0.00}×",
+    "frFR": "État : {0}\nRéserve d'alimentation : {1}/60 s\nGain du palier : +{2:0.00}×\nContribution de débordement : +{3:0.00}×",
+    "1031": "Status: {0}\nVersorgungspuffer: {1}/60 s\nStufenbonus: +{2:0.00}×\nÜberlauf-Beitrag: +{3:0.00}×",
+    "1041": "状態：{0}\n供給バッファ：{1}/60秒\n段階累積ボーナス：+{2:0.00}×\n溢れ累積貢献：+{3:0.00}×"
+  },
+  "FE.Exploration.ExpansionPulseRecovered": {
+    "enUS": "Subspace expansion pulse absorbed: +{0:N0}M overflow value.",
+    "zhCN": "吸收亚空间扩容脉冲：注入 {0:N0} 百万溢出价值。",
+    "frFR": "Impulsion d'expansion du sous-espace absorbée : +{0:N0} M de valeur de débordement.",
+    "1031": "Subraum-Expansionsimpuls absorbiert: +{0:N0} Mio. Überlaufwert.",
+    "1041": "亜空間拡張パルスを吸収：溢れ価値 +{0:N0}百万。"
+  },
+  "FE.Monument.StarWeightRules": {
+    "enUS": "Star Type Crystal Multipliers: Red Giant 4× · Blue Giant 2× · Other Stars 1×",
+    "zhCN": "恒星结晶产出倍率：红巨星 4× · 蓝巨星 2× · 其他恒星 1×",
+    "frFR": "Multiplicateurs stellaires de cristaux : Géante rouge 4× · Géante bleue 2× · Autres étoiles 1×",
+    "1031": "Sterntyp-Kristallmultiplikator: Roter Riese 4× · Blauer Riese 2× · Andere Sterne 1×",
+    "1041": "恒星タイプ別結晶倍率：赤色巨星 4× · 青色巨星 2× · その他 1×"
+  },
+  "FE.Monument.StructureBottleneck": {
+    "enUS": "Monument Structures",
+    "zhCN": "丰碑结构容量",
+    "frFR": "Structures du Monument",
+    "1031": "Monument-Strukturen",
+    "1041": "モニュメント構造容量"
+  },
+  "FE.Monument.StarStatus": {
+    "enUS": "Effective Sets {0:N0} · {1:0.##} Crystals/min",
+    "zhCN": "有效套数 {0:N0} · 结晶 {1:0.##}/分钟",
+    "frFR": "Ensembles actifs {0:N0} · {1:0.##} cristaux/min",
+    "1031": "Wirksame Sätze {0:N0} · {1:0.##} Kristalle/Min.",
+    "1041": "有効セット {0:N0} · 結晶 {1:0.##}/分"
+  },
+  "FE.Monument.StarBottleneck": {
+    "enUS": "Bottleneck: {0} ({1:N0})",
+    "zhCN": "当前短板：{0}（{1:N0}）",
+    "frFR": "Goulot : {0} ({1:N0})",
+    "1031": "Engpass: {0} ({1:N0})",
+    "1041": "ボトルネック：{0}（{1:N0}）"
+  },
+  "FE.Monument.StarStructureCapacity": {
+    "enUS": "Structures: {0:N0} (Supports up to {1:N0} sets)",
+    "zhCN": "已建结构：{0:N0}（最多支撑 {1:N0} 套）",
+    "frFR": "Structures : {0:N0} (supporte jusqu'à {1:N0} ensembles)",
+    "1031": "Strukturen: {0:N0} (trägt bis zu {1:N0} Sätze)",
+    "1041": "構築済み構造：{0:N0}（最大 {1:N0} セット対応）"
+  },
+  "遗物陈列": {
+    "enUS": "Relic Gallery",
+    "zhCN": "遗物陈列",
+    "frFR": "Galerie des reliques",
+    "1031": "Relikt-Galerie",
+    "1041": "遺物展示室"
+  },
+  "FE.Relics.PageSummary": {
+    "enUS": "Optional ancient souvenirs scattered across unique stars and biomes. Each grants a permanent passive bonus without blocking progression.",
+    "zhCN": "散落在母星系与独特恒星、稀有地貌中的古文明纪念品。收集完全可选，每件提供一项永久被动加成。",
+    "frFR": "Souvenirs anciens optionnels disséminés dans des étoiles et biomes uniques. Chacun confère un bonus passif permanent sans bloquer la progression.",
+    "1031": "Optionale antike Andenken auf einzigartigen Sternen und Planeten. Jedes gewährt einen dauerhaften passiven Bonus, ohne den Fortschritt zu blockieren.",
+    "1041": "母星系や希少な恒星・地形に点在する古文明の記念品。収集は任意で、それぞれ永続のパッシブ強化をもたらします。"
+  },
+  "FE.Relics.Uncollected": {
+    "enUS": "Uncollected",
+    "zhCN": "尚未收集",
+    "frFR": "Non collectées",
+    "1031": "Nicht gesammelt",
+    "1041": "未収集"
+  },
+  "FE.Relics.Collected": {
+    "enUS": "Collected",
+    "zhCN": "已经收集",
+    "frFR": "Collectées",
+    "1031": "Gesammelt",
+    "1041": "収集済み"
+  },
+  "FE.Relics.Unavailable": {
+    "enUS": "Not present in this star cluster",
+    "zhCN": "本星区不存在对应星体",
+    "frFR": "Absent dans cet amas stellaire",
+    "1031": "In diesem Sternhaufen nicht vorhanden",
+    "1041": "この星団には該当する天体がありません"
+  },
+  "FE.Relics.Discovered": {
+    "enUS": "Signal Located",
+    "zhCN": "已定位信号",
+    "frFR": "Signal localisé",
+    "1031": "Signal geortet",
+    "1041": "信号特定済み"
+  },
+  "FE.Relics.Undiscovered": {
+    "enUS": "Unexplored",
+    "zhCN": "尚未探索",
+    "frFR": "Inexplorée",
+    "1031": "Unerkundet",
+    "1041": "未探索"
+  },
+  "FE.Relics.LocationLocked": {
+    "enUS": "Visit the matching star system or unlock Planetary Relic Survey to pinpoint this relic.",
+    "zhCN": "造访对应星系或完成「行星遗迹测绘」后可锁定并标注该遗物位置。",
+    "frFR": "Visitez le système stellaire correspondant ou débloquez le Relevé planétaire des reliques pour la localiser.",
+    "1031": "Besuche das passende Sternsystem oder schalte die Planetare Reliktvermessung frei, um dieses Relikt zu markieren.",
+    "1041": "該当する恒星系を訪れるか「惑星遺物測量」を解放すると位置をマークできます。"
+  },
+  "FE.Relics.LocationPending": {
+    "enUS": "Waiting for planetary surface scan to initialize safe coordinates.",
+    "zhCN": "正在等待星球地表扫描完成安全坐标定位。",
+    "frFR": "En attente du scan planétaire pour initialiser des coordonnées sûres.",
+    "1031": "Wartet auf den Planeten-Oberflächenscan für sichere Koordinaten.",
+    "1041": "惑星地表スキャンによる安全座標の初期化を待機中。"
+  },
+  "FE.Relics.SourcePlanet": {
+    "enUS": "Recovered on: {0}",
+    "zhCN": "回收地点：{0}",
+    "frFR": "Récupérée sur : {0}",
+    "1031": "Geborgen auf: {0}",
+    "1041": "回収惑星：{0}"
+  },
+  "FE.Relics.TargetPlanet": {
+    "enUS": "Detected planet: {0}",
+    "zhCN": "感应星球：{0}",
+    "frFR": "Planète détectée : {0}",
+    "1031": "Erkannter Planet: {0}",
+    "1041": "反応のある惑星：{0}"
+  },
+  "FE.Relics.BonusPreview": {
+    "enUS": "Passive Effect: {0}",
+    "zhCN": "收藏加成：{0}",
+    "frFR": "Effet passif : {0}",
+    "1031": "Passiver Effekt: {0}",
+    "1041": "パッシブ効果：{0}"
+  },
+  "FE.Relics.ActiveBonus": {
+    "enUS": "Active Permanent Bonus: {0}",
+    "zhCN": "当前生效加成：{0}",
+    "frFR": "Bonus permanent actif : {0}",
+    "1031": "Aktiver dauerhafter Bonus: {0}",
+    "1041": "発動中の永続ボーナス：{0}"
+  },
+  "FE.Relics.Recovered": {
+    "enUS": "Ancient Relic Collected: {0}",
+    "zhCN": "收集古文明遗物：{0}",
+    "frFR": "Relique ancienne collectée : {0}",
+    "1031": "Antikes Relikt gesammelt: {0}",
+    "1041": "古文明の遺物を収集：{0}"
+  },
+  "FE.Relics.BirthHome.Name": {
+    "enUS": "Cradle Chronicle Stele",
+    "zhCN": "摇篮纪年碑",
+    "frFR": "Stèle des chroniques du Berceau",
+    "1031": "Wiegen-Chronikstele",
+    "1041": "ゆりかご紀年碑"
+  },
+  "FE.Relics.BirthHome.Clue": {
+    "enUS": "A quiet resonance lingers far from the landing site on your home planet.",
+    "zhCN": "母星远离降落点与黑雾据点的荒野深处，仍残留着一段低沉共鸣。",
+    "frFR": "Une résonance discrète persiste loin du site d'atterrissage sur votre planète natale.",
+    "1031": "Abseits der Landezone auf deinem Heimatplaneten verweilt eine ruhige Resonanz.",
+    "1041": "母星の降下地点から遠く離れた荒野に、静かな共鳴が残っている。"
+  },
+  "FE.Relics.BirthHome.Background": {
+    "enUS": "An alloy marker left by the first settlers who calibrated mineral fractionation on this world.",
+    "zhCN": "初代先遣队在母星校准基础矿物分馏时立下的合金纪年碑，铭刻着最初的矿脉频谱。",
+    "frFR": "Une borne en alliage laissée par les premiers colons ayant calibré la fractionation minérale de ce monde.",
+    "1031": "Ein Legierungsmarker der ersten Siedler, die auf dieser Welt die Mineralfraktionierung kalibrierten.",
+    "1041": "この星で最初に鉱物分留を較正した開拓団が残した合金製の記念碑。"
+  },
+  "FE.Relics.BirthHome.Bonus": {
+    "enUS": "Basic Mineral Tower copy probability +0.5%",
+    "zhCN": "基础矿物塔复制成功率 +0.5%",
+    "frFR": "Probabilité de copie de la tour minérale de base +0,5 %",
+    "1031": "Kopierwahrscheinlichkeit des Basis-Mineralturms +0,5 %",
+    "1041": "基礎鉱物塔の複製成功率 +0.5%"
+  },
+  "FE.Relics.BirthRock2.Name": {
+    "enUS": "Orbital Survey Core",
+    "zhCN": "星环勘探核心",
+    "frFR": "Noyau de relevé orbital",
+    "1031": "Orbital-Vermessungskern",
+    "1041": "軌道探査コア"
+  },
+  "FE.Relics.BirthRock2.Clue": {
+    "enUS": "An analytical telemetry beacon echoes from another rocky planet in your birth system.",
+    "zhCN": "母星系内另一颗岩石行星表面正断续发回解析遥测信标。",
+    "frFR": "Une balise de télémétrie analytique résonne depuis une autre planète rocheuse du système natal.",
+    "1031": "Ein analytisches Telemetriesignal hallt von einem weiteren Gesteinsplaneten im Heimatsystem wider.",
+    "1041": "母星系の別の岩石惑星から解析テレメトリ信号が断続的に届いている。"
+  },
+  "FE.Relics.BirthRock2.Background": {
+    "enUS": "A hardened optical core used to cross-index field samples before subspace links were built.",
+    "zhCN": "在亚空间链路尚未贯通前，用于交叉索引星系样本的高抗损光学解析核心。",
+    "frFR": "Un noyau optique renforcé jadis utilisé pour indexer les échantillons avant la liaison sous-spatiale.",
+    "1031": "Ein gehärteter optischer Kern, der Feldproben indizierte, bevor Subraumverbindungen existierten.",
+    "1041": "亜空間通信の開通前、採取サンプルの相互照合に使われていた耐衝撃光学コア。"
+  },
+  "FE.Relics.BirthRock2.Bonus": {
+    "enUS": "Basic Analysis Tower sample progress ×1.10",
+    "zhCN": "基础解析塔样本解析效率 ×1.10",
+    "frFR": "Efficacité d'analyse des échantillons de la tour d'analyse ×1,10",
+    "1031": "Probenanalyse-Fortschritt des Basis-Analyseturms ×1,10",
+    "1041": "基礎解析塔のサンプル解析効率 ×1.10"
+  },
+  "FE.Relics.BirthRock3.Name": {
+    "enUS": "Far-Voyage Capacitor Pod",
+    "zhCN": "远航封存舱",
+    "frFR": "Capsule de condensateur lointain",
+    "1031": "Fernreise-Kondensatorkapsel",
+    "1041": "遠航蓄電ポッド"
+  },
+  "FE.Relics.BirthRock3.Clue": {
+    "enUS": "A high-voltage relay signature pulses on an outer rocky world of your birth system.",
+    "zhCN": "母星系外侧的一颗岩石行星上，一座高压中继封存舱仍在周期性充放电。",
+    "frFR": "Une signature de relais haute tension pulse sur un monde rocheux externe du système natal.",
+    "1031": "Auf einer äußeren Gesteinswelt des Heimatsystems pulsiert die Signatur eines Hochspannungsrelais.",
+    "1041": "母星系外縁の岩石惑星で、高圧リレーの周期的な充放電反応を感知。"
+  },
+  "FE.Relics.BirthRock3.Background": {
+    "enUS": "An auxiliary power pod engineered to stabilize long-distance logistics interaction relays.",
+    "zhCN": "为稳定跨行星物流交互站瞬时吞吐峰值而封存的古文明高密度稳压储能舱。",
+    "frFR": "Une nacelle électrique auxiliaire conçue pour stabiliser les relais logistiques longue portée.",
+    "1031": "Eine Hilfsenergiekapsel zur Stabilisierung weitreichender Logistik-Interaktionsrelais.",
+    "1041": "長距離物流交互ステーションの電力ピークを安定させるために設計された高密度蓄電ポッド。"
+  },
+  "FE.Relics.BirthRock3.Bonus": {
+    "enUS": "Interaction Station charging & energy storage ×1.15",
+    "zhCN": "物流交互站充电功率与储能上限 ×1.15",
+    "frFR": "Puissance de charge et stockage des stations d'interaction ×1,15",
+    "1031": "Ladeleistung und Energiespeicher der Interaktionsstationen ×1,15",
+    "1041": "物流交互ステーションの充電出力と蓄電容量 ×1.15"
+  },
+  "FE.Relics.StarBlackHole.Name": {
+    "enUS": "Event Horizon Casket",
+    "zhCN": "视界奇点匣",
+    "frFR": "Coffret d'horizon des événements",
+    "1031": "Ereignishorizont-Schatulle",
+    "1041": "事象地平の奇点匣"
+  },
+  "FE.Relics.StarBlackHole.Clue": {
+    "enUS": "A folded-metric distortion emanates from a planet orbiting a Black Hole.",
+    "zhCN": "黑洞星系的行星轨道上，传来了罕见的折叠空间度量畸变信号。",
+    "frFR": "Une distorsion métrique repliée émane d'une planète orbitant autour d'un trou noir.",
+    "1031": "Von einem Planeten in der Umlaufbahn eines Schwarzen Lochs geht eine Raumkrümmungs-Signatur aus.",
+    "1041": "ブラックホール星系の惑星から、空間が折り畳まれた特異な歪み信号が届いている。"
+  },
+  "FE.Relics.StarBlackHole.Background": {
+    "enUS": "A gravitational-well containment casket whose internal volume bends smoothly beyond its frame.",
+    "zhCN": "借黑洞潮汐引力场锻造的折叠空间容器，其内部容积能为亚空间结构提供额外延展基准。",
+    "frFR": "Un coffret de confinement gravitationnel dont le volume interne se courbe au-delà de son cadre.",
+    "1031": "Eine im Gravitationstrichter geschmiedete Schatulle, deren inneres Volumen über ihren Rahmen hinausreicht.",
+    "1041": "ブラックホールの潮汐重力場で鍛えられた折り畳み空間容器。亜空間容量の基準を拡張する。"
+  },
+  "FE.Relics.StarBlackHole.Bonus": {
+    "enUS": "Subspace finite capacity multiplier ×1.20",
+    "zhCN": "亚空间有限容量总倍率 ×1.20",
+    "frFR": "Multiplicateur de capacité finie du sous-espace ×1,20",
+    "1031": "Endlicher Subraum-Kapazitätsmultiplikator ×1,20",
+    "1041": "亜空間の有限容量倍率 ×1.20"
+  },
+  "FE.Relics.StarNeutron.Name": {
+    "enUS": "Pulsar Magneto-Core",
+    "zhCN": "脉冲磁芯",
+    "frFR": "Cœur magnétique de pulsar",
+    "1031": "Pulsar-Magnetkern",
+    "1041": "パルサー磁芯"
+  },
+  "FE.Relics.StarNeutron.Clue": {
+    "enUS": "A rhythmic magnetic pulse rings out from a Neutron Star system.",
+    "zhCN": "中子星星系传来了节拍如钟表般精准的高频磁场脉冲。",
+    "frFR": "Une impulsion magnétique rythmée retentit depuis un système d'étoile à neutrons.",
+    "1031": "Aus einem Neutronenstern-System ertönt ein präziser magnetischer Puls.",
+    "1041": "中性子星系から時計のように正確な高周波磁気パルスが響いている。"
+  },
+  "FE.Relics.StarNeutron.Background": {
+    "enUS": "A magnetized core tuned to pulsar spin periods that steadies nutrient digestion inside living towers.",
+    "zhCN": "以中子星自转节律校准的强磁核心，能显著抚平高级生命塔消化矩阵时的能量损耗。",
+    "frFR": "Un cœur magnétisé accordé sur le pulsar qui stabilise la digestion des matrices dans les tours vivantes.",
+    "1031": "Ein auf Pulsarfrequenzen abgestimmter Magnetkern, der die Matrix-Verdauung lebender Türme stabilisiert.",
+    "1041": "中性子星の自転周期に同調させた強磁コア。上級生命塔のマトリックス消化効率を安定させる。"
+  },
+  "FE.Relics.StarNeutron.Bonus": {
+    "enUS": "Advanced Tower matrix nourishment duration ×1.12",
+    "zhCN": "高级塔矩阵供养续航 ×1.12",
+    "frFR": "Durée d'alimentation en matrices des tours avancées ×1,12",
+    "1031": "Matrix-Versorgungsdauer fortgeschrittener Türme ×1,12",
+    "1041": "上級塔のマトリックス供養持続時間 ×1.12"
+  },
+  "FE.Relics.StarWhiteDwarf.Name": {
+    "enUS": "Degenerate-State Crystal",
+    "zhCN": "简并态晶体",
+    "frFR": "Cristal d'état dégénéré",
+    "1031": "Entartungszustands-Kristall",
+    "1041": "縮退状態結晶"
+  },
+  "FE.Relics.StarWhiteDwarf.Clue": {
+    "enUS": "A cold, ultra-dense echo persists inside a White Dwarf system.",
+    "zhCN": "白矮星星系中残留着一束冰冷而极高密度的记忆回声。",
+    "frFR": "Un écho froid et ultra-dense persiste dans un système de naine blanche.",
+    "1031": "In einem Weißen-Zwerg-System hallt ein kaltes, ultradichtes Echo wider.",
+    "1041": "白色矮星系に、冷たく超高密度な記憶のエコーが漂っている。"
+  },
+  "FE.Relics.StarWhiteDwarf.Background": {
+    "enUS": "A degenerate crystal lattice capable of holding Memory imprints with minimal thermal decay.",
+    "zhCN": "诞生于白矮星辐射环境的简并晶格，能以极低热耗损留存源点献祭释放的活性印记。",
+    "frFR": "Un réseau cristallin dégénéré qui conserve les empreintes de Mémoire avec une déperdition minimale.",
+    "1031": "Ein entartetes Kristallgitter, das Erinnerungsprägungen mit minimalem Verlust bewahrt.",
+    "1041": "白色矮星の極限環境で生まれた縮退結晶格子。記憶コア奉納の余韻を逃さず増幅する。"
+  },
+  "FE.Relics.StarWhiteDwarf.Bonus": {
+    "enUS": "Continuous Memory offering conversion efficiency ×1.15",
+    "zhCN": "源点持续献祭折算效率 ×1.15",
+    "frFR": "Efficacité de conversion de l'offrande continue de Mémoire ×1,15",
+    "1031": "Umwandlungseffizienz fortlaufender Erinnerungsopfer ×1,15",
+    "1041": "記憶コア継続奉納の換算効率 ×1.15"
+  },
+  "FE.Relics.StarRedGiant.Name": {
+    "enUS": "Crimson Corona Astrolabe",
+    "zhCN": "暮红星冕仪",
+    "frFR": "Astrolabe de couronne pourpre",
+    "1031": "Purpur-Korona-Astrolabium",
+    "1041": "暮紅の星冕儀"
+  },
+  "FE.Relics.StarRedGiant.Clue": {
+    "enUS": "A vast crimson stellar signature bathes a relic inside a Red Giant system.",
+    "zhCN": "红巨星宽广的暗红星冕之下，一件古代星象仪器正静静折射着微光。",
+    "frFR": "Une vaste signature stellaire pourpre baigne une relique dans un système de géante rouge.",
+    "1031": "Unter der weiten purpurnen Korona eines Roten Riesen ruht ein antikes Relikt.",
+    "1041": "赤色巨星の広大な紅いコロナの下で、古代の星象儀が微光を放っている。"
+  },
+  "FE.Relics.StarRedGiant.Background": {
+    "enUS": "An ancient megastructure calibration astrolabe forged to focus Monument crystal resonance.",
+    "zhCN": "古文明用于校准恒星级分馏丰碑共鸣焦点的星冕仪，能进一步放大丰碑结晶凝聚速率。",
+    "frFR": "Un astrolabe antique conçu pour focaliser la résonance cristalline des Monuments.",
+    "1031": "Ein antikes Megastruktur-Astrolabium, das die Kristallresonanz von Monumenten bündelt.",
+    "1041": "分留モニュメントの結晶共鳴を収束させるために造られた古代の巨構較正儀。"
+  },
+  "FE.Relics.StarRedGiant.Bonus": {
+    "enUS": "Fractionation Monument crystal output ×1.12",
+    "zhCN": "分馏丰碑结晶产出 ×1.12",
+    "frFR": "Production de cristaux du Monument de fractionation ×1,12",
+    "1031": "Kristallausstoß des Fraktionierungsmonuments ×1,12",
+    "1041": "分留モニュメントの結晶産出 ×1.12"
+  },
+  "FE.Relics.StarBlueGiant.Name": {
+    "enUS": "Azure Fusion Hearth",
+    "zhCN": "蔚蓝聚变炉心",
+    "frFR": "Foyer de fusion azur",
+    "1031": "Azurblauer Fusionskern",
+    "1041": "蒼穹の核融合炉心"
+  },
+  "FE.Relics.StarBlueGiant.Clue": {
+    "enUS": "An intense blue-spectrum emission marks a relic in a Blue Giant system.",
+    "zhCN": "蓝巨星炽烈的短波蓝光下，一件高能重塑装置的炉心仍保持着微弱余温。",
+    "frFR": "Une intense émission bleue signale une relique dans un système de géante bleue.",
+    "1031": "Eine intensive blaue Spektralemission weist auf ein Relikt im System eines Blauen Riesen hin.",
+    "1041": "青色巨星の強烈な青色放射の中に、高エネルギー炉心の残光が検出された。"
+  },
+  "FE.Relics.StarBlueGiant.Background": {
+    "enUS": "A high-energy hearth core that reduces structural loss whenever devices are transmuted.",
+    "zhCN": "在蓝巨星高能辐射下淬炼出的聚变炉心，可在高级转化塔重塑物质时减少折损。",
+    "frFR": "Un cœur énergétique qui réduit les pertes structurelles lors de la transmutation d'équipements.",
+    "1031": "Ein hochenergetischer Kern, der Materialverluste bei der Umwandlung von Geräten verringert.",
+    "1041": "青色巨星の放射で鍛えられた炉心。上級変換塔での物質変換時の損失を抑える。"
+  },
+  "FE.Relics.StarBlueGiant.Bonus": {
+    "enUS": "Advanced Conversion Tower recovery ratio +5%",
+    "zhCN": "高级转化塔材料回收比例 +5%",
+    "frFR": "Taux de récupération de la tour de conversion avancée +5 %",
+    "1031": "Rückgewinnungsquote des fortgeschrittenen Konversionsturms +5 %",
+    "1041": "上級変換塔の素材回収率 +5%"
+  },
+  "FE.Relics.StarOType.Name": {
+    "enUS": "Aurora Warp Prism",
+    "zhCN": "极光跃迁棱镜",
+    "frFR": "Prisme de distorsion auroral",
+    "1031": "Aurora-Warpprisma",
+    "1041": "極光ワーププリズム"
+  },
+  "FE.Relics.StarOType.Clue": {
+    "enUS": "A luminous O-type star system refracts a crisp subspace carrier wave.",
+    "zhCN": "炽亮的 O 型主序星星系中，一道锐利的亚空间载波正被神秘棱镜持续折射。",
+    "frFR": "Un système stellaire lumineux de type O réfracte une onde porteuse sous-spatiale nette.",
+    "1031": "Ein leuchtkräftiges O-Typ-Sternsystem bricht eine scharfe Subraum-Trägerwelle.",
+    "1041": "輝かしいO型主系列星系から、鋭い亜空間搬送波の屈折反応が届いている。"
+  },
+  "FE.Relics.StarOType.Background": {
+    "enUS": "A lossless carrier prism that cuts the power needed to fold cargo into subspace.",
+    "zhCN": "能以极低阻尼调制亚空间载波的光学棱镜，降低了物流交互站每次跨空间存取的能耗。",
+    "frFR": "Un prisme porteur sans perte qui réduit l'énergie requise pour transférer les cargaisons.",
+    "1031": "Ein verlustarmes Trägerprisma, das den Energiebedarf beim Subraum-Transfer senkt.",
+    "1041": "亜空間搬送波を低損失で変調するプリズム。物流交互ステーションの消費電力を抑える。"
+  },
+  "FE.Relics.StarOType.Bonus": {
+    "enUS": "Interaction Station subspace transfer energy -10%",
+    "zhCN": "物流交互站亚空间存取耗电 -10%",
+    "frFR": "Énergie de transfert sous-spatial des stations d'interaction -10 %",
+    "1031": "Subraum-Transferenergie der Interaktionsstationen -10 %",
+    "1041": "物流交互ステーションの亜空間転送電力 -10%"
+  },
+  "FE.Relics.ThemeOcean.Name": {
+    "enUS": "Abyssal Pressure Capsule",
+    "zhCN": "深海压力胶囊",
+    "frFR": "Capsule de pression abyssale",
+    "1031": "Tiefsee-Druckkapsel",
+    "1041": "深海耐圧カプセル"
+  },
+  "FE.Relics.ThemeOcean.Clue": {
+    "enUS": "A sonar-like harmonic drifts across a distant ocean or waterworld biome.",
+    "zhCN": "母星之外某颗广袤海洋或水世界星球的浪涛之下，回荡着宛如声呐般的低频谐波。",
+    "frFR": "Une harmonique semblable à un sonar dérive sur un monde océanique lointain.",
+    "1031": "Über einer fernen Ozean- oder Wasserwelt treibt eine sonarähnliche Schwingung.",
+    "1041": "母星以外の海洋惑星・水世界の波間から、ソナーのような低周波ハーモニクスが響いている。"
+  },
+  "FE.Relics.ThemeOcean.Background": {
+    "enUS": "A deep-sea fluid resonator designed to amplify phase-locked liquid replication.",
+    "zhCN": "深海高压环境中封存的流体共鸣腔，能令基础矿物塔更高效地复制原油、水与硫酸。",
+    "frFR": "Un résonateur fluide abyssal conçu pour amplifier la réplication des ressources liquides.",
+    "1031": "Ein Tiefsee-Fluidresonator zur Verstärkung der Flüssigkeitsreplikation.",
+    "1041": "深海の高圧環境で封じられた流体共鳴器。原油・水・硫酸の基礎複製効率を高める。"
+  },
+  "FE.Relics.ThemeOcean.Bonus": {
+    "enUS": "Basic Mineral Tower fluid output (Oil/Water/Sulfuric Acid) ×1.20",
+    "zhCN": "基础矿物塔流体资源（原油/水/硫酸）产量 ×1.20",
+    "frFR": "Production de fluides (Pétrole/Eau/Acide sulfurique) de la tour minérale ×1,20",
+    "1031": "Flüssigkeitsertrag (Rohöl/Wasser/Schwefelsäure) des Basis-Mineralturms ×1,20",
+    "1041": "基礎鉱物塔の流体産出（原油・水・硫酸）×1.20"
+  },
+  "FE.Relics.ThemeLava.Name": {
+    "enUS": "Mantle Crystallizer Kiln",
+    "zhCN": "地幔结晶炉",
+    "frFR": "Four de cristallisation mantellique",
+    "1031": "Mantel-Kristallisationsofen",
+    "1041": "マントル結晶炉"
+  },
+  "FE.Relics.ThemeLava.Clue": {
+    "enUS": "A thermal crystallization resonance rises from a volcanic or lava planet.",
+    "zhCN": "熔岩或火山灰行星炽热的地壳裂缝间，正升腾起奇异的珍奇矿物结晶谐振。",
+    "frFR": "Une résonance de cristallisation thermique s'élève d'une planète volcanique ou de lave.",
+    "1031": "Aus einem Vulkan- oder Lavaplaneten steigt eine thermische Kristallisationsresonanz auf.",
+    "1041": "溶岩・火山灰惑星の灼熱の地殻から、希少鉱物の結晶共鳴が立ち昇っている。"
+  },
+  "FE.Relics.ThemeLava.Background": {
+    "enUS": "A magma-forged crucible whose pressure field enriches rare mineral catalysis yields.",
+    "zhCN": "借行星地幔高温高压锻造的结晶炉模型，能提升高级矿物塔催化与重构珍奇矿物的产出。",
+    "frFR": "Un creuset forgé par le magma dont le champ de pression enrichit les rendements minéraux rares.",
+    "1031": "Ein im Magma geschmiedeter Tiegel, dessen Druckfeld seltene Mineralerträge steigert.",
+    "1041": "惑星マントルの高温高圧で鍛えられた結晶炉。上級鉱物塔の希少鉱物産出を高める。"
+  },
+  "FE.Relics.ThemeLava.Bonus": {
+    "enUS": "Advanced Mineral Tower rare mineral output ×1.12",
+    "zhCN": "高级矿物塔珍奇矿物产量 ×1.12",
+    "frFR": "Production de minerais rares de la tour minérale avancée ×1,12",
+    "1031": "Seltener Mineralertrag des fortgeschrittenen Mineralturms ×1,12",
+    "1041": "上級鉱物塔の希少鉱物産出 ×1.12"
+  },
+  "FE.Relics.ThemeIce.Name": {
+    "enUS": "Permafrost Stasis Chamber",
+    "zhCN": "永冻休眠仓",
+    "frFR": "Chambre de stase du pergélisol",
+    "1031": "Permafrost-Stasekammer",
+    "1041": "永久凍土の休眠槽"
+  },
+  "FE.Relics.ThemeIce.Clue": {
+    "enUS": "A cryogenic preservation beacon glows softly on an icefield or frozen world.",
+    "zhCN": "极寒冰原冻土星球的冰层之下，一座低温生命休眠仓仍在维持着微弱活性。",
+    "frFR": "Une balise cryogénique brille doucement sur un monde glacé ou de pergélisol.",
+    "1031": "Auf einer Eis- oder Permafrostwelt glimmt leise eine kryogene Konservierungsbake.",
+    "1041": "氷原・極寒惑星の氷層の下で、低温保存ビーコンが静かに光を灯している。"
+  },
+  "FE.Relics.ThemeIce.Background": {
+    "enUS": "A cryogenic embryo vault that preserves delicate living templates during reverse breeding.",
+    "zhCN": "古文明用来低温封存通用原胚的休眠仓，可提升高级交互塔反向繁育时的平均原胚产出。",
+    "frFR": "Une chambre cryogénique qui préserve les embryons lors de l'élevage inverse.",
+    "1031": "Eine Kryokammer, die empfindliche Embryonen bei der Rückzucht stabilisiert.",
+    "1041": "汎用原胚を低温保存していた古文明の休眠槽。上級交互塔の逆繁殖平均産出を押し上げる。"
+  },
+  "FE.Relics.ThemeIce.Bonus": {
+    "enUS": "Advanced Interaction Tower embryo breeding average output +0.10",
+    "zhCN": "高级交互塔原胚繁育平均产出 +0.10",
+    "frFR": "Production moyenne d'embryons de la tour d'interaction avancée +0,10",
+    "1031": "Durchschnittlicher Embryo-Ertrag des fortgeschrittenen Interaktionsturms +0,10",
+    "1041": "上級交互塔の原胚逆繁殖平均産出 +0.10"
   }
 }

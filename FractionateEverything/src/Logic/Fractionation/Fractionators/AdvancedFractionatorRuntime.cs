@@ -39,6 +39,9 @@ public sealed class AdvancedFractionatorState {
     /// <summary>选定配方的稳定整数 ID；0 表示未选择。</summary>
     public int SelectedRecipeId;
 
+    /// <summary>是否等待整堆后向传送带输出。</summary>
+    public bool RequireFullStackOutput = true;
+
     /// <summary>反应输入数量。</summary>
     public readonly Dictionary<int, int> Inputs = [];
 
@@ -70,7 +73,7 @@ public sealed class AdvancedFractionatorState {
     internal int FlowSampleRounds;
     /// <summary>两个侧面流出口共享的货物发送额度，最多积攒一堆；不持久化。</summary>
     internal double FlowOutputCredit;
-    /// <summary>满缓存时已借用一次整堆收料空间，待成功流出一堆后归还；随库存保存，换配方不清零。</summary>
+    /// <summary>满缓存时已借用一次整堆收料空间，待侧面成功出货后归还。换配方保留，随库存保存。</summary>
     internal bool CirculationIntakePending;
 
     /// <summary>反应输入增产点。</summary>
@@ -97,7 +100,7 @@ public sealed class AdvancedFractionatorState {
     /// <summary>正在消化的一件矩阵；0表示消化槽为空。</summary>
     public int DigestingItemId;
 
-    /// <summary>当前件剩余的能量，按实际主料消费或待机时间扣减。</summary>
+    /// <summary>当前件以基础能量计的余额，实际续航随遗物倍率变化。</summary>
     public double DigestingEnergy;
 
     /// <summary>当前件点燃时的增产点，只增加可用能量。</summary>
@@ -750,9 +753,10 @@ public static partial class AdvancedFractionatorRuntime {
         CargoTraffic cargoTraffic, int beltId) {
         if (state.FlowOutputCredit + 1e-9d < 1d) { return false; }
         int stackLimit = Math.Max(1, StackingManager.CurrentMaxStack);
+        bool requireFullStack = state.RequireFullStackOutput;
         bool sent = TryOutputNonTarget(state.FlowOutputs, state.FlowOutputInc, recipe, currentInput: true,
-                        cargoTraffic, beltId, stackLimit)
-                    || TryOutputCurrentFlow(state, recipe, cargoTraffic, beltId, stackLimit);
+                        cargoTraffic, beltId, stackLimit, requireFullStack)
+                    || TryOutputCurrentFlow(state, recipe, cargoTraffic, beltId, stackLimit, requireFullStack);
         if (sent) {
             state.FlowOutputCredit = Math.Max(0d, state.FlowOutputCredit - 1d);
             state.CirculationIntakePending = false;
@@ -761,7 +765,7 @@ public static partial class AdvancedFractionatorRuntime {
     }
 
     private static bool TryOutputCurrentFlow(AdvancedFractionatorState state, WorldviewRecipe recipe,
-        CargoTraffic cargoTraffic, int beltId, int stackLimit) {
+        CargoTraffic cargoTraffic, int beltId, int stackLimit, bool requireFullStack) {
         if (recipe == null || recipe.InputArray.Length == 0) {
             return false;
         }
@@ -771,7 +775,7 @@ public static partial class AdvancedFractionatorRuntime {
             int index = (startIndex + offset) % inputCount;
             int itemId = recipe.InputArray[index].ItemId;
             if (!TryOutputItem(state.FlowOutputs, state.FlowOutputInc, itemId,
-                    cargoTraffic, beltId, stackLimit)) {
+                    cargoTraffic, beltId, stackLimit, requireFullStack)) {
                 continue;
             }
             state.FlowOutputCursor = (index + 1) % inputCount;
@@ -782,17 +786,20 @@ public static partial class AdvancedFractionatorRuntime {
 
     private static bool TryOutputProducts(AdvancedFractionatorState state, WorldviewRecipe recipe,
         CargoTraffic cargoTraffic, int beltId, int stackLimit) {
-        if (TryOutputNonTarget(state.Products, state.ProductInc, recipe, currentInput: false, cargoTraffic, beltId, stackLimit)) {
+        bool requireFullStack = state.RequireFullStackOutput;
+        if (TryOutputNonTarget(state.Products, state.ProductInc, recipe, currentInput: false,
+                cargoTraffic, beltId, stackLimit, requireFullStack)) {
             return true;
         }
         if (recipe == null || recipe.ProductArray.Length == 0 || state.Products.Count == 0) {
             return false;
         }
 
+        int minimumCount = requireFullStack ? stackLimit : 1;
         int totalWeight = 0;
         foreach (WorldviewRecipeOutput output in recipe.ProductArray) {
             int count = GetCount(state.Products, output.ItemId);
-            if (count < stackLimit) {
+            if (count < minimumCount) {
                 continue;
             }
             totalWeight += (count + stackLimit - 1) / stackLimit;
@@ -806,7 +813,7 @@ public static partial class AdvancedFractionatorRuntime {
         int selectedItemId = 0;
         foreach (WorldviewRecipeOutput output in recipe.ProductArray) {
             int count = GetCount(state.Products, output.ItemId);
-            if (count < stackLimit) {
+            if (count < minimumCount) {
                 continue;
             }
             int itemWeight = (count + stackLimit - 1) / stackLimit;
@@ -818,34 +825,36 @@ public static partial class AdvancedFractionatorRuntime {
         }
         return selectedItemId > 0
                && TryOutputItem(state.Products, state.ProductInc, selectedItemId,
-                   cargoTraffic, beltId, stackLimit);
+                   cargoTraffic, beltId, stackLimit, requireFullStack);
     }
 
     private static bool TryOutputNonTarget(Dictionary<int, int> counts, Dictionary<int, int> incs,
-        WorldviewRecipe recipe, bool currentInput, CargoTraffic cargoTraffic, int beltId, int stackLimit) {
+        WorldviewRecipe recipe, bool currentInput, CargoTraffic cargoTraffic, int beltId, int stackLimit,
+        bool requireFullStack) {
+        int minimumCount = requireFullStack ? stackLimit : 1;
         int selectedItemId = 0;
         foreach (KeyValuePair<int, int> pair in counts) {
             bool belongsToCurrentRecipe = recipe != null && (currentInput
                 ? recipe.ContainsInput(pair.Key)
                 : recipe.ContainsProduct(pair.Key));
-            if (!belongsToCurrentRecipe && pair.Value >= stackLimit) {
+            if (!belongsToCurrentRecipe && pair.Value >= minimumCount) {
                 selectedItemId = pair.Key;
                 break;
             }
         }
         return selectedItemId > 0
                && TryOutputItem(counts, incs, selectedItemId,
-                   cargoTraffic, beltId, stackLimit);
+                   cargoTraffic, beltId, stackLimit, requireFullStack);
     }
 
-    /// <summary>两类输出都按当前科技层数整堆发送；缺催化剂不能拆堆，否则满载回环会增加货物格数。</summary>
+    /// <summary>按塔的设置发送整堆或现有库存，并按实际出货件数分配增产点。</summary>
     private static bool TryOutputItem(Dictionary<int, int> counts, Dictionary<int, int> incs,
-        int itemId, CargoTraffic cargoTraffic, int beltId, int stackLimit) {
+        int itemId, CargoTraffic cargoTraffic, int beltId, int stackLimit, bool requireFullStack) {
         int count = GetCount(counts, itemId);
-        if (count < stackLimit) {
+        if (count < (requireFullStack ? stackLimit : 1)) {
             return false;
         }
-        int outputCount = stackLimit;
+        int outputCount = Math.Min(count, stackLimit);
         int outputInc = (int)((long)GetCount(incs, itemId) * outputCount / count);
         if (!cargoTraffic.TryInsertItemAtHead(
                 beltId, itemId, (byte)outputCount, (byte)Math.Min(byte.MaxValue, outputInc))) {

@@ -4,6 +4,8 @@ using System.IO;
 using System.Linq;
 using System.Threading;
 using FE.Compatibility.Nebula;
+using FE.Logic.Civilization.Monument;
+using FE.Logic.Civilization.Relics;
 using FE.Logic.DataCenter;
 using FE.Logic.Fractionation.Recipes;
 using UnityEngine;
@@ -15,6 +17,7 @@ namespace FE.Logic.Civilization;
 public enum ExplorationMarkKind {
     FirstRelic = 1, DirectionEligibility = 2, ResourceCache = 3, PlanetDetector = 4,
     SilentCache = 5, Story = 6, Sacrifice = 7, Infrastructure = 8, Ultimate = 9,
+    RelicSouvenir = 10,
 }
 
 /// <summary>存档内的点位身份、局部位置和固定质量。</summary>
@@ -69,6 +72,8 @@ public static partial class ExplorationManager {
         (I自演化研究站, 4), (I能量枢纽, 4), (I人造恒星, 4), (I负熵熔炉, 5),
     ];
     private static readonly object Sync = new();
+    private static readonly HashSet<int> VisitedStars = [];
+    private static readonly HashSet<int> ClientVisitedStars = [];
     private static readonly List<ExplorationMark> ActiveMarks = [];
     private static readonly Dictionary<int, ExplorationMark[]> SilentMarks = [];
     private static readonly HashSet<int> CollectedSilentMarks = [];
@@ -100,6 +105,16 @@ public static partial class ExplorationManager {
     public static int PendingStoryNumber { get { lock (Sync) { return storyCompleted < StoryNodeCount ? storyCompleted + 1 : 0; } } }
     /// <summary>首遗物恢复后均可发现，质量决定奖励而非地点可见门槛。</summary>
     public static int DetectableQuality => FirstRelicClaimed ? 3 : 0;
+
+    /// <summary>查询主机已记录的星系到访，包含已建工厂的历史存档。</summary>
+    internal static bool HasVisitedRelicStar(StarData star) {
+        if (star == null) { return false; }
+        if (GameMain.localStar == star || star.id == GameMain.galaxy?.birthStarId) { return true; }
+        lock (Sync) {
+            return VisitedStars.Contains(star.id) || ClientVisitedStars.Contains(star.id)
+                || star.planets?.Any(planet => planet != null && (VisitedPlanets.Contains(planet.id) || planet.factory != null)) == true;
+        }
+    }
 
     /// <summary>是否为公开目标星球的剧情点。</summary>
     /// <param name="mark">目标点。</param>
@@ -138,6 +153,11 @@ public static partial class ExplorationManager {
             ExplorationMarkKind.Sacrifice => "FE.ExplorationManager.SacrificeRecovered".Translate(),
             ExplorationMarkKind.Infrastructure => "FE.ExplorationManager.InfrastructureRecovered".Translate(),
             ExplorationMarkKind.Ultimate => GetUltimateNarrative(mark.ContentId == "exploration" ? 0 : 1, mark.ItemId),
+            ExplorationMarkKind.RelicSouvenir when RelicCatalog.Get(mark.ItemId) is RelicDefinition relic =>
+                string.Format("FE.Relics.Recovered".Translate(), relic.NameKey.Translate()),
+            ExplorationMarkKind.RelicSouvenir => string.Empty,
+            _ when mark.ContentId == "expansion-pulse" =>
+                string.Format("FE.Exploration.ExpansionPulseRecovered".Translate(), mark.Count),
             _ when mark.Count == 0 && ResearchManager.IsRecoveredPageId(mark.ContentId) =>
                 "FE.Encyclopedia.PageRecovered".Translate(),
             _ when mark.Count == 0 && RecipeManager.GetRecipe(mark.ContentId)?.UnlockTier == RecipeUnlockTier.Legendary =>
@@ -292,7 +312,12 @@ public static partial class ExplorationManager {
         if (GameMain.mainPlayer == null || GameMain.galaxy == null) { return; }
         if (secondBoundary) { ProcessAutomaticDelivery(); }
         if (NebulaMultiplayerModAPI.IsClient) {
-            if (secondBoundary) { NebulaMultiplayerModAPI.RequestExplorationDiscovery(); }
+            if (secondBoundary) {
+                if (GameMain.localStar is StarData star) {
+                    lock (Sync) { ClientVisitedStars.Add(star.id); }
+                }
+                NebulaMultiplayerModAPI.RequestExplorationDiscovery();
+            }
             foreach (ExplorationMark mark in NearbyMarks(GameMain.mainPlayer.planetId)) {
                 if (!Challenges.ContainsKey(mark.Id) && !IsPaymentMark(mark) && IsWithinArrival(mark, GameMain.mainPlayer.uPosition,
                         GameMain.mainPlayer.planetId)) {
@@ -304,6 +329,7 @@ public static partial class ExplorationManager {
         lock (Sync) {
             TickChallenges(gameTick);
             if (secondBoundary) {
+                if (GameMain.localStar is StarData star && VisitedStars.Add(star.id)) { MarkDirty(); }
                 DiscoverNearby(GameMain.mainPlayer.uPosition, GameMain.mainPlayer.planetId);
                 EnsureFirstRelicMark();
                 EnsureStory();
@@ -364,6 +390,7 @@ public static partial class ExplorationManager {
                 ("LastBroadcastTicks", w => w.WriteList(LastBroadcastTicks, (item, pair) => { item.Write(pair.Key); item.Write(pair.Value); })),
                 ("DiscoveredMarks", w => w.WriteList(DiscoveredMarks.Values, WriteMark)),
                 ("VisitedPlanets", w => w.WriteList(VisitedPlanets, (item, planet) => item.Write(planet))),
+                ("VisitedStars", w => w.WriteList(VisitedStars, (item, star) => item.Write(star))),
                 ("Deliveries", ExportDeliveries),
                 ("Challenges", ExportChallenges)
             );
@@ -414,6 +441,10 @@ public static partial class ExplorationManager {
                 ("VisitedPlanets", r => r.ReadList(item => {
                     int planet = item.ReadInt32();
                     if (planet > 0) { VisitedPlanets.Add(planet); }
+                }, MaximumRecords)),
+                ("VisitedStars", r => r.ReadList(item => {
+                    int star = item.ReadInt32();
+                    if (star > 0) { VisitedStars.Add(star); }
                 }, MaximumRecords)),
                 ("Deliveries", ImportDeliveries),
                 ("Challenges", ImportChallenges)
@@ -483,6 +514,7 @@ public static partial class ExplorationManager {
     public static void IntoOtherSave() {
         lock (Sync) {
             ClearImportedStateUnsafe();
+            ClientVisitedStars.Clear();
             ResetDeliverySession();
         }
     }
@@ -492,6 +524,7 @@ public static partial class ExplorationManager {
         ClearChallenges();
         ResetChallengeTargetsUnsafe();
         LastBroadcastTicks.Clear(); DiscoveredMarks.Clear(); VisitedPlanets.Clear(); DeliveryResults.Clear();
+        VisitedStars.Clear();
         Array.Clear(UltimateSteps, 0, 2); Array.Clear(UltimateInputs, 0, 2);
         nextMarkId = 1; Volatile.Write(ref storyCompleted, 0); nextTimedGenerationTick = 0; randomSeed = 0x8F3A51C7u;
         capacityHintShown = false; matrixMilestoneId = -1; broadcastSnapshot = []; broadcastDirty = true; snapshotDirty = false;
@@ -526,12 +559,7 @@ public static partial class ExplorationManager {
 
     private static void EnsureMilestones() {
         if (!FirstRelicClaimed) { return; }
-        if (!capacityHintShown && DataCenterInventory.GetItemCapacity(IFE高级交互塔) >= 1000) {
-            capacityHintShown = true;
-            CivilizationModule.QueueNotification("FE.ExplorationManager.CapacityHint".Translate());
-            MarkDirty();
-        }
-        if (ResearchManager.HasTowerInventoryMilestone && !ResearchManager.SacrificeUnlocked
+        if (ResearchManager.HasSacrificeMilestone && !ResearchManager.SacrificeUnlocked
             && !ActiveMarks.Any(m => m.Kind == ExplorationMarkKind.Sacrifice)) {
             AddMark(SelectActivePlanet(), ExplorationMarkKind.Sacrifice);
         }
@@ -776,13 +804,31 @@ public static partial class ExplorationManager {
         }
         if (ResearchManager.GetPendingContentCount() < 8) {
             string[] candidates = ResearchManager.GetPotentialContentIds();
-            if (candidates.Length > 0) {
-                string id = candidates[NextInt(candidates.Length)];
+            int start = NextInt(candidates.Length);
+            for (int offset = 0; offset < candidates.Length; offset++) {
+                string id = candidates[(start + offset) % candidates.Length];
                 int[] inputs = ResearchManager.GetContentDirectionItemIds(id);
                 if (inputs.Length > 0 && ResearchManager.DiscoverContent(id, inputs[0], false)) {
                     mark.ContentId = id; mark.ItemId = inputs[0]; mark.Count = 0; return;
                 }
             }
+        }
+        int stage = ResearchManager.CurrentMatrixStage;
+        if (mark.Quality >= 2 && stage >= 6) {
+            IReadOnlyList<int> sails = MonumentManager.SailItemIds;
+            bool awardSail = NextInt(2) == 1 && sails.Count > 0;
+            mark.ItemId = awardSail ? sails[NextInt(sails.Count)] : IFE丰碑火箭;
+            mark.Count = (awardSail ? 40 : 8) * mark.Quality;
+            DataCenterInventory.AddExplorationReward(mark.ItemId, mark.Count);
+            return;
+        }
+        if (mark.Quality >= 2 && stage >= 3 && !GrowthTechnologyManager.UltimateCapacity) {
+            int pulseMillions = 25 * mark.Quality * stage;
+            SubspaceExpansion.AddOverflowPulse(pulseMillions * 1_000_000d);
+            mark.ContentId = "expansion-pulse";
+            mark.ItemId = 0;
+            mark.Count = pulseMillions;
+            return;
         }
         int[] scarce = HasProducedFirstMatrix()
             ? new[] { IFE通用原胚, IFE高级交互塔 }.Where(id => DataCenterInventory.GetModDataItemCount(id) < 300).ToArray() : [];
@@ -845,6 +891,7 @@ public static partial class ExplorationManager {
         );
         if (mark.Id == 0 || mark.PlanetId <= 0 || !Finite(mark.LocalPosition.x) || !Finite(mark.LocalPosition.y)
             || !Finite(mark.LocalPosition.z) || mark.Quality < 1 || mark.Quality > 3 || mark.Count < 0
+            || mark.Kind == ExplorationMarkKind.RelicSouvenir
             || !Enum.IsDefined(typeof(ExplorationMarkKind), mark.Kind)) { throw new InvalidDataException("探索点位数据无效。"); }
         return mark;
     }
@@ -854,7 +901,8 @@ public static partial class ExplorationManager {
         var mark = new ExplorationMark { Id = r.ReadInt32(), PlanetId = r.ReadInt32(), LocalPosition = new Vector3(r.ReadSingle(), r.ReadSingle(), r.ReadSingle()),
             Kind = (ExplorationMarkKind)r.ReadInt32(), ContentId = r.ReadString(), ItemId = r.ReadInt32(), Count = r.ReadInt32(), Quality = r.ReadInt32() };
         if (!Finite(mark.LocalPosition.x) || !Finite(mark.LocalPosition.y) || !Finite(mark.LocalPosition.z)
-            || mark.Quality < 1 || mark.Quality > 3 || mark.Count < 0 || !Enum.IsDefined(typeof(ExplorationMarkKind), mark.Kind)) { throw new InvalidDataException("探索点位数据无效。"); }
+            || mark.Quality < 1 || mark.Quality > 3 || mark.Count < 0 || mark.Kind == ExplorationMarkKind.RelicSouvenir
+            || !Enum.IsDefined(typeof(ExplorationMarkKind), mark.Kind)) { throw new InvalidDataException("探索点位数据无效。"); }
         return mark;
     }
     private static ExplorationMark CloneMark(ExplorationMark m) => new() { Id = m.Id, PlanetId = m.PlanetId, LocalPosition = m.LocalPosition,

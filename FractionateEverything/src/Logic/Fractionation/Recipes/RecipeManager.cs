@@ -325,6 +325,12 @@ public static class RecipeManager {
                     AnalysisItemId = towerId, ResearchStage = 3,
                 });
         }
+        AddRecipe(new WorldviewRecipe("interaction-convergence:memory", 30221, "三塔归源",
+            ERecipe.AdvancedInteraction, WorldviewRecipeKind.TowerConvergence, 0.08f,
+            [new(IFE高级矿物塔, 1), new(IFE高级交互塔, 1), new(IFE高级转化塔, 1)],
+            [new WorldviewRecipeOutput(IFE记忆源点, 6f)]) {
+                AnalysisItemId = IFE记忆源点, ResearchStage = 5,
+            });
     }
 
     private static void AddReplacementRecipes(bool requireLoadedItems) {

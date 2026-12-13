@@ -4,6 +4,7 @@ using System.Linq;
 using System.Threading;
 using CommonAPI.Systems;
 using FE.Compatibility.Mods;
+using FE.Logic.Civilization.Relics;
 using FE.Logic.Enhancements.Stacking;
 using UnityEngine;
 using static FE.Utils.Utils;
@@ -83,22 +84,24 @@ public static class GrowthTechnologyManager {
     public static double InteractionStationPowerRatio { get; private set; } = 1d;
 
     /// <summary>物流交互站实际采用的单件存取耗电倍率，绿矩阵封顶。</summary>
-    public static double SubspaceEnergyRatio => Volatile.Read(ref subspaceEnergyRatio);
+    public static double SubspaceEnergyRatio => Volatile.Read(ref subspaceEnergyRatio) * RelicBonuses.SubspaceEnergyMultiplier;
 
     /// <summary>获取高级矿物塔特质科技等级，范围 0..6。</summary>
     public static int AdvancedMineralTraitLevel => Volatile.Read(ref mineralTraitLevel);
 
     /// <summary>繁育成功轮的平均原胚产量，运行结算与界面共用。</summary>
-    public static float EmbryoBreedingOutput => 1.5f + 0.25f * AdvancedInteractionTraitLevel;
+    public static float EmbryoBreedingOutput => 1.5f + 0.25f * AdvancedInteractionTraitLevel + RelicBonuses.EmbryoBreedingBonus;
 
     /// <summary>原版矿物利用的采矿速度转为矿物成功轮产量倍率，不改变原料消耗。</summary>
     public static float MineralOutputRatio => mineralOutputRatio;
 
     /// <summary>高级矿物特质提供有限的额外产量倍率，与原版矿物利用相乘。</summary>
-    public static float AdvancedMineralOutputRatio => 1f + AdvancedMineralTraitLevel * 0.25f;
+    public static float AdvancedMineralOutputRatio =>
+        (1f + AdvancedMineralTraitLevel * 0.25f) * RelicBonuses.AdvancedMineralOutputMultiplier;
 
     /// <summary>高级转化配方的材料回收比例，结算与科技汇总共用。</summary>
-    public static float AdvancedConversionRecoveryRatio => FE.Logic.Fractionation.Recipes.ConversionSpec.RecoveryRatio(AdvancedConversionTraitLevel);
+    public static float AdvancedConversionRecoveryRatio =>
+        FE.Logic.Fractionation.Recipes.ConversionSpec.RecoveryRatio(AdvancedConversionTraitLevel) + RelicBonuses.ConversionRecoveryBonus;
 
     /// <summary>获取高级交互塔特质科技等级，范围 0..6。</summary>
     public static int AdvancedInteractionTraitLevel => Volatile.Read(ref interactionTraitLevel);
@@ -282,7 +285,8 @@ public static class GrowthTechnologyManager {
         mineralOutputRatio = float.IsNaN(miningScale) || float.IsInfinity(miningScale) ? 1f : Math.Max(1f, miningScale);
         int powerLevel = GetUnlockedLevel(TFE交互站电力, 4);
         int whiteLevels = Math.Max(0, GetCompletedLevel(TFE交互站电力 + 5) - 4);
-        double powerRatio = 1d + powerLevel * (powerLevel + 1) * 0.05d + whiteLevels * 0.1d;
+        double powerRatio = (1d + powerLevel * (powerLevel + 1) * 0.05d + whiteLevels * 0.1d)
+            * RelicBonuses.StationPowerMultiplier;
         if (InteractionStationPowerRatio != powerRatio) {
             InteractionStationPowerRatio = powerRatio;
             FE.Logic.Station.StationManager.UpdateHpAndEnergy();

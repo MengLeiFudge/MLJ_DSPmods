@@ -1,28 +1,33 @@
-using System;
+﻿using System;
+
+using HarmonyLib;
+using NebulaAPI;
+
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
 using FE.Logic.Fractionation.Recipes;
-using HarmonyLib;
-using NebulaAPI;
 
 namespace FE.Logic.Fractionation.Fractionators;
 
 /// <summary>
-/// 高级塔选定配方的复制粘贴、蓝图参数和联机命令入口。
+/// 分馏塔配方与满堆输出设置的复制粘贴、蓝图参数和联机命令入口。
 /// </summary>
 public static class AdvancedRecipeSelectionSync {
     private const int ParameterMagic = 0x46524543;
     private const int ParameterVersion = 1;
+    private const int StackOutputMagic = 0x46525354;
+    private const int StackOutputVersion = 1;
 
     /// <summary>
     /// 设置选定配方，并在本地手动操作时发送 Nebula 建筑变更包。
     /// </summary>
     public static bool SetSelectedRecipeAndSync(PlanetFactory factory, int entityId, int recipeId,
         bool manual = false) {
-        if (!TryGetAdvancedFractionator(factory, entityId, out FractionatorComponent fractionator)) {
+        if (!TryGetFractionatorId(factory, entityId, out int fractionatorId)
+            || !FractionatorTowerCatalog.IsAdvancedTower(factory.entityPool[entityId].protoId)) {
             return false;
         }
-        if (!AdvancedFractionatorRuntime.SetSelectedRecipe(factory, fractionator.id, recipeId)) {
+        if (!AdvancedFractionatorRuntime.SetSelectedRecipe(factory, fractionatorId, recipeId)) {
             return false;
         }
         if (manual && NebulaModAPI.IsMultiplayerActive && !NebulaMultiplayerModAPI.IsOthers()) {
@@ -41,28 +46,61 @@ public static class AdvancedRecipeSelectionSync {
         return factory != null && SetSelectedRecipeAndSync(factory, entityId, recipeId);
     }
 
-    /// <summary>配方随原版剪贴板保存，复制其他建筑或清空剪贴板时一并失效。</summary>
+    /// <summary>读取指定塔的满堆输出设置，未初始化时默认开启。</summary>
+    public static bool GetRequireFullStack(PlanetFactory factory, int entityId) {
+        if (!TryGetFractionatorId(factory, entityId, out int fractionatorId)) { return true; }
+        if (FractionatorTowerCatalog.IsAdvancedTower(factory.entityPool[entityId].protoId)) {
+            AdvancedFractionatorState state = AdvancedFractionatorRuntime.GetState(factory, fractionatorId);
+            if (state == null) { return true; }
+            lock (state) { return state.RequireFullStackOutput; }
+        }
+        if (!FractionatorOutputState.TryGetExtraState(factory, entityId, out var extraState)) { return true; }
+        lock (extraState) { return extraState.RequireFullStackOutput; }
+    }
+
+    /// <summary>更新指定塔的满堆输出设置，本地手动操作时向联机玩家同步。</summary>
+    public static bool SetRequireFullStackAndSync(PlanetFactory factory, int entityId, bool requireFullStack,
+        bool manual = false) {
+        if (!TryGetFractionatorId(factory, entityId, out int fractionatorId)) { return false; }
+        int buildingId = factory.entityPool[entityId].protoId;
+        if (FractionatorTowerCatalog.IsAdvancedTower(buildingId)) {
+            AdvancedFractionatorState state = AdvancedFractionatorRuntime.GetOrCreateState(factory, fractionatorId);
+            lock (state) {
+                state.SnapshotDirty |= state.RequireFullStackOutput != requireFullStack;
+                state.RequireFullStackOutput = requireFullStack;
+            }
+        } else {
+            ref FractionatorComponent fractionator = ref factory.factorySystem.fractionatorPool[fractionatorId];
+            var state = FractionatorOutputState.GetExtraState(in fractionator, factory);
+            lock (state) { state.RequireFullStackOutput = requireFullStack; }
+        }
+        if (manual && NebulaModAPI.IsMultiplayerActive && !NebulaMultiplayerModAPI.IsOthers()) {
+            NebulaModAPI.MultiplayerSession.Network.SendPacket(
+                new BuildingChangePacket(buildingId, 3, factory.planetId, entityId, requireFullStack ? 1 : 0));
+        }
+        return true;
+    }
+
+    /// <summary>按收到的行星与实体身份应用满堆输出设置。</summary>
+    public static bool ApplyRequireFullStackPacket(int planetId, int entityId, bool requireFullStack) =>
+        SetRequireFullStackAndSync(GetFactory(planetId), entityId, requireFullStack, manual: false);
+
+    /// <summary>分馏塔设置随原版剪贴板保存。</summary>
     [HarmonyPostfix]
     [HarmonyPatch(typeof(BuildingParameters), nameof(BuildingParameters.CopyFromFactoryObject))]
     private static void BuildingParameters_CopyFromFactoryObject_Postfix(ref BuildingParameters __instance,
         int objectId, PlanetFactory factory, bool __result) {
-        if (!__result || !TryGetAdvancedFractionator(factory, objectId, out FractionatorComponent fractionator)) {
-            return;
-        }
-        AdvancedFractionatorState state = AdvancedFractionatorRuntime.GetState(factory, fractionator.id);
-        int recipeId = 0;
-        if (state != null) { lock (state) { recipeId = state.SelectedRecipeId; } }
-        __instance.parameters = FractionatorBlueprintParameters.Upsert(
-            __instance.parameters, ParameterMagic, ParameterVersion, recipeId);
+        if (!__result || !TryGetFractionatorId(factory, objectId, out int fractionatorId)) { return; }
+        __instance.parameters = WriteTowerParameters(factory, objectId, fractionatorId, __instance.parameters);
     }
 
-    /// <summary>原版没有分馏塔分支；在操作入口开放同型高级塔，而不是等待成功通知。</summary>
+    /// <summary>分馏塔只接受同型设置，高级塔额外校验配方资格。</summary>
     [HarmonyPostfix]
     [HarmonyPatch(typeof(BuildingParameters), nameof(BuildingParameters.CanPasteToFactoryObject))]
     private static void BuildingParameters_CanPasteToFactoryObject_Postfix(BuildingParameters __instance,
         int objectId, PlanetFactory factory, ref bool __result) {
-        if (FractionatorTowerCatalog.IsAdvancedTower(__instance.itemId)) {
-            __result = CanPasteRecipe(__instance, factory, objectId, out _);
+        if (FractionatorTowerCatalog.IsActiveFractionator(__instance.itemId)) {
+            __result = CanPasteSettings(__instance, factory, objectId, out _);
         }
     }
 
@@ -70,9 +108,11 @@ public static class AdvancedRecipeSelectionSync {
     [HarmonyPatch(typeof(BuildingParameters), nameof(BuildingParameters.PasteToFactoryObject))]
     private static bool BuildingParameters_PasteToFactoryObject_Prefix(BuildingParameters __instance,
         int objectId, PlanetFactory factory, ref bool __result) {
-        if (!FractionatorTowerCatalog.IsAdvancedTower(__instance.itemId)) { return true; }
-        __result = CanPasteRecipe(__instance, factory, objectId, out int recipeId)
-            && SetSelectedRecipeAndSync(factory, objectId, recipeId, manual: true);
+        if (!FractionatorTowerCatalog.IsActiveFractionator(__instance.itemId)) { return true; }
+        __result = CanPasteSettings(__instance, factory, objectId, out int recipeId)
+            && (!FractionatorTowerCatalog.IsAdvancedTower(__instance.itemId)
+                || SetSelectedRecipeAndSync(factory, objectId, recipeId, manual: true))
+            && SetRequireFullStackAndSync(factory, objectId, ReadRequireFullStack(__instance.parameters), manual: true);
         return false;
     }
 
@@ -101,11 +141,13 @@ public static class AdvancedRecipeSelectionSync {
             && FractionatorBlueprintParameters.TryRead(settings.parameters, ParameterMagic, ParameterVersion, out recipeId);
     }
 
-    private static bool CanPasteRecipe(BuildingParameters settings, PlanetFactory factory, int entityId,
+    private static bool CanPasteSettings(BuildingParameters settings, PlanetFactory factory, int entityId,
         out int recipeId) {
-        if (!TryGetCopiedRecipe(settings, out recipeId)
-            || !TryGetAdvancedFractionator(factory, entityId, out _)
+        recipeId = 0;
+        if (!TryGetFractionatorId(factory, entityId, out _)
             || factory.entityPool[entityId].protoId != settings.itemId) { return false; }
+        if (FractionatorTowerCatalog.IsBasicTower(settings.itemId)) { return true; }
+        if (!TryGetCopiedRecipe(settings, out recipeId)) { return false; }
         if (recipeId == 0) { return true; }
         WorldviewRecipe recipe = RecipeManager.GetRecipe(recipeId);
         return recipe?.IsAdvanced == true
@@ -114,7 +156,7 @@ public static class AdvancedRecipeSelectionSync {
     }
 
     /// <summary>
-    /// 生成蓝图时附加高级塔稳定配方 ID。
+    /// 生成蓝图时附加已建塔或预建筑的分馏设置。
     /// </summary>
     [HarmonyPostfix]
     [HarmonyPatch(typeof(BlueprintUtils), nameof(BlueprintUtils.GenerateBlueprintData))]
@@ -125,17 +167,30 @@ public static class AdvancedRecipeSelectionSync {
         }
         int count = Math.Min(_objCount, Math.Min(_objIds.Length, _blueprintData.buildings.Length));
         for (int i = 0; i < count; i++) {
-            if (!TryGetBlueprintRecipe(_planet.factory, _objIds[i], out int recipeId)
-                || _blueprintData.buildings[i] is not BlueprintBuilding building) {
-                continue;
+            if (_blueprintData.buildings[i] is not BlueprintBuilding building
+                || !FractionatorTowerCatalog.IsActiveFractionator(building.itemId)) { continue; }
+            PlanetFactory factory = _planet.factory;
+            int objectId = _objIds[i];
+            if (TryGetFractionatorId(factory, objectId, out int fractionatorId)) {
+                building.parameters = WriteTowerParameters(factory, objectId, fractionatorId, building.parameters);
+            } else if (objectId < 0 && objectId > -factory.prebuildPool.Length) {
+                ref PrebuildData prebuild = ref factory.prebuildPool[-objectId];
+                if (prebuild.id == -objectId && prebuild.protoId == building.itemId) {
+                    building.parameters = FractionatorBlueprintParameters.Upsert(building.parameters,
+                        StackOutputMagic, StackOutputVersion, ReadRequireFullStack(prebuild.parameters) ? 1 : 0);
+                    if (FractionatorTowerCatalog.IsAdvancedTower(prebuild.protoId)
+                        && FractionatorBlueprintParameters.TryRead(prebuild.parameters, ParameterMagic,
+                            ParameterVersion, out int recipeId)) {
+                        building.parameters = FractionatorBlueprintParameters.Upsert(building.parameters,
+                            ParameterMagic, ParameterVersion, recipeId);
+                    }
+                }
             }
-            building.parameters = FractionatorBlueprintParameters.Upsert(
-                building.parameters, ParameterMagic, ParameterVersion, recipeId);
         }
     }
 
     /// <summary>
-    /// 实体创建后从预建筑参数恢复选定配方。
+    /// 实体创建后从预建筑参数恢复分馏设置。
     /// </summary>
     [HarmonyPostfix]
     [HarmonyPatch(typeof(PlanetFactory), nameof(PlanetFactory.CreateEntityLogicComponents))]
@@ -145,66 +200,64 @@ public static class AdvancedRecipeSelectionSync {
             || prebuildId >= __instance.prebuildPool.Length) {
             return;
         }
-        ApplyParameters(__instance, entityId, __instance.prebuildPool[prebuildId].parameters);
+        ApplyParameters(__instance, entityId, __instance.prebuildPool[prebuildId].parameters, manual: false);
     }
 
     /// <summary>
-    /// 蓝图强制覆盖已有实体时恢复选定配方。
+    /// 原版完成蓝图覆盖后恢复同型塔的分馏设置，此时预览记录还可用。
     /// </summary>
     [HarmonyPostfix]
-    [HarmonyPatch(typeof(BuildTool_BlueprintPaste), nameof(BuildTool_BlueprintPaste.PasteForceDown))]
-    private static void BuildTool_BlueprintPaste_PasteForceDown_Postfix(BuildTool_BlueprintPaste __instance) {
-        if (__instance?.factory == null || __instance.bpPool == null) {
-            return;
-        }
+    [HarmonyPatch(typeof(BuildTool_BlueprintPaste), nameof(BuildTool_BlueprintPaste.CreatePrebuilds))]
+    private static void BuildTool_BlueprintPaste_CreatePrebuilds_Postfix(BuildTool_BlueprintPaste __instance) {
+        PlanetFactory factory = __instance.factory;
+        if (factory == null || __instance.bpPool == null) { return; }
         for (int i = 0; i < __instance.bpCursor; i++) {
             BuildPreview preview = __instance.bpPool[i];
-            if (preview != null && preview.coverObjId > 0 && !preview.willReconstructCover) {
-                ApplyParameters(__instance.factory, preview.coverObjId, preview.parameters);
-            }
+            if (preview == null || preview.coverObjId <= 0 || preview.objId != preview.coverObjId
+                || preview.willReconstructCover || preview.item == null
+                || !TryGetFractionatorId(factory, preview.coverObjId, out _)
+                || factory.entityPool[preview.coverObjId].protoId != preview.item.ID) { continue; }
+            ApplyParameters(factory, preview.coverObjId, preview.parameters, manual: true);
         }
     }
 
-    private static bool TryGetBlueprintRecipe(PlanetFactory factory, int objectId, out int recipeId) {
-        recipeId = 0;
-        if (objectId > 0) {
-            if (!TryGetAdvancedFractionator(factory, objectId, out FractionatorComponent fractionator)) {
-                return false;
-            }
-            recipeId = AdvancedFractionatorRuntime.GetState(factory, fractionator.id)?.SelectedRecipeId ?? 0;
-            return true;
+    private static int[] WriteTowerParameters(PlanetFactory factory, int entityId, int fractionatorId, int[] parameters) {
+        parameters = FractionatorBlueprintParameters.Upsert(parameters, StackOutputMagic, StackOutputVersion,
+            GetRequireFullStack(factory, entityId) ? 1 : 0);
+        if (FractionatorTowerCatalog.IsAdvancedTower(factory.entityPool[entityId].protoId)) {
+            AdvancedFractionatorState state = AdvancedFractionatorRuntime.GetState(factory, fractionatorId);
+            int recipeId = 0;
+            if (state != null) { lock (state) { recipeId = state.SelectedRecipeId; } }
+            parameters = FractionatorBlueprintParameters.Upsert(parameters, ParameterMagic, ParameterVersion, recipeId);
         }
-        int prebuildId = -objectId;
-        if (factory == null || prebuildId <= 0 || prebuildId >= factory.prebuildPool.Length) {
-            return false;
-        }
-        ref PrebuildData prebuild = ref factory.prebuildPool[prebuildId];
-        return prebuild.id == prebuildId
-               && FractionatorTowerCatalog.IsAdvancedTower(prebuild.protoId)
-               && FractionatorBlueprintParameters.TryRead(
-                   prebuild.parameters, ParameterMagic, ParameterVersion, out recipeId);
+        return parameters;
     }
 
-    private static void ApplyParameters(PlanetFactory factory, int entityId, int[] parameters) {
+    private static bool ReadRequireFullStack(int[] parameters) =>
+        !FractionatorBlueprintParameters.TryRead(parameters, StackOutputMagic, StackOutputVersion, out int value)
+        || value != 0;
+
+    private static void ApplyParameters(PlanetFactory factory, int entityId, int[] parameters, bool manual) {
         if (FractionatorBlueprintParameters.TryRead(
                 parameters, ParameterMagic, ParameterVersion, out int recipeId)) {
-            SetSelectedRecipeAndSync(factory, entityId, recipeId);
+            SetSelectedRecipeAndSync(factory, entityId, recipeId, manual);
         }
+        SetRequireFullStackAndSync(factory, entityId, ReadRequireFullStack(parameters), manual);
     }
 
-    private static bool TryGetAdvancedFractionator(PlanetFactory factory, int entityId,
-        out FractionatorComponent fractionator) {
-        fractionator = default;
-        if (factory == null || entityId <= 0 || entityId >= factory.entityPool.Length) {
-            return false;
-        }
-        ref EntityData entity = ref factory.entityPool[entityId];
+    private static bool TryGetFractionatorId(PlanetFactory factory, int entityId, out int fractionatorId) {
+        fractionatorId = 0;
+        EntityData[] entities = factory?.entityPool;
+        if (entities == null || entityId <= 0 || entityId >= entities.Length) { return false; }
+        ref EntityData entity = ref entities[entityId];
         if (entity.id != entityId || entity.fractionatorId <= 0
-            || !FractionatorTowerCatalog.IsAdvancedTower(entity.protoId)) {
-            return false;
-        }
-        fractionator = factory.factorySystem.fractionatorPool[entity.fractionatorId];
-        return fractionator.id == entity.fractionatorId;
+            || !FractionatorTowerCatalog.IsActiveFractionator(entity.protoId)) { return false; }
+        FractionatorComponent[] pool = factory.factorySystem?.fractionatorPool;
+        if (pool == null || entity.fractionatorId >= pool.Length) { return false; }
+        ref FractionatorComponent fractionator = ref pool[entity.fractionatorId];
+        if (fractionator.id != entity.fractionatorId || fractionator.entityId != entityId) { return false; }
+        fractionatorId = fractionator.id;
+        return true;
     }
 
     private static PlanetFactory GetFactory(int planetId) {

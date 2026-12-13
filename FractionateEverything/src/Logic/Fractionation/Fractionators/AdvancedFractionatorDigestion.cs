@@ -1,6 +1,7 @@
 ﻿using System;
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
+using FE.Logic.Civilization.Relics;
 using FE.Logic.Fractionation.Recipes;
 using FE.Logic.Items;
 
@@ -11,13 +12,16 @@ public static partial class AdvancedFractionatorRuntime {
     /// <summary>以原版满带30件/秒的一倍单堆主料速率为基准，待机消耗其二十分之一。</summary>
     private const double IdleFoodEnergyPerSecond = 30d / 20d;
 
-    /// <summary>按统一矩阵估值和单件增产点计算点燃能量，不受Productive标志影响。</summary>
-    public static double GetFoodEnergy(int itemId, int inc) => MatrixNutrition.GetEnergy(itemId)
+    /// <summary>计算计入增产点与遗物续航倍率的单件可用能量。</summary>
+    public static double GetFoodEnergy(int itemId, int inc) => GetBaseFoodEnergy(itemId, inc)
+        * RelicBonuses.FoodEnergyMultiplier;
+
+    private static double GetBaseFoodEnergy(int itemId, int inc) => MatrixNutrition.GetEnergy(itemId)
         * (1d + Cargo.incTableMilli[Math.Max(0, Math.Min(10, inc))]);
 
     /// <summary>供进度条显示当前件的剩余比例；调用方须持有实例锁。</summary>
     public static float GetDigestionProgress(AdvancedFractionatorState state) {
-        double capacity = GetFoodEnergy(state.DigestingItemId, state.DigestingInc);
+        double capacity = GetBaseFoodEnergy(state.DigestingItemId, state.DigestingInc);
         return capacity <= 0d ? 0f : (float)Math.Max(0d, Math.Min(1d, state.DigestingEnergy / capacity));
     }
 
@@ -57,7 +61,7 @@ public static partial class AdvancedFractionatorRuntime {
         int inc = TakeCount(state.Foods, state.FoodInc, itemId, 1);
         state.DigestingItemId = itemId;
         state.DigestingInc = Math.Max(0, Math.Min(10, inc));
-        state.DigestingEnergy = GetFoodEnergy(itemId, state.DigestingInc);
+        state.DigestingEnergy = GetBaseFoodEnergy(itemId, state.DigestingInc);
         state.DigestionVersion++;
         state.SnapshotDirty = true;
         lock (consumeRegister) { consumeRegister[itemId]++; }
@@ -75,8 +79,10 @@ public static partial class AdvancedFractionatorRuntime {
 
     /// <summary>按实际消费逐件扣能量；耗尽后才换件，最后一件的余量不丢失，也不保存断粮欠账。</summary>
     private static void ConsumeFoodEnergy(AdvancedFractionatorState state, double amount, int[] consumeRegister) {
+        // 余额使用基础能量单位，遗物激活或晚于建筑读档时仍保持当前件的剩余比例。
+        amount /= RelicBonuses.FoodEnergyMultiplier;
         while (amount > 0d && EnsureDigestingFood(state, consumeRegister)) {
-            double capacity = GetFoodEnergy(state.DigestingItemId, state.DigestingInc);
+            double capacity = GetBaseFoodEnergy(state.DigestingItemId, state.DigestingInc);
             int beforePercent = (int)Math.Floor(state.DigestingEnergy / capacity * 100d);
             double consumed = Math.Min(amount, state.DigestingEnergy);
             amount -= consumed;

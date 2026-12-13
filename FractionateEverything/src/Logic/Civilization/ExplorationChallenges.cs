@@ -129,13 +129,8 @@ public static partial class ExplorationManager {
                 challenge.Required = mark.Quality == 3 ? 24 : 12;
             }
         }
-        if (challenge.Kind == SignalChallengeKind.Production) {
-            int[] candidates = [I处理器, I电路板, I齿轮];
-            challenge.RecipeId = candidates.Select(id => LDB.items.Select(id)?.maincraft)
-                .FirstOrDefault(recipe => recipe != null && recipe.Type == ERecipeType.Assemble
-                    && GameMain.history.RecipeUnlocked(recipe.ID))?.ID ?? 0;
-            if (challenge.RecipeId == 0) { challenge.Kind = SignalChallengeKind.Route; }
-            else { challenge.Required = mark.Quality == 3 ? 360 : 240; }
+        if (challenge.Kind == SignalChallengeKind.Production && !ConfigureProductionChallenge(mark, challenge)) {
+            challenge.Kind = SignalChallengeKind.Route;
         }
         if (challenge.Kind is SignalChallengeKind.Analysis or SignalChallengeKind.Nutrition) {
             challenge.Required = challenge.Kind == SignalChallengeKind.Analysis ? 64 : 32;
@@ -144,6 +139,28 @@ public static partial class ExplorationManager {
         Challenges.Add(mark.Id, challenge);
         SyncActiveChallengeCountUnsafe();
         MarkDirty();
+    }
+
+    private static readonly (int MinimumStage, int[] Items, int RequiredQuality2, int RequiredQuality3)[] ProductionTiers = [
+        (5, [I量子芯片, I引力透镜, I位面过滤器, I处理器], 60, 100),
+        (3, [I处理器, I微晶元件, I粒子容器], 120, 180),
+        (int.MinValue, [I电路板, I磁线圈, I齿轮], 240, 360),
+    ];
+
+    /// <summary>在当前阶段可用的最高一档中等概率选择已解锁的制造配方。</summary>
+    private static bool ConfigureProductionChallenge(ExplorationMark mark, SignalChallenge challenge) {
+        int stage = ResearchManager.CurrentMatrixStage;
+        foreach (var tier in ProductionTiers) {
+            if (stage < tier.MinimumStage) { continue; }
+            RecipeProto[] candidates = tier.Items.Select(id => LDB.items.Select(id)?.maincraft)
+                .Where(recipe => recipe != null && recipe.Type == ERecipeType.Assemble && GameMain.history.RecipeUnlocked(recipe.ID))
+                .Distinct().ToArray();
+            if (candidates.Length == 0) { continue; }
+            challenge.RecipeId = candidates[NextInt(candidates.Length)].ID;
+            challenge.Required = mark.Quality == 3 ? tier.RequiredQuality3 : tier.RequiredQuality2;
+            return true;
+        }
+        return false;
     }
 
     /// <summary>按真实半径限制航迹总长；固定折线路径不会随玩家移动重生成。</summary>

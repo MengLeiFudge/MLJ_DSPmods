@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using FE.Logic.Civilization;
+using FE.Logic.Civilization.Relics;
 using static FE.Utils.Utils;
 
 namespace FE.Logic.Fractionation.Recipes;
@@ -17,6 +18,8 @@ public enum WorldviewRecipeKind {
     Replacement,
     /// <summary>白矩阵阶段恢复的丰碑弹药，允许矩阵作为独立反应物。</summary>
     Monument,
+    /// <summary>三种高级塔混带归源，成功轮产出记忆源点。</summary>
+    TowerConvergence,
 }
 
 /// <summary>生产配方的取得方式，与塔型和生产概率独立。</summary>
@@ -78,7 +81,8 @@ public sealed class WorldviewRecipe : BaseRecipe {
     /// <summary>稳定目录对应的研究层级；基础解析是处理入口，不参与解锁。</summary>
     public RecipeUnlockTier UnlockTier => Kind is WorldviewRecipeKind.BasicMineral or WorldviewRecipeKind.TowerCultivation or WorldviewRecipeKind.Monument
         ? RecipeUnlockTier.Common
-        : Kind == WorldviewRecipeKind.EmbryoBreeding || StableId.StartsWith("mineral-memory:", StringComparison.Ordinal)
+        : Kind is WorldviewRecipeKind.EmbryoBreeding or WorldviewRecipeKind.TowerConvergence
+            || StableId.StartsWith("mineral-memory:", StringComparison.Ordinal)
             ? RecipeUnlockTier.Legendary : RecipeUnlockTier.Rare;
 
     /// <summary>跨存档、蓝图和联机稳定的配方整数 ID。</summary>
@@ -194,7 +198,11 @@ public sealed class WorldviewRecipe : BaseRecipe {
     public float GetOutputPerSuccess(WorldviewRecipeOutput output) {
         if (Kind is WorldviewRecipeKind.BasicMineral or WorldviewRecipeKind.RareCatalysis) {
             float ratio = GrowthTechnologyManager.MineralOutputRatio;
-            if (Kind == WorldviewRecipeKind.RareCatalysis) { ratio *= GrowthTechnologyManager.AdvancedMineralOutputRatio; }
+            if (Kind == WorldviewRecipeKind.RareCatalysis) {
+                ratio *= GrowthTechnologyManager.AdvancedMineralOutputRatio;
+            } else if (RelicBonuses.IsFluidMineral(output.ItemId)) {
+                ratio *= RelicBonuses.FluidMineralOutputMultiplier;
+            }
             return output.Count * ratio;
         }
         if (Kind == WorldviewRecipeKind.EmbryoBreeding && output.ItemId == IFE通用原胚) {
@@ -224,6 +232,15 @@ public sealed class WorldviewRecipe : BaseRecipe {
         return ProductArray[ProductArray.Length - 1];
     }
 
+    /// <summary>计算基础生产配方的实际成功率，供批量结算与塔窗口共用。</summary>
+    internal float GetBasicSuccessProbability(float pointsBonus, float successBoost = 0f) {
+        float probability = CycleSuccessProbability;
+        if (Kind == WorldviewRecipeKind.BasicMineral) {
+            probability += RelicBonuses.BasicMineralSuccessBonus;
+        }
+        return Math.Min(1f, probability * (1f + pointsBonus) * (1f + successBoost));
+    }
+
     /// <inheritdoc />
     public override FractionationBatchResult GetOutputsBatchFast(ref uint seed, float pointsBonus,
         float successBoost, int batchCount, int batchInputInc, ref int fluidInputInc,
@@ -251,11 +268,7 @@ public sealed class WorldviewRecipe : BaseRecipe {
             };
         }
 
-        int successCount = RollExpected(ref seed,
-            batchCount * CycleSuccessProbability * (1f + pointsBonus) * (1f + successBoost));
-        if (successCount > batchCount) {
-            successCount = batchCount;
-        }
+        int successCount = RollExpected(ref seed, batchCount * GetBasicSuccessProbability(pointsBonus, successBoost));
         double perSuccess = GetOutputPerSuccess(ProductArray[0]);
         // 只限制极端科技下的整数表示范围；正常产物准入仍由塔在批次开始前判断。
         if (perSuccess > 0d) { successCount = (int)Math.Min(successCount, Math.Floor(MaximumProductCount / perSuccess)); }

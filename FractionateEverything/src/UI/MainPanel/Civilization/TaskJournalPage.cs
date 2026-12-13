@@ -1,4 +1,5 @@
-﻿using System.Collections.Generic;
+﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
@@ -40,9 +41,7 @@ public sealed class TaskJournalPage(bool civilization) : CardBrowserPage {
                     Key = $"signal:{record.Mark.Id}", Title = ExplorationManager.GetSignalName(record.Mark),
                     ItemId = record.Mark.ItemId > 0 && !civilization ? record.Mark.ItemId : IFE残片,
                     Status = GameMain.galaxy?.PlanetById(record.Mark.PlanetId)?.displayName,
-                    Detail = record.Text + (record.Mark.Kind == ExplorationMarkKind.Sacrifice && ResearchManager.SacrificeUnlocked
-                        ? "\n\n" + string.Format("当前相对加成 +{0:P0}".Translate(), ResearchManager.MemorySuccessBoost)
-                            + "\n" + string.Format("FE.StageRecoveryPage.Offering".Translate(), ResearchManager.CurrentMemoryOffering) : ""),
+                    Detail = record.Text,
                     Progress = 1f,
                 });
             }
@@ -98,8 +97,20 @@ public sealed class TaskJournalPage(bool civilization) : CardBrowserPage {
                     : string.Format("FE.StageRecoveryPage.Recovering".Translate(), progress),
             });
         }
+        if (!completed && ResearchManager.SacrificeUnlocked) {
+            cards.Add(CreateMemoryOfferingCard());
+            int decoded = ResearchManager.DecodedAdvancedTowerCount;
+            if (decoded < 3) {
+                cards.Add(new PageCard {
+                    Key = "tower-decoding", ItemId = IFE基础解析塔,
+                    Title = "FE.Tasks.TowerDecodingTitle".Translate(),
+                    Status = string.Format("FE.Tasks.TowerDecodingStatus".Translate(), decoded, ResearchManager.TotalDecodingSlots),
+                    Detail = "FE.Tasks.TowerDecodingDetail".Translate(),
+                });
+            }
+        }
         foreach (AnalysisRecordSnapshot record in ResearchManager.GetAnalysisRecordSnapshots()
-                     .Where(r => r.Key.StartsWith("trait:") && r.State != AnalysisRecordState.Undiscovered
+                     .Where(r => r.Key.StartsWith("trait:", StringComparison.Ordinal) && r.State != AnalysisRecordState.Undiscovered
                          && (r.State == AnalysisRecordState.Completed) == completed)) {
             cards.Add(AnalysisRecordCards.Create(record));
         }
@@ -114,5 +125,21 @@ public sealed class TaskJournalPage(bool civilization) : CardBrowserPage {
                 Detail = AbilityTasks.GetDescription(id),
             });
         }
+    }
+
+    private static PageCard CreateMemoryOfferingCard() {
+        int tier = ResearchManager.MemoryBoostTier;
+        int next = ResearchManager.NextMemoryTierRequirement;
+        double effective = ResearchManager.EffectiveMemoryOffering;
+        string nextTier = next == 0 ? "FE.Tasks.MemoryOfferingMax".Translate()
+            : string.Format("FE.Tasks.MemoryOfferingNextTier".Translate(), next);
+        return new PageCard {
+            Key = "memory-offering", ItemId = IFE记忆源点,
+            Title = "FE.Tasks.MemoryOfferingTitle".Translate(),
+            Status = string.Format("FE.Tasks.MemoryOfferingStatus".Translate(), tier, ResearchManager.MemorySuccessBoost),
+            Detail = string.Format("FE.Tasks.MemoryOfferingDetail".Translate(), effective, ResearchManager.CurrentMemoryOffering,
+                nextTier, ResearchManager.LegendaryOfferingThreshold),
+            Progress = next == 0 ? 1f : (float)Math.Min(1d, effective / next),
+        };
     }
 }

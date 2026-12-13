@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using UnityEngine;
+using FE.Logic.Civilization.Relics;
 
 namespace FE.Logic.Civilization;
 
@@ -23,6 +24,9 @@ public readonly struct DetectorReading(bool visible, float strength, string name
 
 /// <summary>拥有本端各信号槽的连续指引选择，只投影位置，不创建移动命令。</summary>
 public static class ExplorationDetector {
+    // HUD 沿用整数目标。纪念品保留在远低于普通静默点编号的独立区间。
+    private const int RelicGuideIdBase = int.MinValue;
+    private static int trackedRelicIndex;
     private static GalaxyData galaxy;
     // 槽键只用于本端会话；值为0时该槽仍开启指引，等待后续目标。
     private static readonly Dictionary<string, int> TrackedSlots = [];
@@ -42,19 +46,22 @@ public static class ExplorationDetector {
     public static void Reset() {
         galaxy = null;
         TrackedSlots.Clear();
+        trackedRelicIndex = 0;
         navigationSnapshot = null;
     }
 
     /// <summary>查询地点是否为本端某个槽的当前选择，面板和HUD共用同一状态。</summary>
     public static bool IsTracking(int markId) {
         EnsureSession();
-        return markId != 0 && TrackedSlots.ContainsValue(markId);
+        return markId != 0 && (GetRelicGuide(markId) is RelicDefinition relic
+            ? trackedRelicIndex == relic.Index : TrackedSlots.ContainsValue(markId));
     }
 
     /// <summary>点击当前地点关闭本槽指引；同槽其他地点替换本槽目标，0用于关闭等待中的主线指引。</summary>
     public static void ToggleTracking(int markId) {
         EnsureSession();
         if (markId == 0) { TrackedSlots.Remove("mainline"); return; }
+        if (GetRelicGuide(markId) is RelicDefinition relic) { ToggleRelicTracking(relic); return; }
         ExplorationMark mark = FindKnownMark(ExplorationManager.GetActiveMarks(), markId);
         if (mark == null || mark.Kind == ExplorationMarkKind.FirstRelic) { return; }
         string slot = GetSlot(mark);
@@ -64,6 +71,22 @@ public static class ExplorationDetector {
             TrackedSlots[slot] = mark.Id;
         }
     }
+
+    internal static bool IsTrackingRelic(RelicDefinition relic) {
+        EnsureSession();
+        return trackedRelicIndex == relic.Index;
+    }
+
+    /// <summary>切换纪念品专用标注槽，其他探索信号继续使用各自的标注。</summary>
+    internal static void ToggleRelicTracking(RelicDefinition relic) {
+        EnsureSession();
+        if (trackedRelicIndex == relic.Index) { trackedRelicIndex = 0; }
+        else if (RelicManager.GetEntry(relic).CanTrack) { trackedRelicIndex = relic.Index; }
+    }
+
+    private static RelicDefinition GetRelicGuide(int markId) =>
+        markId > RelicGuideIdBase && markId <= RelicGuideIdBase + RelicCatalog.All.Count
+            ? RelicCatalog.Get(markId - RelicGuideIdBase) : null;
 
     /// <summary>地点回收后只在其所属槽续接；没有候选时保持开启，等待同槽后续信号。</summary>
     public static void UpdateNavigation() {
@@ -91,6 +114,9 @@ public static class ExplorationDetector {
         EnsureSession();
         position = default;
         if (markId == 0 || GameMain.mainPlayer == null) { return false; }
+        if (GetRelicGuide(markId) is RelicDefinition relic && trackedRelicIndex == relic.Index) {
+            return RelicManager.TryGetGuidePosition(relic, GameMain.mainPlayer.planetId, out position);
+        }
         ExplorationMark mark = FindKnownMark(ExplorationManager.GetActiveMarks(), markId);
         if (mark == null || mark.Kind == ExplorationMarkKind.FirstRelic) { return false; }
         PlanetData planet = GameMain.galaxy?.PlanetById(mark.PlanetId);
@@ -152,6 +178,13 @@ public static class ExplorationDetector {
         }
         TrackedTasks.Sort(static (left, right) => left.Id.CompareTo(right.Id));
         foreach (ExplorationMark mark in TrackedTasks) { readings.Add(ReadMark(mark, player)); }
+        if (RelicCatalog.Get(trackedRelicIndex) is RelicDefinition relic) {
+            if (RelicManager.GetEntry(relic).CanTrack) {
+                readings.Add(new(true, 0f, relic.NameKey.Translate(), RelicGuideIdBase + relic.Index, false));
+            } else {
+                trackedRelicIndex = 0;
+            }
+        }
         for (int i = 0; i < QualityCandidates.Length; i++) {
             ExplorationMark mark = QualityCandidates[i].Mark;
             if (mark != null) { readings.Add(ReadMark(mark, player)); }

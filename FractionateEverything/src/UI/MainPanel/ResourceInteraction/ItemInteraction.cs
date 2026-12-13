@@ -73,8 +73,9 @@ public static class ItemInteraction {
     private static ItemProto[] itemCatalog;
     private static readonly List<(ItemProto item, long count)> displayItems = [];
     private static float nextRefresh;
-    private static (int mask, int language)? renderedExpansion;
-    private static (int itemId, long count, long capacity, int language)? renderedCapacity;
+    private static readonly (int matrixId, bool active, int supplySeconds, double gain, double overflow, int language)?[]
+        renderedExpansionTiers = new (int, bool, int, double, double, int)?[6];
+    private static (int itemId, long count, long capacity, double scale, bool infinite, int language)? renderedCapacity;
     private static (int page, int total, int language)? renderedPage;
     private static bool ShowNotStoredItem => ShowNotStoredItemEntry.Value;
 
@@ -91,7 +92,7 @@ public static class ItemInteraction {
         tab = trans;
         CreateUIInternal(wnd, trans);
         nextRefresh = 0f;
-        renderedExpansion = null;
+        Array.Clear(renderedExpansionTiers, 0, renderedExpansionTiers.Length);
         renderedCapacity = null;
         renderedPage = null;
     }
@@ -130,7 +131,7 @@ public static class ItemInteraction {
                                 cols: [1, Px(330f), Px(28f), Px(28f)],
                                 columnGap: 8f,
                                 children: [
-                                    TextNode("以下物品在分馏亚空间的存储量为：",
+                                    TextNode("", wrap: true,
                                         onBuilt: text => {
                                             _capacityText = text;
                                             text.supportRichText = true;
@@ -173,7 +174,11 @@ public static class ItemInteraction {
             int index = i;
             nodes.Add(Grid(pos: (0, i), rows: [Px(30f), Px(20f)], children: [
                 ImageButtonNode(proto: LDB.items.Select(MainProgressMatrixIds[i]), size: 28f,
-                    onBuilt: button => expansionIcons[index] = button,
+                    onBuilt: button => {
+                        expansionIcons[index] = button;
+                        button.uiButton.tips.type = UIButton.ItemTipType.Other;
+                        button.uiButton.tips.itemId = 0;
+                    },
                     pos: (0, 0), objectName: $"expansion-matrix-{i}"),
                 TextNode("", fontSize: 10, anchor: TextAnchor.MiddleCenter,
                     onBuilt: text => expansionLabels[index] = text, pos: (1, 0), objectName: $"expansion-state-{i}"),
@@ -309,28 +314,54 @@ public static class ItemInteraction {
     }
 
     private static void UpdateSummary(int hoveredItemId, int language) {
-        int activeMatrices = SubspaceExpansion.GetActiveMatrixMask();
-        var expansion = (activeMatrices, language);
-        if (renderedExpansion != expansion) {
-            renderedExpansion = expansion;
-            string activeLabel = "FE.Storage.Active".Translate();
-            for (int stage = 0; stage < expansionIcons.Length; stage++) {
-                bool active = (activeMatrices & (1 << stage)) != 0;
-                expansionIcons[stage].Selected = active;
-                string label = active ? activeLabel : string.Empty;
-                if (expansionLabels[stage].text != label) { expansionLabels[stage].text = label; }
-            }
-        }
+        UpdateExpansionIcons(language);
 
+        bool infinite = GrowthTechnologyManager.UltimateCapacity;
+        double scale = infinite ? 0d : SubspaceExpansion.CapacityScale;
         long count = hoveredItemId > 0 ? GetModDataItemCount(hoveredItemId) : 0;
-        long capacity = hoveredItemId == 0 ? 0 : GrowthTechnologyManager.UltimateCapacity ? -1 : GetItemCapacity(hoveredItemId);
-        var summary = (hoveredItemId, count, capacity, language);
+        long capacity = hoveredItemId > 0 && !infinite ? GetItemCapacity(hoveredItemId) : 0;
+        var summary = (hoveredItemId, count, capacity, scale, infinite, language);
         if (renderedCapacity == summary) { return; }
         renderedCapacity = summary;
-        _capacityText.text = (hoveredItemId > 0
-            ? string.Format("FE.Storage.ItemCapacity".Translate(), LDB.items.Select(hoveredItemId)?.name ?? "?", count,
-                capacity < 0 ? "∞" : capacity.ToString("N0"))
-            : "以下物品在分馏亚空间的存储量为：".Translate()).WithColor(Gray);
+
+        double required = SubspaceExpansion.UltimateRequiredScale;
+        string text;
+        if (hoveredItemId > 0) {
+            text = string.Format("FE.Storage.ItemCapacity".Translate(), LDB.items.Select(hoveredItemId)?.name ?? "?", count,
+                infinite ? "∞" : capacity.ToString("N0"));
+            text += "\n" + string.Format("FE.Storage.TotalMultiplier".Translate(), infinite ? "∞" : $"×{scale:0.00}");
+        } else if (infinite) {
+            text = "FE.Storage.CapacityInfinite".Translate();
+        } else if (scale >= required) {
+            text = string.Format("FE.Storage.CapacityReady".Translate(), scale);
+        } else {
+            text = string.Format("FE.Storage.CapacityProgress".Translate(), scale, required, scale / required);
+        }
+        _capacityText.text = text.WithColor(Gray);
+    }
+
+    private static void UpdateExpansionIcons(int language) {
+        int activeMatrices = SubspaceExpansion.GetActiveMatrixMask();
+        double overflow = Math.Round(SubspaceExpansion.OverflowGain, 2);
+        var tiers = SubspaceExpansion.GetTierSnapshots();
+        for (int i = 0; i < tiers.Length; i++) {
+            var (matrixId, supplySeconds, gain) = tiers[i];
+            bool active = (activeMatrices & (1 << i)) != 0;
+            double displayedGain = Math.Round(gain, 2);
+            var tier = (matrixId, active, supplySeconds, displayedGain, overflow, language);
+            if (renderedExpansionTiers[i] == tier) { continue; }
+            renderedExpansionTiers[i] = tier;
+
+            MyImageButton icon = expansionIcons[i];
+            icon.Selected = active;
+            string status = active ? "FE.Storage.Active".Translate() : "FE.Storage.Standby".Translate();
+            string label = active ? status : string.Empty;
+            if (expansionLabels[i].text != label) { expansionLabels[i].text = label; }
+            UIButton button = icon.uiButton;
+            button.tips.tipTitle = LDB.items.Select(matrixId)?.name ?? "?";
+            button.tips.tipText = string.Format("FE.Storage.ExpansionTierTip".Translate(), status, supplySeconds, displayedGain, overflow);
+            button.UpdateTip();
+        }
     }
 
     private static void SearchSpecifiedItem(float y) {
@@ -503,6 +534,8 @@ public static class ItemInteraction {
         _currentPage = 0;
         ClearAllGroupFilters();
         nextRefresh = 0f;
+        renderedCapacity = null;
+        Array.Clear(renderedExpansionTiers, 0, renderedExpansionTiers.Length);
     }
 
     #endregion

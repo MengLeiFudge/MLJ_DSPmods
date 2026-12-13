@@ -27,6 +27,7 @@ public static class MainWindowPageRegistry {
     private static readonly MainWindowPageDefinition[] allPages = [
         Browser("任务", "文明寻踪", new TaskJournalPage(true)),
         Browser("任务", "遗迹探索", new TaskJournalPage(false)),
+        Browser("任务", "遗物陈列", new RelicCollectionPage()),
         Browser("配方", "基础矿物塔", new RecipeGalleryPage(ERecipe.BasicMineral)),
         Browser("配方", "高级矿物塔", new RecipeGalleryPage(ERecipe.AdvancedMineral)),
         Browser("配方", "高级交互塔", new RecipeGalleryPage(ERecipe.AdvancedInteraction)),

@@ -14,7 +14,7 @@ namespace FE.Logic.Civilization;
 public static partial class ResearchManager {
     /// <summary>纯消耗入口每件经过时被吃掉的概率，未选中部分保留增产点侧流。</summary>
     private const double AnalysisProcessingRatio = 0.08d;
-    /// <summary>残片及塔体被吃掉后产生一份成果的概率，保持平均每份实际消费50件。</summary>
+    /// <summary>残片被吃掉后产生一份成果的概率，平均每份实际消费50件。</summary>
     private const double OfferingYieldRatio = 0.02d;
     /// <summary>蓝至白矩阵平均实际消耗这些件数才能换得一份源点。</summary>
     private static readonly int[] MatrixMemoryBudgets = [100, 60, 40, 25, 15, 10];
@@ -54,19 +54,20 @@ public static partial class ResearchManager {
         }
     }
 
-    /// <summary>判断内容是否走共享样本槽；普通和传说配方使用各自的恢复入口。</summary>
+    /// <summary>判断内容是否可通过普通样本入口发现；塔体特质使用独立破译席位。</summary>
     /// <param name="contentId">配方、特质或阶段身份。</param>
     /// <returns>是否允许样本解析。</returns>
     private static bool IsSampleContent(string contentId) {
         WorldviewRecipe recipe = RecipeManager.GetRecipe(contentId);
-        return recipe == null ? !IsRecoveredPageId(contentId) : recipe.UnlockTier == RecipeUnlockTier.Rare;
+        return recipe == null ? !IsRecoveredPageId(contentId) && !IsTraitContent(contentId)
+            : recipe.UnlockTier == RecipeUnlockTier.Rare;
     }
 
     /// <summary>普通配方恢复的最近一次签名：目录实例、阶段与首矩阵生产状态。</summary>
     private static (ResearchCatalog Catalog, int Stage, bool Produced) matrixRecipeSignature;
 
-    /// <summary>登记一项普通内容解锁，重建由调用方在批末统一执行。</summary>
-    /// <param name="contentId">普通配方稳定身份。</param>
+    /// <summary>登记解锁并更新研究池，调用方在批末统一发布配方与快照。</summary>
+    /// <param name="contentId">待解锁内容的稳定身份。</param>
     /// <returns>本次是否新解锁。</returns>
     private static bool UnlockContentBatchUnsafe(string contentId) {
         if (!ContentDefinitions.ContainsKey(contentId) || !UnlockedContents.Add(contentId)) { return false; }
@@ -75,6 +76,23 @@ public static partial class ResearchManager {
         ExploredContentDirections.Remove(contentId);
         RemoveUnlockedContentFromPoolsUnsafe(contentId);
         return true;
+    }
+
+    /// <summary>在同一批登记已破译塔的反向繁育及三塔归源，沿用既有特质进度。</summary>
+    private static bool SyncTowerDecodingRecipesUnsafe(bool notify) {
+        bool changed = false;
+        foreach (var (itemId, contentId, _) in ResearchCatalog.TowerTraits) {
+            if (UnlockedContents.Contains(contentId)) {
+                changed |= UnlockContentBatchUnsafe($"interaction-breed:{itemId}");
+            }
+        }
+        if (GetDecodedAdvancedTowerCountUnsafe() == ResearchCatalog.TowerTraits.Count
+            && RecipeManager.GetRecipe(TowerConvergenceRecipeId) is WorldviewRecipe convergence
+            && UnlockContentBatchUnsafe(convergence.StableId)) {
+            changed = true;
+            if (notify) { QueueNotification(string.Format("解析发现：{0}".Translate(), convergence.DisplayName)); }
+        }
+        return changed;
     }
 
     /// <summary>按已经完成的矩阵科技恢复普通配方；培育还等待第一枚矩阵实际生产。</summary>
@@ -103,14 +121,16 @@ public static partial class ResearchManager {
                 notifications ??= new List<string>();
                 notifications.Add(notification);
             }
-            if (notifications != null) {
+            bool decodingRecipesChanged = SyncTowerDecodingRecipesUnsafe(notify: false);
+            if (notifications != null || decodingRecipesChanged) {
                 // 整批只在末尾重建一次候选池、配方可用性与界面快照。
                 ClearCompletedDirectionProgress();
                 RebuildRecipeAvailability();
                 PublishAnalysisRuntimeSnapshotUnsafe();
                 snapshotDirty = true;
-                mainThreadNotificationsPending = true;
-                foreach (string notification in notifications) { QueueNotification(notification); }
+                if (notifications != null) {
+                    foreach (string notification in notifications) { QueueNotification(notification); }
+                }
             }
         }
     }
@@ -129,14 +149,7 @@ public static partial class ResearchManager {
         if (NebulaMultiplayerModAPI.IsClient) { return false; }
         int towerId = 0;
         lock (Sync) {
-            for (int i = 1; i <= 3; i++) {
-                string id = $"encyclopedia:{i}";
-                if (UnlockedContents.Contains(id)) { continue; }
-                UnlockWithoutReward(id);
-                snapshotDirty = true;
-                contentId = id;
-                return true;
-            }
+            if (TryRecoverEncyclopediaPageUnsafe(out contentId)) { return true; }
             WorldviewRecipe[] recipes = GetPendingLegendaryRecipesUnsafe();
             if (recipes.Length == 0) { return false; }
             int index = Math.Min(recipes.Length - 1, (int)(GetRandDouble(ref seed) * recipes.Length));
@@ -147,15 +160,32 @@ public static partial class ResearchManager {
         return true;
     }
 
+    private static bool TryRecoverEncyclopediaPageUnsafe(out string contentId) {
+        for (int i = 1; i <= 3; i++) {
+            string id = $"encyclopedia:{i}";
+            if (UnlockedContents.Contains(id)) { continue; }
+            UnlockWithoutReward(id);
+            snapshotDirty = true;
+            contentId = id;
+            return true;
+        }
+        contentId = null;
+        return false;
+    }
+
     /// <summary>读取研究锁内当前阶段尚未恢复的传说配方，顺序固定。</summary>
     /// <returns>可由残页或完整分钟献祭恢复的配方。</returns>
     private static WorldviewRecipe[] GetPendingLegendaryRecipesUnsafe() => RecipeManager.WorldviewRecipes
-        .Where(recipe => recipe.UnlockTier == RecipeUnlockTier.Legendary
+        .Where(recipe => recipe.StableId.StartsWith("mineral-memory:", StringComparison.Ordinal)
             && recipe.ResearchStage <= CurrentMatrixStage && !UnlockedContents.Contains(recipe.StableId))
         .OrderBy(recipe => recipe.PersistentId).ToArray();
 
     /// <summary>完整分钟献祭达到门槛时恢复一项传说，原型待锁外发放。</summary>
     private static void RecoverOfferingLegendaryUnsafe() {
+        if (TryRecoverEncyclopediaPageUnsafe(out _)) {
+            QueueNotification(string.Format("解析发现：{0}".Translate(), "FE.Encyclopedia.Title".Translate()));
+            return;
+        }
         WorldviewRecipe recipe = GetPendingLegendaryRecipesUnsafe().FirstOrDefault();
         if (recipe == null) { return; }
         int towerId = UnlockContent(recipe.StableId);
@@ -165,7 +195,7 @@ public static partial class ResearchManager {
         }
     }
 
-    /// <summary>仅已有未完成线索的样本允许抽取研究成功与损毁，无线索输入原样流回。</summary>
+    /// <summary>仅快照中有可解析候选的样本参与研究，包括有空席位的未破译高级塔。</summary>
     /// <param name="itemId">实物样本身份。</param>
     /// <param name="snapshot">本次查询使用的研究快照。</param>
     /// <returns>是否允许抽取研究成功和损毁结果。</returns>
@@ -223,7 +253,7 @@ public static partial class ResearchManager {
         HashSet<int> ids = [];
         bool tower = FractionatorTowerCatalog.IsAdvancedTower(itemId);
         if (SampleRecipes.ContainsKey(itemId) || tower) { ids.Add(itemId); }
-        if (tower || Array.IndexOf(StageMatrices, itemId) >= 0) { ids.Add(IFE记忆源点); }
+        if (Array.IndexOf(StageMatrices, itemId) >= 0) { ids.Add(IFE记忆源点); }
         if (itemId == I电路板) {
             foreach (WorldviewRecipe recipe in preparationRecipes) { ids.Add(recipe.AnalysisItemId); }
         }

@@ -322,12 +322,14 @@ public static partial class ProcessManager {
         int productOutputMax = OutputCapacity;
         int fluidOutputMax = OutputCapacity;
         float fluidInputCountPerCargo = 1.0f;
+        bool requireFullStack;
         bool moveDirectly;
         bool hasFullProduct;
         bool needRecheckFullProduct = false;
         bool canUploadFromFront = false;
 
         lock (extraState) {
+            requireFullStack = extraState.RequireFullStackOutput;
             List<ProductOutputInfo> products = extraState.Products;
             ProductOutputBuffer outputBuffer = extraState.ScratchOutputs;
             int fluidId = fractionator.fluidId;
@@ -420,9 +422,7 @@ public static partial class ProcessManager {
                         fractionator.fluidInputInc = Math.Max(0, fractionator.fluidInputInc - batchInputInc);
                     } else {
                         float pointsBonus = (float)MaxTableMilli(fluidInputIncAvg);
-                        // 两座基础塔只使用配方自身概率与增产剂加成，不再叠加额外成功率。
-                        float successBoost = 0f;
-                        batchResult = recipe.GetOutputsBatchFast(ref fractionator.seed, pointsBonus, successBoost,
+                        batchResult = recipe.GetOutputsBatchFast(ref fractionator.seed, pointsBonus, 0f,
                             batchCount, batchInputInc, ref fractionator.fluidInputInc, outputBuffer);
                     }
 
@@ -492,27 +492,16 @@ public static partial class ProcessManager {
                     if (products.Count > 0) {
                         int productStack = maxStack;
                         ProductOutputInfo product = SelectProductForBeltOutput(products);
-                        if (product != null && product.count > 0) {
-                            if (product.count >= productStack) {
-                                if (cargoTraffic.TryInsertItemAtHead(fractionator.belt0, product.itemId,
-                                        (byte)productStack, 0)) {
-                                    product.count -= productStack;
-                                    extraState.InvalidateFullProductCache();
-                                    needRecheckFullProduct = needRecheckFullProduct
-                                                             || hasFullProduct && product.count < productOutputMax;
-                                    if (ReferenceEquals(product, product0)) {
-                                        fractionator.productOutputCount = product.count;
-                                    }
-                                }
-                            } else if (product.count > 0 && fractionator.fluidInputCount == 0) {
-                                if (cargoTraffic.TryInsertItemAtHead(fractionator.belt0, product.itemId,
-                                        (byte)product.count, 0)) {
-                                    product.count = 0;
-                                    extraState.InvalidateFullProductCache();
-                                    needRecheckFullProduct = needRecheckFullProduct || hasFullProduct;
-                                    if (ReferenceEquals(product, product0)) {
-                                        fractionator.productOutputCount = product.count;
-                                    }
+                        if (product != null && product.count > 0
+                            && (!requireFullStack || product.count >= productStack || fractionator.fluidInputCount == 0)) {
+                            int outputCount = Math.Min(product.count, productStack);
+                            if (cargoTraffic.TryInsertItemAtHead(fractionator.belt0, product.itemId,
+                                    (byte)outputCount, 0)) {
+                                product.count -= outputCount;
+                                extraState.InvalidateFullProductCache();
+                                needRecheckFullProduct |= hasFullProduct && product.count < productOutputMax;
+                                if (ReferenceEquals(product, product0)) {
+                                    fractionator.productOutputCount = product.count;
                                 }
                             }
                         }
@@ -568,7 +557,7 @@ public static partial class ProcessManager {
             if (beltId <= 0) { return; }
             if (isOutput) {
                 TryOutputFluidToBelt(ref tower, !moveDirectly, maxStack, cargoTraffic, beltId,
-                    fluidInputCountPerCargo, forceSingleStack: moveDirectly);
+                    fluidInputCountPerCargo, requireFullStack, forceSingleStack: moveDirectly);
                 return;
             }
             for (int i = 0; i < MaxOutputTimes && tower.fluidInputCount < fluidInputCargoMax; i++) {
@@ -738,9 +727,10 @@ public static partial class ProcessManager {
         return true;
     }
 
-    private static int GetFluidOutputStackToMove(in FractionatorComponent fractionator, int preferredStack) {
-        if (fractionator.fluidOutputCount >= preferredStack) {
-            return preferredStack;
+    private static int GetFluidOutputStackToMove(in FractionatorComponent fractionator, int preferredStack,
+        bool requireFullStack) {
+        if (!requireFullStack || fractionator.fluidOutputCount >= preferredStack) {
+            return Math.Min(fractionator.fluidOutputCount, preferredStack);
         }
         // 输入已空时释放不足一组的尾料，避免旧 fluidId 被残留流动输出卡住。
         return fractionator.fluidInputCount == 0 ? fractionator.fluidOutputCount : 0;
@@ -788,7 +778,7 @@ public static partial class ProcessManager {
 
     private static void TryOutputFluidToBelt(ref FractionatorComponent fractionator,
         bool enableFluidEnhancement, int fluidStack, CargoTraffic cargoTraffic, int beltId,
-        float fluidInputCountPerCargo, bool forceSingleStack = false) {
+        float fluidInputCountPerCargo, bool requireFullStack, bool forceSingleStack) {
         if (beltId <= 0 || fractionator.fluidOutputCount <= 0) {
             return;
         }
@@ -802,7 +792,7 @@ public static partial class ProcessManager {
             return;
         }
         for (int i = 0; i < MaxOutputTimes && fractionator.fluidOutputCount > 0; i++) {
-            int outputStack = GetFluidOutputStackToMove(in fractionator, preferredStack);
+            int outputStack = GetFluidOutputStackToMove(in fractionator, preferredStack, requireFullStack);
             if (outputStack <= 0) {
                 break;
             }

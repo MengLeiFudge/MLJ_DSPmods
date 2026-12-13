@@ -993,6 +993,8 @@ public static partial class Utils {
     internal const int RFE高级培育展示起始 = 1123;
     /// <summary>高级原胚繁育1126～1128，对应30211～30213。</summary>
     internal const int RFE高级繁育展示起始 = 1126;
+    /// <summary>三塔归源1129，对应30221。</summary>
+    internal const int RFE三塔归源展示 = 1129;
     /// <summary>每种输入一张转化配方，1141～1169对应30301～30329。</summary>
     internal const int RFE高级转化展示起始 = 1141;
 

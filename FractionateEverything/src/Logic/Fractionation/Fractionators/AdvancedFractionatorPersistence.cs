@@ -179,6 +179,7 @@ public static partial class AdvancedFractionatorRuntime {
                         state.OutputCursor = state.FlowOutputCursor = 0;
                         ResetInputFlow(state);
                         state.CirculationIntakePending = false;
+                        state.RequireFullStackOutput = true;
                         ClearDigestion(state);
                         state.Inputs.Clear(); state.InputInc.Clear(); state.InputCargo.Clear();
                         state.Foods.Clear(); state.FoodInc.Clear(); state.Products.Clear(); state.ProductInc.Clear();
@@ -186,10 +187,11 @@ public static partial class AdvancedFractionatorRuntime {
                         r.ReadBlocks(
                             // 稳定选择独立于目录加载时机；缺少此块的增量不能擦除已有选择。
                             ("Recipe", field => state.SelectedRecipeId = Math.Max(0, field.ReadInt32())),
+                            ("RequireFullStack", field => state.RequireFullStackOutput = field.ReadBoolean()),
                             ("Digestion", field => {
                                 int id = field.ReadInt32(); double energy = field.ReadDouble();
                                 int inc = Math.Max(0, Math.Min(10, field.ReadInt32()));
-                                double capacity = GetFoodEnergy(id, inc);
+                                double capacity = GetBaseFoodEnergy(id, inc);
                                 if (capacity > 0d && !double.IsNaN(energy) && !double.IsInfinity(energy) && energy > 0d) {
                                     state.DigestingItemId = id; state.DigestingEnergy = Math.Min(1d, energy) * capacity;
                                     state.DigestingInc = inc; state.DigestionVersion++;
@@ -294,13 +296,14 @@ public static partial class AdvancedFractionatorRuntime {
             lock (state) {
                 ResetInputFlow(state);
                 state.CirculationIntakePending = false;
+                state.RequireFullStackOutput = true;
                 int recipeId = reader.ReadInt32();
                 WorldviewRecipe recipe = RecipeManager.GetRecipe(recipeId);
                 state.SelectedRecipeId = Math.Max(0, recipeId);
                 int itemId = reader.ReadInt32();
                 double energy = reader.ReadDouble();
                 int inc = Math.Max(0, Math.Min(10, reader.ReadInt32()));
-                double capacity = GetFoodEnergy(itemId, inc);
+                double capacity = GetBaseFoodEnergy(itemId, inc);
                 if (capacity > 0d && !double.IsNaN(energy) && !double.IsInfinity(energy) && energy > 0d) {
                     state.DigestingItemId = itemId;
                     state.DigestingEnergy = Math.Min(1d, energy) * capacity;
@@ -363,9 +366,10 @@ public static partial class AdvancedFractionatorRuntime {
             ("Identity", w => { w.Write(key.planetId); w.Write(key.fractionatorId); }),
             ("State", w => w.WriteBlocks(
                 ("Recipe", field => field.Write(state.SelectedRecipeId)),
+                ("RequireFullStack", field => field.Write(state.RequireFullStackOutput)),
                 ("Digestion", field => {
                     field.Write(state.DigestingItemId);
-                    double capacity = GetFoodEnergy(state.DigestingItemId, state.DigestingInc);
+                    double capacity = GetBaseFoodEnergy(state.DigestingItemId, state.DigestingInc);
                     field.Write(capacity > 0d ? Math.Max(0d, Math.Min(1d, state.DigestingEnergy / capacity)) : 0d);
                     field.Write(state.DigestingInc);
                 }),
