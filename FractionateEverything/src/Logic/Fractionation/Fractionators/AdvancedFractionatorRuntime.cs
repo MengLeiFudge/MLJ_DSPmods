@@ -58,8 +58,11 @@ public sealed class AdvancedFractionatorState {
     internal int CachedRecipeId;
     internal WorldviewRecipe CachedRecipe;
 
-    /// <summary>最近半秒实际配对轮数/秒，供产物与营养估算使用；不包含未配对回流。</summary>
+    /// <summary>最近半秒实际配对轮数/秒，供产物估算使用，不包含未配对回流。</summary>
     public double ProcessingRate;
+
+    /// <summary>每半秒发布的实际矩阵消耗件数/秒，取最近四个半秒的均值。</summary>
+    public double FoodConsumptionRate;
 
     /// <summary>主料及待排空输入已推进但尚未结算的件数；实物仍在Inputs中，进度不得超过库存。</summary>
     public readonly Dictionary<int, double> InputProgress = [];
@@ -71,6 +74,11 @@ public sealed class AdvancedFractionatorState {
     internal readonly Dictionary<int, int> InputFlowCounts = [];
     internal int FlowSampleTicks;
     internal int FlowSampleRounds;
+    internal double FlowSampleFoodItems;
+    /// <summary>最近的半秒耗糖样本，仅主机采样，不持久化。</summary>
+    internal double[] FoodRateSamples;
+    internal int FoodRateSampleIndex;
+    internal int FoodRateSampleCount;
     /// <summary>两个侧面流出口共享的货物发送额度，最多积攒一堆；不持久化。</summary>
     internal double FlowOutputCredit;
     /// <summary>满缓存时已借用一次整堆收料空间，待侧面成功出货后归还。换配方保留，随库存保存。</summary>
@@ -427,11 +435,11 @@ public static partial class AdvancedFractionatorRuntime {
                 }
             }
             bool flowing = DrainUnpairedInputs(state, recipe, passthrough);
-            UpdateFlowRates(state, recipe, rounds);
             fractionator.fractionSuccess = successfulRounds > 0;
             fractionator.isWorking = canWork || flowing;
             if (!canWork) { ConsumeFoodEnergy(state, IdleFoodEnergyPerSecond / 60d, consumeRegister); }
             EnsureDigestingFood(state, consumeRegister);
+            UpdateFlowRates(state, recipe, rounds);
             ApplyDigestionDurability(factory, entityId, state);
             MirrorVanillaFields(ref fractionator, state, selectedRecipe, signPool, entityId, buildingId);
             return fractionator.isWorking ? 1U : 0U;
@@ -809,7 +817,6 @@ public static partial class AdvancedFractionatorRuntime {
         }
 
         int ticket = state.OutputCursor % totalWeight;
-        state.OutputCursor = state.OutputCursor == int.MaxValue ? 0 : state.OutputCursor + 1;
         int selectedItemId = 0;
         foreach (WorldviewRecipeOutput output in recipe.ProductArray) {
             int count = GetCount(state.Products, output.ItemId);
@@ -823,9 +830,12 @@ public static partial class AdvancedFractionatorRuntime {
             }
             ticket -= itemWeight;
         }
-        return selectedItemId > 0
-               && TryOutputItem(state.Products, state.ProductInc, selectedItemId,
-                   cargoTraffic, beltId, stackLimit, requireFullStack);
+        if (selectedItemId <= 0 || !TryOutputItem(state.Products, state.ProductInc, selectedItemId,
+                cargoTraffic, beltId, stackLimit, requireFullStack)) {
+            return false;
+        }
+        state.OutputCursor = state.OutputCursor == int.MaxValue ? 0 : state.OutputCursor + 1;
+        return true;
     }
 
     private static bool TryOutputNonTarget(Dictionary<int, int> counts, Dictionary<int, int> incs,
@@ -871,18 +881,15 @@ public static partial class AdvancedFractionatorRuntime {
             return 1f;
         }
         if (GrowthTechnologyManager.HibernationProtection) { return 0f; }
-        var combatStats = factory.skillSystem?.combatStats;
-        if (combatStats == null) {
+        int combatStatId = factory.entityPool[entityId].combatStatId;
+        CombatStat[] buffer = factory.skillSystem?.combatStats?.buffer;
+        if (buffer == null || combatStatId <= 0 || combatStatId >= buffer.Length) {
             return 1f;
         }
-        lock (combatStats) {
-            int combatStatId = factory.entityPool[entityId].combatStatId;
-            if (combatStatId <= 0 || combatStatId >= combatStats.buffer.Length) {
-                return 1f;
-            }
-            CombatStat combatStat = combatStats.buffer[combatStatId];
-            return combatStat.hpMax <= 0 ? 1f : Mathf.Clamp01(combatStat.hp / (float)combatStat.hpMax);
-        }
+        // 每帧从当前战斗池读耐久，扩容时本次访问仍使用同一个数组。
+        ref CombatStat combatStat = ref buffer[combatStatId];
+        int hpMax = combatStat.hpMax;
+        return combatStat.id != combatStatId || hpMax <= 0 ? 1f : Mathf.Clamp01(combatStat.hp / (float)hpMax);
     }
 
     private static void ApplyDigestionDurability(PlanetFactory factory, int entityId,

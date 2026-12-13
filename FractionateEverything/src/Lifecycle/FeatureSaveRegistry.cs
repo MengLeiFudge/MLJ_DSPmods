@@ -28,7 +28,7 @@ public static class FeatureSaveRegistry {
             ("Station", StationManager.Import)
         );
         CivilizationModule.AfterImport();
-        VanillaRecipeManager.RefreshComputedTimes();
+        VanillaRecipeManager.SyncRuntimeStateAfterImport();
     }
 
     public static void Export(BinaryWriter w) {

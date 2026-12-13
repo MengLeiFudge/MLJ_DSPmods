@@ -196,7 +196,7 @@ public class FractionateEverything : BaseUnityPlugin, IModCanSave, IMultiplayerM
             }
             ResearchManager.InitializeVersion22State();
             CivilizationModule.AfterImport();
-            VanillaRecipeManager.RefreshComputedTimes();
+            VanillaRecipeManager.SyncRuntimeStateAfterImport();
             CivilizationModule.QueueVersion22Notice();
             return;
         }
@@ -213,7 +213,7 @@ public class FractionateEverything : BaseUnityPlugin, IModCanSave, IMultiplayerM
     }
 
     /// <summary>
-    /// 新建存档时执行，此方法无需修改。
+    /// 新建存档或载入没有 FE 数据的存档时执行。
     /// </summary>
     public void IntoOtherSave() {
         // 联机时客户端会先执行Import（源于Nebula），再执行IntoOtherSave（源于DSPModSave），所以客户端需要跳过

@@ -216,6 +216,11 @@ public static partial class AdvancedFractionatorRuntime {
                                 state.ProcessingRate = double.IsNaN(value) || double.IsInfinity(value) ? 0d
                                     : Math.Max(0d, Math.Min(MaximumBufferCapacity * 60d, value));
                             }),
+                            ("FoodConsumptionRate", field => {
+                                double value = field.ReadDouble();
+                                state.FoodConsumptionRate = double.IsNaN(value) || double.IsInfinity(value) ? 0d
+                                    : Math.Max(0d, Math.Min(MaximumBufferCapacity * 60d, value));
+                            }),
                             ("InputProgress", field => ReadFlowDictionary(field, state.InputProgress, MaximumBufferCapacity)),
                             ("InputRates", field => ReadFlowDictionary(field, state.InputRates, MaximumBufferCapacity * 60d))
                         );
@@ -385,6 +390,7 @@ public static partial class AdvancedFractionatorRuntime {
                 ("FlowOutputInc", field => WriteIntDictionary(field, state.FlowOutputInc)),
                 ("InputCargo", field => WriteSortedDoubles(field, state.InputCargo)),
                 ("ProcessingRate", field => field.Write(state.ProcessingRate)),
+                ("FoodConsumptionRate", field => field.Write(state.FoodConsumptionRate)),
                 ("InputProgress", field => WriteSortedDoubles(field, state.InputProgress)),
                 ("InputRates", field => WriteSortedDoubles(field, state.InputRates))
             ))

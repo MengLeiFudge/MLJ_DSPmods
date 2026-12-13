@@ -31,25 +31,16 @@ public static partial class AdvancedFractionatorRuntime {
     public static float GetFoodSuccessMultiplier(AdvancedFractionatorState state) => state.DigestingEnergy > 0d
         ? MatrixNutrition.GetSpeed(state.DigestingItemId) : 1f;
 
-    /// <summary>读取当前矩阵的预计消耗与工作配比，不将失败回流计入供养消耗。</summary>
+    /// <summary>读取近期实际矩阵消耗速率与工作配比，包含工作和待机实际扣除的能量。</summary>
     /// <param name="state">调用方已持有实例锁的消化与运行状态。</param>
-    /// <param name="recipe">当前配方；未选择时按待机消耗计算。</param>
-    /// <param name="buildingId">当前塔体物品ID，用于读取献祭成功率。</param>
-    /// <returns>矩阵件数/分钟，以及食物在工作实际消耗的食物与主料总件数中的占比；空消化槽均为0。</returns>
+    /// <param name="recipe">当前配方，保留供既有调用使用。</param>
+    /// <param name="buildingId">当前塔体物品ID，保留供既有调用使用。</param>
+    /// <returns>矩阵件数/分钟，以及每件主料对应的食物在两者总件数中的占比。空消化槽均为0。</returns>
     public static (double ConsumptionPerMinute, double Share) GetFoodRates(AdvancedFractionatorState state,
         WorldviewRecipe recipe, int buildingId) {
         double energy = GetFoodEnergy(state.DigestingItemId, state.DigestingInc);
         if (state.DigestingEnergy <= 0d || energy <= 0d) { return (0d, 0d); }
-        double consumption = IdleFoodEnergyPerSecond * 60d;
-        if (recipe != null && state.ProcessingRate > 0d) {
-            int mainPerRound = 0;
-            foreach (WorldviewRecipeInput input in recipe.InputArray) {
-                if (input.ConsumeProbability >= 0.9999f) { mainPerRound += input.Count; }
-            }
-            float success = GetSuccessProbability(recipe, ResearchManager.GetAdvancedTowerSacrificeBoost(buildingId), state);
-            consumption = state.ProcessingRate * 60d * success * mainPerRound;
-        }
-        return (consumption / energy, 1d / (1d + energy));
+        return (state.FoodConsumptionRate * 60d, 1d / (1d + energy));
     }
 
     /// <summary>只在空槽点燃一件备用矩阵。</summary>
@@ -87,6 +78,7 @@ public static partial class AdvancedFractionatorRuntime {
             double consumed = Math.Min(amount, state.DigestingEnergy);
             amount -= consumed;
             state.DigestingEnergy -= consumed;
+            state.FlowSampleFoodItems += consumed / capacity;
             if (state.DigestingEnergy <= 0d) {
                 int itemId = state.DigestingItemId;
                 ClearDigestion(state);

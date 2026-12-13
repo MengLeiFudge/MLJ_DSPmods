@@ -15,6 +15,8 @@ namespace FE.Logic.Enhancements.VanillaRecipes;
 /// </summary>
 public static class VanillaRecipeManager {
     private static double appliedRatio = double.NaN;
+    // 堆叠状态恢复时也会请求重算，导入结束后统一应用倍率并重绑设备。
+    private static bool awaitingImportSync;
     private static readonly List<VanillaRecipe> VanillaRecipeList = [];
     private static readonly Dictionary<int, VanillaRecipe> VanillaRecipeDic = [];
 
@@ -54,6 +56,7 @@ public static class VanillaRecipeManager {
 
     /// <summary>只从加载基线重新计算；整帧结果未改变时不刷新执行缓存。</summary>
     internal static void RefreshComputedTimes() {
+        if (awaitingImportSync) { return; }
         double ratio = GlobalTimeLimitRatio;
         if (appliedRatio == ratio) { return; }
         appliedRatio = ratio;
@@ -85,22 +88,20 @@ public static class VanillaRecipeManager {
     }
 
     public static void IntoOtherSave(bool refreshExecuteData = true) {
+        awaitingImportSync = !refreshExecuteData;
         appliedRatio = double.NaN;
-        bool changed = false;
         foreach (VanillaRecipe vanillaRecipe in VanillaRecipeList) {
-            int previous = vanillaRecipe.recipe.TimeSpend;
             vanillaRecipe.IntoOtherSave();
-            changed |= previous != vanillaRecipe.recipe.TimeSpend;
         }
-        if (refreshExecuteData && changed) {
-            RefreshRecipeExecuteData();
-        }
+        if (refreshExecuteData) { RefreshRecipeExecuteData(); }
     }
 
+    /// <summary>堆叠和丰碑状态恢复后，重建配方执行缓存并重新绑定已导入的设备。</summary>
     public static void SyncRuntimeStateAfterImport() {
         appliedRatio = GlobalTimeLimitRatio;
         ApplyRecipeTimes();
         RefreshRecipeExecuteData();
+        awaitingImportSync = false;
     }
 
     private static void ApplyRecipeTimes() {

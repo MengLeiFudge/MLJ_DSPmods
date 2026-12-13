@@ -131,6 +131,17 @@ public static partial class FractionatorWindow {
             }
             return formattedRate;
         }
+
+        /// <summary>显示运行器已平滑的食物速率，按读数或语言变化更新文字。</summary>
+        internal string UpdateSampledRate(double perMinute) {
+            int currentLanguage = Localization.CurrentLanguageIndex;
+            if (displayedRate != perMinute || formattedRate == null || language != currentLanguage) {
+                displayedRate = perMinute;
+                formattedRate = FormatRate(perMinute, finePrecision: true);
+                language = currentLanguage;
+            }
+            return formattedRate;
+        }
     }
 
     private static void CreateAdvancedLayout(UIFractionatorWindow window, UIFractionatorWindow vanillaWindow) {
@@ -593,6 +604,7 @@ public static partial class FractionatorWindow {
         lock (state) {
             snapshot.SelectedRecipeId = state.SelectedRecipeId;
             snapshot.ProcessingRate = state.ProcessingRate;
+            snapshot.FoodConsumptionRate = state.FoodConsumptionRate;
             snapshot.DigestingItemId = state.DigestingItemId;
             snapshot.DigestingEnergy = state.DigestingEnergy;
             snapshot.DigestingInc = state.DigestingInc;
@@ -678,7 +690,7 @@ public static partial class FractionatorWindow {
         float remaining = digesting ? AdvancedFractionatorRuntime.GetDigestionProgress(state) : 0f;
         SetDigestionMask(digesting ? 1f - remaining : 0f);
         double foodRate = AdvancedFractionatorRuntime.GetFoodRates(state, recipe, buildingId).ConsumptionPerMinute;
-        advancedFoodRate.text = foodRateDisplay.Update(shownId, foodRate, finePrecision: true);
+        advancedFoodRate.text = foodRateDisplay.UpdateSampledRate(foodRate);
         advancedFoodRemaining.text = PercentTexts[Mathf.Clamp((int)Math.Ceiling(remaining * 100d), 0, 100)];
         advancedDiscardHint.gameObject.SetActive(digesting && totalReserve <= 0 && !NebulaMultiplayerModAPI.IsClient);
         UpdateDigestionDiscard(liveState, totalReserve);

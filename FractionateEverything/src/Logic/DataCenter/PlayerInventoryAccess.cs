@@ -68,16 +68,15 @@ public static class PlayerInventoryAccess {
     /// </summary>
     public static int GetDeliveryPackageItemCount(int itemId, out int inc) {
         inc = 0;
-        if (DSPGame.IsMenuDemo || GameMain.mainPlayer == null || !GameMain.mainPlayer.deliveryPackage.unlocked) {
+        Player player = GameMain.mainPlayer;
+        if (DSPGame.IsMenuDemo || player?.deliveryPackage is not { unlocked: true, grids: { } grids }) {
             return 0;
         }
-        DeliveryPackage deliveryPackage = GameMain.mainPlayer.deliveryPackage;
         int count = 0;
-        for (int gridIndex = 99; gridIndex >= 0; gridIndex--) {
-            if (deliveryPackage.grids[gridIndex].itemId == itemId) {
-                count += deliveryPackage.grids[gridIndex].count;
-                inc += deliveryPackage.grids[gridIndex].inc;
-                break;
+        for (int i = 0; i < grids.Length; i++) {
+            if (grids[i].itemId == itemId) {
+                count += grids[i].count;
+                inc += grids[i].inc;
             }
         }
         return count;
@@ -139,10 +138,10 @@ public static class PlayerInventoryAccess {
             }
         }
         DeliveryPackage deliveryPackage = GameMain.mainPlayer.deliveryPackage;
-        if (deliveryPackage is { unlocked: true, grids: not null }) {
-            for (int i = deliveryPackage.grids.Length - 1; i >= 0; i--) {
-                if (deliveryPackage.grids[i].itemId == itemId) {
-                    return deliveryPackage.grids[i].count > 0;
+        if (deliveryPackage is { unlocked: true, grids: { } grids }) {
+            for (int i = grids.Length - 1; i >= 0; i--) {
+                if (grids[i].itemId == itemId && grids[i].count > 0) {
+                    return true;
                 }
             }
         }
@@ -219,7 +218,7 @@ public static class PlayerInventoryAccess {
             if (priority[i] == 0) {
                 storage.TakeTailItems(ref itemIdTmp, ref realCountTemp, out incTemp, useBan);
             } else if (priority[i] == 1) {
-                delivery.TakeItems(ref itemIdTmp, ref realCountTemp, out incTemp);
+                realCountTemp = TakeFromDeliveryPackage(delivery, itemIdTmp, needCount, out incTemp);
             } else if (takeSubspace != null) {
                 (realCountTemp, incTemp) = takeSubspace(needCount);
             } else if (PackageAccessRules.TechItemInteractionUnlocked) {
@@ -236,20 +235,39 @@ public static class PlayerInventoryAccess {
         }
     }
 
+    private static int TakeFromDeliveryPackage(DeliveryPackage delivery, int itemId, int needCount, out int inc) {
+        inc = 0;
+        if (delivery is not { unlocked: true, grids: { } grids }) { return 0; }
+
+        // 按原版从后往前的顺序取物，允许从多个同物品槽凑齐本次需求。
+        int remaining = needCount;
+        for (int i = grids.Length - 1; i >= 0 && remaining > 0; i--) {
+            if (grids[i].itemId != itemId || grids[i].count <= 0) { continue; }
+            int takenItemId = itemId;
+            int takenCount = remaining;
+            delivery.TakeItemFromGrid(i, ref takenItemId, ref takenCount, out int takenInc);
+            remaining -= takenCount;
+            inc += takenInc;
+        }
+        return needCount - remaining;
+    }
+
     /// <summary>
-    /// 拿取指定物品。
-    /// 如果数目不足，则不拿取，弹窗提示失败；否则仅拿取，不弹窗。
+    /// 整笔拿取指定物品。实际扣除不足时，返还已取出的数量和增产点，并按设置提示。
     /// </summary>
     /// <param name="itemId">物品ID</param>
     /// <param name="count">期望拿取数量</param>
     /// <param name="inc">返回实际扣除物品携带的增产点数总量</param>
     /// <param name="showTakeFailMessage">数量不足时是否弹出提示</param>
-    /// <returns>是否拿取成功</returns>
+    /// <returns>是否足额拿取。需求为0时直接成功，负数请求失败。</returns>
     public static bool TakeItemWithTip(int itemId, int count, out int inc, bool showTakeFailMessage = true) {
         inc = 0;
-        if (DSPGame.IsMenuDemo || GameMain.mainPlayer == null) {
+        if (count <= 0) { return count == 0; }
+        Player player = GameMain.mainPlayer;
+        if (DSPGame.IsMenuDemo || player == null) {
             return false;
         }
+        int needCount = count;
         ItemProto takeProto = LDB.items.Select(itemId);
         if (takeProto == null) {
             return false;
@@ -257,26 +275,38 @@ public static class PlayerInventoryAccess {
         if (PackageAccessRules.ArchitectMode && takeProto.BuildMode != 0) {
             return true;
         }
-        MaterialLeases.Ensure(itemId, count);
-        if (GetItemTotalCount(itemId) < count) {
-            if (showTakeFailMessage) {
-                UIMessageBox.Show("提示".Translate(),
-                    string.Format("{0} 不足 {1}！".Translate(), takeProto.name, count),
-                    "确定".Translate(), UIMessageBox.WARNING,
-                    null);
-            }
-            return false;
-        }
         if (itemId == I沙土) {
-            //如果是沙盒模式并且无限沙土开启，直接返回true
-            if (GameMain.data.history.HasFeatureKey(1100001) && GameMain.sandboxToolsEnabled) {
+            if (GameMain.sandboxToolsEnabled && GameMain.history?.HasFeatureKey(1100001) == true) {
                 return true;
             }
-            GameMain.mainPlayer.sandCount -= count;
-            return true;
+            long sandCount = player.sandCount;
+            if (sandCount >= needCount) {
+                player.sandCount = sandCount - needCount;
+                return true;
+            }
+        } else {
+            MaterialLeases.Ensure(itemId, needCount);
+            if (GetItemTotalCount(itemId) >= needCount) {
+                int takeItemId = itemId;
+                int takenCount = needCount;
+                PlayerInventoryItemAccessPatches.TakeTailItems(player.package, ref takeItemId, ref takenCount, out int takenInc);
+                if (takenCount == needCount) {
+                    inc = takenInc;
+                    return true;
+                }
+                if (takenCount > 0) {
+                    // 已核销的额度作为实物返还，走背包与物流背包的接收流程，溢出时保留为掉落物。
+                    player.TryAddItemToPackage(itemId, takenCount, takenInc, throwTrash: true);
+                }
+            }
         }
-        PlayerInventoryItemAccessPatches.TakeTailItems(GameMain.mainPlayer.package, ref itemId, ref count, out inc);
-        return true;
+        if (showTakeFailMessage) {
+            UIMessageBox.Show("提示".Translate(),
+                string.Format("{0} 不足 {1}！".Translate(), takeProto.name, needCount),
+                "确定".Translate(), UIMessageBox.WARNING,
+                null);
+        }
+        return false;
     }
 
     #endregion

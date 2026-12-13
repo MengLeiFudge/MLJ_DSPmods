@@ -7,6 +7,7 @@ namespace FE.Logic.Fractionation.Fractionators;
 public static partial class AdvancedFractionatorRuntime {
     /// <summary>按游戏刻累计半秒实物流量，避免逐帧整数结算让窗口速率跳动。</summary>
     private const int FlowSampleInterval = 30;
+    private const int FoodRateSampleWindowCount = 4;
 
     /// <summary>所有需要流动的输入共享入口带速；积压多的物品获得更多额度，不按物品重复计算整带能力。</summary>
     /// <returns>主料已推进且能共同配对的完整轮数；是否允许反应由调用方检查。</returns>
@@ -83,7 +84,7 @@ public static partial class AdvancedFractionatorRuntime {
         return moved;
     }
 
-    /// <summary>公布同一时间窗口内的主料实物流量与配对轮速率；只统计运行器实际搬出的物品。</summary>
+    /// <summary>每半秒公布实际主料流量、配对轮数和采样后的食物消耗速率。</summary>
     private static void UpdateFlowRates(AdvancedFractionatorState state, WorldviewRecipe recipe, int rounds) {
         state.FlowSampleRounds += rounds;
         if (++state.FlowSampleTicks < FlowSampleInterval) { return; }
@@ -91,6 +92,7 @@ public static partial class AdvancedFractionatorRuntime {
         double processingRate = state.FlowSampleRounds * scale;
         state.SnapshotDirty |= state.ProcessingRate != processingRate;
         state.ProcessingRate = processingRate;
+        UpdateFoodConsumptionRate(state, scale);
         if (recipe != null) {
             foreach (WorldviewRecipeInput input in recipe.InputArray) {
                 if (input.ConsumeProbability < 0.9999f) { continue; }
@@ -104,6 +106,24 @@ public static partial class AdvancedFractionatorRuntime {
         state.FlowSampleTicks = state.FlowSampleRounds = 0;
     }
 
+    private static void UpdateFoodConsumptionRate(AdvancedFractionatorState state, double scale) {
+        state.FoodRateSampleCount = Math.Min(FoodRateSampleWindowCount, state.FoodRateSampleCount + 1);
+        if (state.FlowSampleFoodItems > 0d) { state.FoodRateSamples ??= new double[FoodRateSampleWindowCount]; }
+
+        double total = 0d;
+        double[] samples = state.FoodRateSamples;
+        if (samples != null) {
+            // 保留最近约两秒的实耗，低速反应的单次成功能覆盖主机按秒发送快照的间隔。
+            samples[state.FoodRateSampleIndex] = state.FlowSampleFoodItems;
+            state.FoodRateSampleIndex = (state.FoodRateSampleIndex + 1) % samples.Length;
+            foreach (double sample in samples) { total += sample; }
+        }
+        double rate = total * scale / state.FoodRateSampleCount;
+        state.SnapshotDirty |= state.FoodConsumptionRate != rate;
+        state.FoodConsumptionRate = rate;
+        state.FlowSampleFoodItems = 0d;
+    }
+
     /// <summary>换配方或恢复快照前清除推进与采样，不改动任何实物缓存。</summary>
     private static void ResetInputFlow(AdvancedFractionatorState state) {
         state.InputProgress.Clear();
@@ -111,6 +131,9 @@ public static partial class AdvancedFractionatorRuntime {
         state.InputFlowCounts.Clear();
         state.ProcessingRate = 0d;
         state.FlowSampleTicks = state.FlowSampleRounds = 0;
+        state.FoodConsumptionRate = state.FlowSampleFoodItems = 0d;
+        state.FoodRateSampleIndex = state.FoodRateSampleCount = 0;
+        if (state.FoodRateSamples != null) { Array.Clear(state.FoodRateSamples, 0, state.FoodRateSamples.Length); }
         state.FlowOutputCredit = 0d;
     }
 }
