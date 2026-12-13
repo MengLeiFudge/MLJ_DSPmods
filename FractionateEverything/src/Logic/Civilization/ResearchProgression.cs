@@ -45,6 +45,9 @@ public static partial class ResearchManager {
     /// <summary>最近三个完整分钟的有效源点献祭速率，单位为份/分钟。</summary>
     public static double EffectiveMemoryOffering => Volatile.Read(ref effectiveMemoryOffering);
 
+    /// <summary>最近三个完整分钟内按遗物折算的源点投入总数。</summary>
+    public static decimal RecentMemoryOfferingTotal { get { lock (Sync) { return SumRecentMemoryOfferingsUnsafe(); } } }
+
     /// <summary>当前源点献祭成功率增益档位，范围0～15。</summary>
     public static int MemoryBoostTier => Math.Min(15, (int)Math.Round(MemorySuccessBoost / 0.05f));
 
@@ -212,9 +215,11 @@ public static partial class ResearchManager {
         RecentMinuteOfferings[0] = count;
     }
 
+    private static decimal SumRecentMemoryOfferingsUnsafe() =>
+        (decimal)RecentMinuteOfferings[0] + RecentMinuteOfferings[1] + RecentMinuteOfferings[2];
+
     private static void UpdateMemoryOfferingUnsafe() {
-        double avg3 = ((double)RecentMinuteOfferings[0] + RecentMinuteOfferings[1] + RecentMinuteOfferings[2]) / 3d;
-        double effective = Math.Max(RecentMinuteOfferings[0], avg3);
+        double effective = (double)SumRecentMemoryOfferingsUnsafe() / RecentMinuteOfferings.Length;
         Volatile.Write(ref effectiveMemoryOffering, effective);
         Volatile.Write(ref memoryBoost, (float)Math.Min(0.75d, 0.05d * Math.Floor(Math.Sqrt(effective))));
     }
@@ -281,10 +286,10 @@ public static partial class ResearchManager {
         RestoreOfferingFromBoostUnsafe();
     }
 
-    /// <summary>旧档仅保存增益，按当前档位的最低速率补入最近一条记录。</summary>
+    /// <summary>缺少分钟记录时，将档位最低速率补入三槽，保持已保存的档位。</summary>
     private static void RestoreOfferingFromBoostUnsafe() {
         int tier = MemoryBoostTier;
-        RecentMinuteOfferings[0] = (long)tier * tier;
+        RecentMinuteOfferings[0] = RecentMinuteOfferings[1] = RecentMinuteOfferings[2] = (long)tier * tier;
         UpdateMemoryOfferingUnsafe();
     }
 

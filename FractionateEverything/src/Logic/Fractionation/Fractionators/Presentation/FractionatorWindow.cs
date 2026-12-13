@@ -760,6 +760,8 @@ public static partial class FractionatorWindow {
     private static void UpdateAdvancedStateText(AdvancedTowerStatus status) {
         renderedAnalysisState = null;
         string text = status switch {
+            AdvancedTowerStatus.MissingMatrix => "FE.Advanced.Starved",
+            AdvancedTowerStatus.Hibernating => "FE.Advanced.Hibernating",
             AdvancedTowerStatus.AwaitingRecipe => "等待配方",
             AdvancedTowerStatus.MissingInput => "缺少原材料",
             AdvancedTowerStatus.FlowOutputBlocked => "FE.Advanced.FlowOutputBlocked",
@@ -769,7 +771,8 @@ public static partial class FractionatorWindow {
         modWindow.stateText.text = text.Translate();
         modWindow.stateText.color = status == AdvancedTowerStatus.Running
             ? modWindow.workNormalColor
-            : status == AdvancedTowerStatus.AwaitingRecipe ? modWindow.idleColor : modWindow.workStoppedColor;
+            : status is AdvancedTowerStatus.AwaitingRecipe or AdvancedTowerStatus.Hibernating
+                ? modWindow.idleColor : modWindow.workStoppedColor;
     }
 
     private static void DoModWindowUpdate(UIFractionatorWindow src) {
@@ -817,7 +820,7 @@ public static partial class FractionatorWindow {
         if (advanced) {
             CaptureAdvancedRenderState(advancedState);
             WorldviewRecipe advancedRecipe = RecipeManager.GetRecipe(advancedRenderState.SelectedRecipeId);
-            AdvancedTowerStatus status = AdvancedFractionatorRuntime.GetProcessingStatus(advancedRenderState);
+            AdvancedTowerStatus status = AdvancedFractionatorRuntime.GetOperatingStatus(advancedRenderState);
             UpdateAdvancedControls(src, advanced, advancedRenderState.SelectedRecipeId);
             UpdateAdvancedPowerDisplay(src, advancedRenderState.DigestingEnergy > 0d, status);
             UpdateAdvancedStateText(status);

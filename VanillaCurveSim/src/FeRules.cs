@@ -11,9 +11,13 @@ internal static class FeRules {
     internal static readonly int[] StageMemoryBudgets = [10, 40, 120, 300, 600, 1200];
     internal static readonly int[] MatrixMemoryBudgets = [100, 60, 40, 25, 15, 10];
     private static readonly double[] IncBonus = [0, 0.125, 0.2, 0.225, 0.25, 0.275, 0.3, 0.325, 0.35, 0.375, 0.4];
+    internal const double BaseMetabolismEnergyPerSecond = 30d * 0.08d / 20d;
+    internal const int OfferingWindowMinutes = 3;
+    internal const int LegendaryOfferingThreshold = 50;
 
     internal static int Roll(ref uint seed, double expected) => expected <= 0 ? 0 : (int)(expected + GetRandDouble(ref seed));
-    internal static float MemoryBoost(long memory) => (float)Math.Min(0.75, 0.05 * Math.Floor(Math.Sqrt(memory)));
+    internal static float MemoryBoost(double effectiveMemory) =>
+        (float)Math.Min(0.75d, 0.05d * Math.Floor(Math.Sqrt(effectiveMemory)));
 
     internal static (double energy, float speed) Food(FeDataSet data, FeScenarioConfig scenario) {
         double ratio = data.Values[scenario.FoodItemId] / data.Values[6001];

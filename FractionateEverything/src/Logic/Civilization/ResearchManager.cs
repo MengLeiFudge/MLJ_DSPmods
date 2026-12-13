@@ -145,6 +145,16 @@ public static partial class ResearchManager {
     /// <summary>高级转化塔特质内容 ID。</summary>
     public const string AdvancedConversionTraitId = "trait:advanced-conversion";
 
+    /// <summary>为文明寻踪读取同一结算时点的档位、速率及投入。</summary>
+    public static (int Tier, float Boost, decimal RecentTotal, double EffectiveRate, long CurrentOffering,
+        int NextTierRate, int NextTierTotal) GetMemoryOfferingSnapshot() {
+        lock (Sync) {
+            int next = NextMemoryTierRequirement;
+            return (MemoryBoostTier, memoryBoost, SumRecentMemoryOfferingsUnsafe(), effectiveMemoryOffering,
+                minuteMemoryCount, next, next * RecentMinuteOfferings.Length);
+        }
+    }
+
     private static readonly object Sync = new();
     private static ResearchCatalog catalog = ResearchCatalog.Empty;
     private static IReadOnlyDictionary<string, ResearchContentDefinition> ContentDefinitions => catalog.Definitions;

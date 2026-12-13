@@ -11,19 +11,19 @@ public static partial class AdvancedFractionatorRuntime {
 
     /// <summary>所有需要流动的输入共享入口带速；积压多的物品获得更多额度，不按物品重复计算整带能力。</summary>
     /// <returns>主料已推进且能共同配对的完整轮数；是否允许反应由调用方检查。</returns>
-    private static int AdvanceInputFlows(AdvancedFractionatorState state, WorldviewRecipe recipe, double speed,
+    private static int AdvanceInputFlows(AdvancedFractionatorState state, WorldviewRecipe recipe, bool fed,
         double cargoRate, bool passthrough) {
         if (state.Inputs.Count == 0) { return 0; }
         double demand = 0d;
         foreach (var pair in state.Inputs) {
             if (pair.Value <= 0 || GetCount(state.FlowOutputs, pair.Key) >= OutputCapacity) { continue; }
-            double factor = GetInputFlowFactor(recipe, pair.Key, speed, passthrough);
+            double factor = GetInputFlowFactor(recipe, pair.Key, fed, passthrough);
             demand += GetInputCargo(state, pair.Key, pair.Value) * factor;
         }
         double scale = demand > 0d ? Math.Min(1d, cargoRate / demand) : 0d;
         foreach (var pair in state.Inputs) {
             if (pair.Value <= 0 || GetCount(state.FlowOutputs, pair.Key) >= OutputCapacity) { continue; }
-            double factor = GetInputFlowFactor(recipe, pair.Key, speed, passthrough);
+            double factor = GetInputFlowFactor(recipe, pair.Key, fed, passthrough);
             if (factor <= 0d) { continue; }
             state.InputProgress.TryGetValue(pair.Key, out double previous);
             // 真实货物数乘平均堆叠等于件数；先分摊货物额度，再推进现有实物。
@@ -33,7 +33,7 @@ public static partial class AdvancedFractionatorRuntime {
             }
         }
         int rounds = int.MaxValue;
-        if (recipe != null && !passthrough) {
+        if (fed && recipe != null && !passthrough) {
             foreach (WorldviewRecipeInput input in recipe.InputArray) {
                 if (input.ConsumeProbability < 0.9999f) { continue; }
                 state.InputProgress.TryGetValue(input.ItemId, out double progress);
@@ -43,10 +43,10 @@ public static partial class AdvancedFractionatorRuntime {
         return rounds == int.MaxValue ? 0 : rounds;
     }
 
-    /// <summary>旧输入与产物堵塞时按直通速度排空；正常辅料留在缓存，不占主料推进额度。</summary>
-    private static double GetInputFlowFactor(WorldviewRecipe recipe, int itemId, double speed, bool passthrough) {
-        if (passthrough || recipe == null || !recipe.TryGetInput(itemId, out WorldviewRecipeInput input)) { return 1d; }
-        return input.ConsumeProbability >= 0.9999f ? speed : 0d;
+    /// <summary>旧输入照常排空。断粮时保留当前配方库存及其已推进进度。</summary>
+    private static double GetInputFlowFactor(WorldviewRecipe recipe, int itemId, bool fed, bool passthrough) {
+        if (recipe == null || !recipe.TryGetInput(itemId, out WorldviewRecipeInput input)) { return 1d; }
+        return fed && (passthrough || input.ConsumeProbability >= 0.9999f) ? 1d : 0d;
     }
 
     /// <summary>侧面输入带提供全塔共享的货物/秒上限；无输入带时允许手工库存按单带能力排空。</summary>
@@ -58,14 +58,14 @@ public static partial class AdvancedFractionatorRuntime {
     }
 
     /// <summary>未配对的已推进物原样侧流；正常主料留一轮储备，旧输入和堵塞直通不留储备。</summary>
-    private static bool DrainUnpairedInputs(AdvancedFractionatorState state, WorldviewRecipe recipe, bool passthrough) {
+    private static bool DrainUnpairedInputs(AdvancedFractionatorState state, WorldviewRecipe recipe, bool fed, bool passthrough) {
         if (state.Inputs.Count == 0) { return false; }
         bool moved = false;
         var pending = state.UnprocessedInputIds;
         pending.Clear();
         foreach (var pair in state.Inputs) {
             if (pair.Value > 0 && GetCount(state.FlowOutputs, pair.Key) < OutputCapacity
-                && GetInputFlowFactor(recipe, pair.Key, 1d, passthrough) > 0d) { pending.Add(pair.Key); }
+                && GetInputFlowFactor(recipe, pair.Key, fed, passthrough) > 0d) { pending.Add(pair.Key); }
         }
         foreach (int itemId in pending) {
             WorldviewRecipeInput input = null;

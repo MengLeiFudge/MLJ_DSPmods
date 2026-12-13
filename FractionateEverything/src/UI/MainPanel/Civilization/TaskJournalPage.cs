@@ -128,18 +128,16 @@ public sealed class TaskJournalPage(bool civilization) : CardBrowserPage {
     }
 
     private static PageCard CreateMemoryOfferingCard() {
-        int tier = ResearchManager.MemoryBoostTier;
-        int next = ResearchManager.NextMemoryTierRequirement;
-        double effective = ResearchManager.EffectiveMemoryOffering;
-        string nextTier = next == 0 ? "FE.Tasks.MemoryOfferingMax".Translate()
-            : string.Format("FE.Tasks.MemoryOfferingNextTier".Translate(), next);
+        var offering = ResearchManager.GetMemoryOfferingSnapshot();
+        string nextTier = offering.NextTierRate == 0 ? "FE.Tasks.MemoryOfferingMax".Translate()
+            : string.Format("FE.Tasks.MemoryOfferingNextTier".Translate(), offering.NextTierRate, offering.NextTierTotal);
         return new PageCard {
             Key = "memory-offering", ItemId = IFE记忆源点,
             Title = "FE.Tasks.MemoryOfferingTitle".Translate(),
-            Status = string.Format("FE.Tasks.MemoryOfferingStatus".Translate(), tier, ResearchManager.MemorySuccessBoost),
-            Detail = string.Format("FE.Tasks.MemoryOfferingDetail".Translate(), effective, ResearchManager.CurrentMemoryOffering,
-                nextTier, ResearchManager.LegendaryOfferingThreshold),
-            Progress = next == 0 ? 1f : (float)Math.Min(1d, effective / next),
+            Status = string.Format("FE.Tasks.MemoryOfferingStatus".Translate(), offering.Tier, offering.Boost),
+            Detail = string.Format("FE.Tasks.MemoryOfferingDetail".Translate(), offering.RecentTotal,
+                offering.EffectiveRate, offering.CurrentOffering, nextTier, ResearchManager.LegendaryOfferingThreshold),
+            Progress = offering.NextTierRate == 0 ? 1f : (float)Math.Min(1d, offering.EffectiveRate / offering.NextTierRate),
         };
     }
 }

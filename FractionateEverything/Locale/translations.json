@@ -776,6 +776,20 @@
     "1031": "Versorgung",
     "1041": "供給中"
   },
+  "FE.Advanced.Starved": {
+    "enUS": "Starved · damage ongoing",
+    "zhCN": "饥饿停产 · 持续损伤",
+    "frFR": "À l’arrêt · dégâts de famine",
+    "1031": "Stillstand · Hungerschaden",
+    "1041": "飢餓で停止・耐久低下"
+  },
+  "FE.Advanced.Hibernating": {
+    "enUS": "Hibernating · production paused",
+    "zhCN": "休眠停机",
+    "frFR": "Production en sommeil",
+    "1031": "Ruhezustand · Produktion pausiert",
+    "1041": "休眠中・生産停止"
+  },
   "FE.Advanced.FlowOutputBlocked": {
     "enUS": "Flow output blocked",
     "zhCN": "流动输出堵塞",
@@ -798,11 +812,11 @@
     "1041": "供給"
   },
   "FE.Advanced.FoodRates": {
-    "enUS": "Est. food {0:0.##}/min\nFood in working mix {1:P1}",
-    "zhCN": "预计耗 {0:0.##}/分\n工作占比 {1:P1}",
-    "frFR": "Aliment prévu {0:0.##}/min\nPart en activité {1:P1}",
-    "1031": "Nahrung ca. {0:0.##}/min\nArbeitsanteil {1:P1}",
-    "1041": "推定消費 {0:0.##}/分\n稼働時の食料比率 {1:P1}"
+    "enUS": "Food consumed {0:0.##}/min\nFood share for successful inputs {1:P1}",
+    "zhCN": "实耗 {0:0.##}/分\n成功主料耗能的食物占比 {1:P1}",
+    "frFR": "Nourriture consommée {0:0.##}/min\nPart de nourriture pour les intrants transformés {1:P1}",
+    "1031": "Nahrungsverbrauch {0:0.##}/Min.\nNahrungsanteil für umgesetzte Hauptzutaten {1:P1}",
+    "1041": "実消費 {0:0.##}/分\n主原料の反応成功分に対する食料比率 {1:P1}"
   },
   "FE.Encyclopedia.Title": {
     "zhCN": "使用指南",
@@ -889,18 +903,18 @@
     "1041": "最初の遺物を回収した後、電磁マトリックスを研究すると通常鉱物の複製が復元される。基礎鉱物塔に電力を供給し、側面から鉱物を投入して反対側の出力を入力へ戻す。産物は正面から出る。\n\n最初のマトリックスを生産すると高度な塔の培養が可能になる。主線から最初の相互作用塔と原胚を得られ、探索でさらに原胚を補給できる。"
   },
   "FE.Encyclopedia.Memory": {
-    "enUS": "For an early automated supply, feed surplus matrices into a powered analysis tower. Only 8% is processed on each pass. Expansion takes priority; processed matrices left over may produce Memory, with higher tiers yielding more. Unprocessed matrices flow back with proliferator points.\n\nLater, the thousand-tower story opens tower offerings. Towers without pending research are processed at 8%, and 2% of those produce one Memory. Memory first restores available stage records with a 2% success chance and no destruction. Once all available stages are restored and offerings are unlocked, only the 8% actually consumed contributes to the next minute's success bonus. A complete minute offering at least 50 Memory also restores one available legendary recipe.\n\nMemory used in production remains separate.",
-    "zhCN": "早期可将过量矩阵持续送入有电的解析塔，每次经过只处理8%。被处理件数先用于扩容，剩余部分可能凝结源点，矩阵档位越高产率越高；未处理矩阵保留增产点侧流。\n\n中后期千塔主线开放塔体献祭，无待解析内容的塔体每次经过处理8%，被处理件数的2%产出1源点。源点先以2%成功率恢复当前阶段资料，无损毁；已开放阶段全部恢复且献祭开放后，只有实际吃掉的8%计入本分钟，为下一分钟提供成功率增益。完整一分钟实际献祭至少50源点，还会恢复一项当前阶段的传说配方。\n\n生产配方使用的源点与献祭供料分开。",
-    "frFR": "Pour automatiser l’approvisionnement initial, introduisez vos matrices excédentaires dans une tour d’analyse alimentée. Seuls 8 % sont traités à chaque passage. L’extension est prioritaire ; les matrices traitées restantes peuvent produire de la Mémoire, avec un meilleur rendement aux paliers supérieurs. Les matrices non traitées ressortent avec leurs points de prolifération.\n\nPlus tard, l’histoire des mille tours permet de sacrifier des tours. Celles qui n’ont plus d’analyse en attente sont traitées à 8 %, et 2 % des unités traitées produisent une Mémoire. La Mémoire restaure d’abord les archives des étapes disponibles avec 2 % de réussite et aucune destruction. Une fois ces étapes restaurées et les offrandes débloquées, seuls les 8 % réellement consommés contribuent au bonus de réussite de la minute suivante. Une minute complète avec au moins 50 Mémoires sacrifiées restaure aussi une recette légendaire disponible.\n\nLa Mémoire utilisée en production reste séparée des offrandes.",
-    "1031": "Für eine frühe automatische Versorgung führe überschüssige Matrizen einem Analyseturm mit Strom zu. Pro Durchlauf werden 8 % verarbeitet. Die Erweiterung hat Vorrang; übrige verarbeitete Matrizen können Erinnerungen erzeugen, höhere Stufen mit höherem Ertrag. Unverarbeitete Matrizen fließen mit ihren Proliferatorpunkten zurück.\n\nSpäter schaltet die Tausend-Türme-Handlung Turmopfer frei. Türme ohne ausstehende Analyse werden zu 8 % verarbeitet; 2 % davon ergeben eine Erinnerung. Erinnerungen stellen zunächst verfügbare Stufenaufzeichnungen mit 2 % Erfolg und ohne Zerstörung wieder her. Sind alle verfügbaren Stufen wiederhergestellt und Opfer freigeschaltet, tragen nur die tatsächlich verbrauchten 8 % zum Erfolgsbonus der nächsten Minute bei. Eine vollständige Minute mit mindestens 50 geopferten Erinnerungen stellt zudem ein verfügbares legendäres Rezept wieder her.\n\nErinnerungen für Produktionsrezepte bleiben von Opfergaben getrennt.",
-    "1041": "序盤は余剰マトリックスを通電した解析塔へ送り続けることで、記憶コアを自動供給できる。各通過で処理されるのは8%。拡張が優先され、残りの処理済みマトリックスから記憶コアが生成されることがある。高い段階ほど生成率が高い。未処理のものは増産剤ポイントを保って側面へ戻る。\n\n中盤以降、千塔の主線で塔の献祭が開放される。解析待ち内容のない塔は8%の確率で処理され、その2%が記憶コア1個になる。記憶コアはまず成功率2%、破損なしで現在利用可能な段階の記録を復元する。利用可能な段階をすべて復元し、献祭が開放された後は、実際に消費された8%だけが次の1分間の成功率ボーナスに寄与する。完全な1分間に記憶コアを50個以上献祭すると、利用可能な伝説のレシピも1件復元される。\n\n生産レシピで使う記憶コアは献祭用とは別に扱われる。"
+    "enUS": "For an early automated supply, feed surplus matrices into a powered analysis tower. Only 8% is processed on each pass. Expansion takes priority; processed matrices left over may produce Memory, with higher tiers yielding more. Unprocessed matrices flow back with proliferator points.\n\nAfter claiming Surplus Life and decoding all three advanced towers across the staged decoding slots, the Advanced Interaction Tower unlocks Tri-Tower Convergence to condense Memory at scale. Memory first restores available stage records with a 2% success chance and no destruction. Once all available stages are restored and offerings are unlocked, the 8% actually consumed counts toward the offering. Each minute ends with a new success bonus based on the average effective offering over the last three complete minutes. Legendary insight requires an average of at least 50 Memory per minute and an offering in the minute that just ended.\n\nMemory used in production remains separate.",
+    "zhCN": "早期可将过量矩阵持续送入有电的解析塔，每次经过只处理8%。被处理件数先用于扩容，剩余部分可能凝结源点，矩阵档位越高产率越高；未处理矩阵保留增产点侧流。\n\n回收《过剩的生命》并分阶段破译全部三种高级塔后，高级交互塔会开放“三塔归源”批量凝结源点。源点先以2%成功率恢复当前阶段资料，无损毁；已开放阶段全部恢复且献祭开放后，每次经过实际消耗的8%计入献祭。每分钟结束时，按最近三个完整分钟的有效投入均值更新成功率增益。均值达到每分钟50份且刚结束的分钟有投入时，可触发一次传说领悟。\n\n生产配方使用的源点与献祭供料分开。",
+    "frFR": "Pour automatiser l’approvisionnement initial, introduisez vos matrices excédentaires dans une tour d’analyse alimentée. Seuls 8 % sont traités à chaque passage. L’extension est prioritaire ; les matrices traitées restantes peuvent produire de la Mémoire, avec un meilleur rendement aux paliers supérieurs. Les matrices non traitées ressortent avec leurs points de prolifération.\n\nAprès avoir récupéré Vie excédentaire et décodé les trois tours avancées via les emplacements par palier, la tour d’interaction avancée débloque la Convergence des trois tours pour condenser la Mémoire en masse. La Mémoire restaure d’abord les archives des étapes disponibles avec 2 % de réussite et aucune destruction. Une fois ces étapes restaurées et les offrandes débloquées, les 8 % réellement consommés comptent comme offrandes. À la fin de chaque minute, la moyenne des offrandes effectives des trois dernières minutes complètes fixe le bonus de réussite. Une moyenne d’au moins 50 Mémoires par minute et une offrande durant la minute écoulée permettent une révélation légendaire.\n\nLa Mémoire utilisée en production reste séparée des offrandes.",
+    "1031": "Für eine frühe automatische Versorgung führe überschüssige Matrizen einem Analyseturm mit Strom zu. Pro Durchlauf werden 8 % verarbeitet. Die Erweiterung hat Vorrang; übrige verarbeitete Matrizen können Erinnerungen erzeugen, höhere Stufen mit höherem Ertrag. Unverarbeitete Matrizen fließen mit ihren Proliferatorpunkten zurück.\n\nNach dem Abschluss von Überschüssiges Leben und dem Dekodieren aller drei verbesserten Türme über die stufenweisen Plätze schaltet der verbesserte Interaktionsturm die Drei-Turm-Konvergenz zur massenhaften Erinnerungserzeugung frei. Erinnerungen stellen zunächst verfügbare Stufenaufzeichnungen mit 2 % Erfolg und ohne Zerstörung wieder her. Sind alle verfügbaren Stufen wiederhergestellt und Opfer freigeschaltet, zählen die tatsächlich verbrauchten 8 % als Opfergabe. Am Ende jeder Minute bestimmt der Durchschnitt der wirksamen Opfergaben der letzten drei vollen Minuten den Erfolgsbonus. Für eine legendäre Erkenntnis sind durchschnittlich mindestens 50 Erinnerungen pro Minute und ein Opfer in der gerade beendeten Minute nötig.\n\nErinnerungen für Produktionsrezepte bleiben von Opfergaben getrennt.",
+    "1041": "序盤は余剰マトリックスを通電した解析塔へ送り続けることで、記憶コアを自動供給できる。各通過で処理されるのは8%。拡張が優先され、残りの処理済みマトリックスから記憶コアが生成されることがある。高い段階ほど生成率が高い。未処理のものは増産剤ポイントを保って側面へ戻る。\n\n《余剰の生命》を回収し、段階別の解読枠で3種の上級塔すべてを解読すると、上級相互作用塔で「三塔帰源」が解放され、記憶コアを量産できる。記憶コアはまず成功率2%、破損なしで現在利用可能な段階の記録を復元する。利用可能な段階をすべて復元し、献祭が開放された後は、実際に消費された8%が奉納に数えられる。1分が終わるたびに、直近3分間の有効投入の平均で成功率ボーナスが更新される。平均が毎分50個以上で、直前の1分間に投入があれば、伝説のひらめきが発生する。\n\n生産レシピで使う記憶コアは献祭用とは別に扱われる。"
   },
   "FE.Encyclopedia.Legendary": {
-    "enUS": "Embryo breeding and Memory reconstruction are legendary recipes. At the required matrix stage, restore them through advanced relic pages or a complete minute offering at least 50 Memory.\n\nPages first restore the three guide fragments, then one available legendary recipe. Offerings restore at most one recipe per complete minute. Unlocked recipes are retained.",
-    "zhCN": "反向繁育与源点重构属于传说配方。达到对应矩阵阶段后，通过高级遗迹残页，或完整一分钟至少50源点的献祭恢复。\n\n残页先补全三份使用指南记录，再恢复当前可用的一项传说配方。献祭每个完整分钟最多恢复一项，已解锁内容永久保留。",
-    "frFR": "La reproduction des embryons et la reconstruction par Mémoire sont des recettes légendaires. Au palier matriciel requis, restaurez-les avec des pages de reliques avancées ou une minute complète d’offrandes d’au moins 50 Mémoires.\n\nLes pages restaurent d’abord les trois fragments du guide, puis une recette légendaire disponible. Les offrandes restaurent au maximum une recette par minute complète. Les recettes débloquées sont conservées.",
-    "1031": "Embryonenvermehrung und Rekonstruktion mit Erinnerungen sind legendäre Rezepte. Auf der erforderlichen Matrixstufe lassen sie sich mit Seiten fortgeschrittener Relikte oder einer vollständigen Minute mit mindestens 50 geopferten Erinnerungen wiederherstellen.\n\nSeiten ergänzen zuerst die drei Fragmente der Anleitung und danach ein verfügbares legendäres Rezept. Opfer stellen höchstens ein Rezept pro vollständiger Minute wieder her. Freigeschaltete Rezepte bleiben erhalten.",
-    "1041": "原胚の逆繁殖と記憶コアによる再構築は伝説のレシピに属する。必要なマトリックス段階に達した後、高度な遺跡のページ、または完全な1分間に記憶コア50個以上の献祭で復元できる。\n\nページはまず利用ガイドの3つの記録を補い、その後に現在利用可能な伝説のレシピを1件復元する。献祭では完全な1分間につき最大1件。解放したレシピは永久に保持される。"
+    "enUS": "At the required matrix stage, relic pages or Memory offerings can restore Memory reconstruction recipes. Embryo breeding is unlocked by decoding the corresponding advanced tower.\n\nRelic pages restore the three guide fragments first. Offerings can restore one available entry per minute when the last three complete minutes average at least 50 Memory and the minute that just ended had an offering.",
+    "zhCN": "达到对应矩阵阶段后，遗迹残页或源点献祭可以恢复源点重构配方。反向繁育由对应高级塔的破译解锁。\n\n遗迹残页先补全三份使用指南。最近三个完整分钟的有效献祭平均达到每分钟50份，且刚结束的分钟有投入时，可恢复一项当前可用记录。",
+    "frFR": "Au palier matriciel requis, les pages des reliques ou les offrandes de Mémoire restaurent les recettes de reconstruction par Mémoire. La reproduction inverse des embryons se débloque en décodant la tour avancée correspondante.\n\nLes pages restaurent d’abord les trois fragments du guide. Les offrandes peuvent restaurer une entrée disponible par minute si la moyenne des trois dernières minutes complètes atteint 50 Mémoires par minute et que la minute écoulée contenait une offrande.",
+    "1031": "Auf der erforderlichen Matrixstufe können Reliktseiten oder Erinnerungsopfer Rezepte zur Erinnerungsrekonstruktion wiederherstellen. Die Rückzucht von Embryonen wird durch das Dekodieren des jeweiligen verbesserten Turms freigeschaltet.\n\nReliktseiten ergänzen zuerst die drei Fragmente der Anleitung. Opfergaben können pro Minute einen verfügbaren Eintrag wiederherstellen, sobald die letzten drei vollen Minuten im Schnitt mindestens 50 Erinnerungen pro Minute ergeben und in der gerade beendeten Minute eine Opfergabe vorliegt.",
+    "1041": "必要なマトリックス段階に達すると、遺跡のページや記憶コアの奉納で再構築レシピを復元できる。原胚の逆繁殖は対応する上級塔を解読すると解放される。\n\n遺跡のページはまず利用ガイドの3つの記録を補う。直近3分間の有効投入が平均で毎分50個以上あり、直前の1分間にも投入があれば、利用可能な記録を1件復元できる。"
   },
   "FE.Research.CommonRecovered": {
     "enUS": "Matrix research restored: {0}",
@@ -1246,11 +1260,11 @@
     "1041": "彼らはまだ生きている"
   },
   "它们还活着前字": {
-    "enUS": "These towers did not connect to the power grid. Icarus thought them broken until a matrix slipped inside and the cracks in their shells began to close.\n\nThey had not been waiting for electricity.\n\nThey were hungry. Even when production stops, these new companions need a matrix belt that never runs dry.",
-    "zhCN": "这次找到的塔没有接入电网。伊卡洛斯原以为它们已经坏了，直到一枚矩阵滑进塔内，外壳上的裂纹开始缓缓合拢。\n\n原来它们等待的不是电力。\n\n它们饿了。哪怕生产暂时停下，也该为这些新伙伴留下一条不断供的矩阵传送带。",
-    "frFR": "Ces tours ne se raccordaient pas au réseau. Icarus les croyait brisées, jusqu'à ce qu'une matrice glisse à l'intérieur et que leurs fissures commencent à se refermer.\n\nElles n'attendaient pas d'électricité.\n\nElles avaient faim. Même à l'arrêt, ces nouveaux compagnons ont besoin d'un convoyeur de matrices toujours alimenté.",
-    "1031": "Diese Türme ließen sich nicht ans Stromnetz anschließen. Icarus hielt sie für kaputt, bis eine Matrix hineinrutschte und die Risse in ihren Hüllen sich schlossen.\n\nSie hatten nicht auf Strom gewartet.\n\nSie waren hungrig. Auch bei stillstehender Produktion brauchen diese neuen Gefährten eine ununterbrochene Matrixversorgung.",
-    "1041": "この塔は電力網につながらなかった。壊れていると思ったイカロスだったが、一枚のマトリックスが中に滑り込むと、外殻のひびがゆっくり閉じ始めた。\n\n待っていたのは電力ではなかった。\n\n彼らは飢えていたのだ。生産を止めるときも、新たな仲間のためにマトリックスの供給を絶やしてはいけない。"
+    "enUS": "These towers did not connect to the power grid. Icarus thought them broken until a matrix slipped inside and the cracks in their shells began to close.\n\nHe watched one tower consume a little more matrix even while it waited for ingredients. When the food ran out, production stopped at once and the shell began to crack again.",
+    "zhCN": "这次找到的塔没有接入电网。伊卡洛斯原以为它们已经坏了，直到一枚矩阵滑进塔内，外壳上的裂纹开始缓缓合拢。\n\n他发现，塔在等原料时也会慢慢消化矩阵。食物一耗尽，生产立刻停下，外壳又开始开裂。",
+    "frFR": "Ces tours ne se raccordaient pas au réseau. Icarus les croyait brisées, jusqu’à ce qu’une matrice glisse à l’intérieur et que leurs fissures commencent à se refermer.\n\nMême en attendant ses ingrédients, la tour continuait à digérer lentement sa matrice. Quand la nourriture fut épuisée, la production s’arrêta net et la coque se fendilla de nouveau.",
+    "1031": "Diese Türme ließen sich nicht ans Stromnetz anschließen. Icarus hielt sie für kaputt, bis eine Matrix hineinrutschte und sich die Risse in ihren Hüllen schlossen.\n\nAuch beim Warten auf Zutaten verdaute der Turm langsam weiter. Als die Nahrung ausging, stoppte die Produktion sofort und die Hülle bekam wieder Risse.",
+    "1041": "この塔は電力網につながらなかった。壊れていると思ったイカロスだったが、一枚のマトリックスが中に滑り込むと、外殻のひびがゆっくり閉じ始めた。\n\n原料を待つ間も、塔は少しずつマトリックスを消化していた。食料が尽きると生産は即座に止まり、外殻にまたひびが入り始めた。"
   },
   "留下来的光标题": {
     "enUS": "The Light Left Behind",
@@ -1260,11 +1274,11 @@
     "1041": "残された光"
   },
   "留下来的光前字": {
-    "enUS": "When the signal faded, a small glow remained where the towers had answered one another. The records called it Memory. Something that had once flowed through them had not entirely vanished.\n\nFeeding Memory into the Basic Analysis Tower sustains a rolling offering boost for all advanced towers, while each matrix stage from Structure to Gravity opens one decoding slot to decipher an advanced tower's traits and reverse breeding. Once all three lineages are decoded, their combined convergence can condense Memory directly.",
-    "zhCN": "信号平息后，生命塔彼此呼应之处留下了一团微光。记录中把它称作“源点”。那些曾经在塔内流动的东西，似乎还没有完全消失。\n\n将源点持续送入基础解析塔，能通过平滑献祭为全部高级塔提供稳定的成功率加成；同时自结构、信息至引力矩阵阶段，每阶都将释放一个高级塔破译席位，按投入基础解析塔的先后解锁对应特质与反向繁育。当三类高级塔全部破译完毕，便可开启“三塔归源”直接凝结源点。",
-    "frFR": "Quand le signal s'éteignit, une lueur demeura là où les tours s'étaient répondu. Les archives l'appelaient Mémoire. Quelque chose qui avait circulé en elles n'avait pas tout à fait disparu.\n\nAlimenter la tour d'analyse en Mémoire entretient un bonus lissé pour toutes les tours avancées, tandis que les paliers Structure, Information et Gravité ouvrent chacun un emplacement de décodage pour débloquer les traits et l'élevage inverse d'une tour. Une fois les trois lignées décodées, la Convergence des trois tours condense directement la Mémoire.",
-    "1031": "Als das Signal erlosch, blieb dort, wo die Türme einander geantwortet hatten, ein schwaches Licht zurück. Die Aufzeichnungen nannten es Erinnerung.\n\nDas kontinuierliche Einspeisen von Erinnerung in den Basis-Analyseturm speist einen geglätteten Opferbonus für alle fortgeschrittenen Türme. Zugleich öffnen die Matrixstufen Struktur, Information und Gravitation jeweils einen Dekodierplatz für Eigenschaften und Rückzucht. Sind alle drei Linien entschlüsselt, lässt sich Erinnerung über die Drei-Turm-Konvergenz direkt verdichten.",
-    "1041": "信号が静まると、生命塔が呼応し合った跡に小さな光が残った。記録では「記憶コア」と呼ばれている。\n\n記憶コアを基礎解析塔へ継続投入すると、平滑化された奉納ボーナスが全上級塔を強化する。さらに構造・情報・重力の各マトリックス段階で上級塔の解読枠が1つずつ開き、投入した順に特性と逆繁殖が解放される。3種すべてを解読すると「三塔帰源」による記憶コア量産が可能になる。"
+    "enUS": "When the signal faded, a small glow remained where the towers had answered one another. The records called it Memory. Something that had once flowed through them had not entirely vanished.\n\nFeeding Memory into the Basic Analysis Tower boosts the success rate of all advanced towers based on the average offering over the last three complete minutes, while each matrix stage from Structure to Gravity opens one decoding slot to decipher an advanced tower's traits and reverse breeding. Once all three lineages are decoded, their combined convergence can condense Memory directly.",
+    "zhCN": "信号平息后，生命塔彼此呼应之处留下了一团微光。记录中把它称作“源点”。那些曾经在塔内流动的东西，似乎还没有完全消失。\n\n将源点持续送入基础解析塔，能按最近三个完整分钟的平均献祭量提高全部高级塔的成功率；同时自结构、信息至引力矩阵阶段，每阶都将释放一个高级塔破译席位，按投入基础解析塔的先后解锁对应特质与反向繁育。当三类高级塔全部破译完毕，便可开启“三塔归源”直接凝结源点。",
+    "frFR": "Quand le signal s'éteignit, une lueur demeura là où les tours s'étaient répondu. Les archives l'appelaient Mémoire. Quelque chose qui avait circulé en elles n'avait pas tout à fait disparu.\n\nAlimenter la tour d'analyse en Mémoire améliore le taux de réussite de toutes les tours avancées selon la moyenne des offrandes des trois dernières minutes complètes, tandis que les paliers Structure, Information et Gravité ouvrent chacun un emplacement de décodage pour débloquer les traits et l'élevage inverse d'une tour. Une fois les trois lignées décodées, la Convergence des trois tours condense directement la Mémoire.",
+    "1031": "Als das Signal erlosch, blieb dort, wo die Türme einander geantwortet hatten, ein schwaches Licht zurück. Die Aufzeichnungen nannten es Erinnerung.\n\nDas kontinuierliche Einspeisen von Erinnerung in den Basis-Analyseturm erhöht die Erfolgsrate aller fortgeschrittenen Türme anhand der durchschnittlichen Opfergaben der letzten drei vollen Minuten. Zugleich öffnen die Matrixstufen Struktur, Information und Gravitation jeweils einen Dekodierplatz für Eigenschaften und Rückzucht. Sind alle drei Linien entschlüsselt, lässt sich Erinnerung über die Drei-Turm-Konvergenz direkt verdichten.",
+    "1041": "信号が静まると、生命塔が呼応し合った跡に小さな光が残った。記録では「記憶コア」と呼ばれている。\n\n記憶コアを基礎解析塔へ継続投入すると、直近3分間の平均奉納量に応じて全上級塔の成功率が上がる。さらに構造・情報・重力の各マトリックス段階で上級塔の解読枠が1つずつ開き、投入した順に特性と逆繁殖が解放される。3種すべてを解読すると「三塔帰源」による記憶コア量産が可能になる。"
   },
   "遥远的回应标题": {
     "enUS": "An Answer from Afar",
@@ -3353,11 +3367,11 @@
     "1041": "生命塔"
   },
   "FE.UsageGuidePage.Living": {
-    "enUS": "These towers do not use the power grid; matrices are their food. Keep a belt steadily supplying matrices, even when production pauses.\n\nWith enough nourishment, cracks in their shells gradually heal; prolonged hunger weakens them. Construction drones cannot replace feeding.\n\nOpen a tower's window, select an unlocked recipe, and supply its ingredients. If you relocate it, deliberate dismantling returns buffered items; a destroyed tower cannot preserve those supplies.",
-    "zhCN": "这些塔不使用电网，矩阵才是它们的食物。为它们留下一条稳定供给矩阵的传送带，即使暂时停工，也不要立刻断粮。\n\n供养充足时，外壳上的裂纹会逐渐愈合；长期饥饿则会让它们衰弱。建造无人机无法代替供养。\n\n打开塔的窗口，选择一份已解锁配方，再送入所需原料。若需要搬家，主动拆除会返还缓存物品；已经损毁的塔无法保住这些物资。",
-    "frFR": "Ces tours n'utilisent pas le réseau électrique : elles mangent des matrices. Maintenez un convoyeur d'approvisionnement stable, même pendant les pauses de production.\n\nBien nourries, les fissures de leur coque guérissent ; une faim prolongée les affaiblit. Les drones de construction ne remplacent pas la nourriture.\n\nOuvrez la fenêtre d'une tour, choisissez une recette débloquée et apportez ses ingrédients. Un démontage volontaire restitue les objets en tampon ; une tour détruite ne les conserve pas.",
-    "1031": "Diese Türme nutzen kein Stromnetz; Matrizen sind ihre Nahrung. Halte eine stetige Matrixzufuhr aufrecht, auch während Produktionspausen.\n\nBei ausreichender Ernährung heilen Risse in ihrer Hülle; längerer Hunger schwächt sie. Baudrohnen können Nahrung nicht ersetzen.\n\nÖffne das Turmfenster, wähle ein freigeschaltetes Rezept und führe die Zutaten zu. Absichtlicher Abbau gibt gepufferte Gegenstände zurück; ein zerstörter Turm kann diese Vorräte nicht retten.",
-    "1041": "この塔は電力網を使わず、マトリックスを食物とする。生産を一時停止しても、安定した供給用コンベアをすぐには止めないようにしよう。\n\n十分に養えば外殻のひびは徐々に治るが、長く飢えると弱る。建設ドローンは給餌の代わりにはならない。\n\n塔の画面で解放済みレシピを選び、必要な原料を送る。移設のために自分で解体するとバッファのアイテムは返るが、破壊された塔からは取り戻せない。"
+    "enUS": "Advanced towers feed on matrices. They use a little energy even while idle, and each main ingredient consumed in a successful reaction costs extra energy. Higher-tier matrices last longer. A reserve of the matrix being digested helps the tower heal.\n\nWhen food runs out, reactions stop immediately. Matrices can still enter and buffered items can still leave. The tower takes damage and will collapse after six minutes of starvation from full health. Hibernation protection keeps a starving tower safe until feeding resumes. Construction drones can rebuild a destroyed tower with a replacement.\n\nOpen the tower window to select an unlocked recipe. Dismantling the tower returns its stored items.",
+    "zhCN": "高级塔以矩阵为食。即使待机，塔也会消耗少量能量。反应每成功消耗一件主料，还会额外耗能。高阶矩阵续航更长，留有同种备用矩阵可以让塔体逐渐恢复。\n\n食物耗尽时，反应立即停止，矩阵仍能送入，缓存里的货物也能继续排出。满耐久的塔连续饥饿六分钟就会损毁。休眠保护能保住耐久，补回食物即可恢复生产。建造无人机可以用一座新塔重建废墟。\n\n打开塔的窗口可以选择已解锁的配方。主动拆除会返还缓存物品。",
+    "frFR": "Les tours avancées se nourrissent de matrices. Même à l’arrêt, elles dépensent un peu d’énergie. Chaque ingrédient principal consommé par une réaction réussie coûte de l’énergie supplémentaire. Les matrices de niveau supérieur durent plus longtemps. Une réserve du même type aide la tour à se réparer.\n\nQuand la nourriture s’épuise, les réactions s’arrêtent aussitôt. Les matrices peuvent encore entrer et les objets en tampon peuvent sortir. Une tour intacte s’effondre après six minutes sans nourriture. La protection d’hibernation préserve sa durabilité jusqu’au ravitaillement. Les drones de construction peuvent la reconstruire avec une tour neuve.\n\nOuvrez la fenêtre de la tour pour choisir une recette débloquée. Le démontage restitue les objets en tampon.",
+    "1031": "Verbesserte Türme ernähren sich von Matrizen. Auch im Leerlauf verbrauchen sie etwas Energie. Jede bei einer erfolgreichen Reaktion verbrauchte Hauptzutat kostet zusätzliche Energie. Höherstufige Matrizen halten länger. Ein Vorrat derselben Sorte lässt den Turm heilen.\n\nSobald die Nahrung ausgeht, stoppen die Reaktionen. Matrizen können weiter hinein und gepufferte Gegenstände hinaus. Ein unbeschädigter Turm fällt nach sechs Minuten ohne Nahrung aus. Der Ruhezustand schützt seine Haltbarkeit bis zur nächsten Fütterung. Baudrohnen können die Ruine mit einem neuen Turm wiederaufbauen.\n\nWähle im Turmfenster ein freigeschaltetes Rezept. Beim Abbau erhältst du die gepufferten Gegenstände zurück.",
+    "1041": "上級塔はマトリックスを食べる。待機中も少しずつエネルギーを消費し、反応に成功して主原料を1個消費するたびに追加でエネルギーを使う。上位のマトリックスほど長持ちする。消化中と同じ種類の予備があれば、塔は少しずつ回復する。\n\n食料が尽きると反応はすぐに止まる。マトリックスの受け入れとバッファの搬出は続けられる。耐久全快の塔も6分間食料がなければ壊れる。休眠保護があれば、給餌を再開するまで耐久を維持できる。建設ドローンは新しい塔を使って再建できる。\n\n塔の画面で解放済みのレシピを選べる。解体するとバッファのアイテムが戻る。"
   },
   "接通亚空间": {
     "enUS": "Connecting to Subspace",
@@ -3388,11 +3402,11 @@
     "1041": "記憶コア"
   },
   "FE.UsageGuidePage.Memory": {
-    "enUS": "After completing the thousand-tower offering task, surplus living towers can leave their experiences behind. Send them into a basic analysis tower to sometimes condense a Memory; if relevant sample records remain, the tower studies those first.\n\nMemory first restores stage records that have become readable. Once those are complete, further Memory provides advanced towers with a temporary success-rate bonus.\n\nThe bonus updates with each minute's supply. Keep a steady Memory feed to sustain it; Memory used in production recipes remains with its own production lines.",
-    "zhCN": "千塔献祭任务完成后，过剩的生命塔也能把自己的经历留下来。将它们送入基础解析塔，有时会凝结出一份源点；若手头还有对应的样本记录，解析塔会先研究那些记录。\n\n源点先用于拼合已经能够辨认的阶段资料。资料恢复完毕后，继续投入源点，可以让仍在工作的高级塔得到短暂的成功率加成。\n\n加成按每分钟的供给更新。若想维持它，就为解析塔保留一条持续的源点供给；用于生产配方的源点仍由各自产线使用。",
-    "frFR": "Après avoir terminé la mission d’offrande des mille tours, les tours vivantes en surplus peuvent transmettre leur vécu. Envoyées dans une tour d'analyse de base, elles produisent parfois une mémoire ; les éventuelles archives d'échantillons associées sont étudiées en priorité.\n\nLes mémoires restaurent d'abord les archives d'étape devenues lisibles. Ensuite, elles offrent aux tours avancées un bonus temporaire de réussite.\n\nLe bonus est mis à jour selon l'apport de chaque minute. Maintenez une alimentation régulière ; les mémoires destinées aux recettes de production restent utilisées par leurs propres chaînes.",
-    "1031": "Nach Abschluss der Opferaufgabe für tausend Türme können überschüssige lebende Türme ihre Erfahrungen hinterlassen. In einem einfachen Analyseturm entsteht daraus gelegentlich eine Erinnerung; vorhandene zugehörige Probenaufzeichnungen werden zuerst erforscht.\n\nErinnerungen vervollständigen zunächst lesbar gewordene Stufenaufzeichnungen. Danach gewähren weitere Erinnerungen verbesserten Türmen einen vorübergehenden Erfolgsratenbonus.\n\nDer Bonus richtet sich nach der Versorgung jeder Minute. Halte die Zufuhr aufrecht; für Produktionsrezepte bestimmte Erinnerungen bleiben in ihren jeweiligen Anlagen.",
-    "1041": "千塔の献祭任務を完了すると、余った生命塔も、自分の経験を残せる。基礎解析塔に送ると、ときどき記憶コアになる。対応するサンプルの記録が残っていれば、そちらの研究が優先される。\n\n記憶コアはまず、読めるようになった段階資料を復元する。復元が終わると、追加の投入で上級塔に一時的な成功率ボーナスを与えられる。\n\nボーナスは毎分の供給に応じて更新される。維持したければ記憶コアを継続供給しよう。生産レシピ用の記憶コアは、各ラインで引き続き使用される。"
+    "enUS": "After claiming Surplus Life, feed advanced towers into a Basic Analysis Tower within your unlocked decoding slots to unlock their trait chains and reverse breeding. Once all three lineages are decoded, the Advanced Interaction Tower can run Tri-Tower Convergence to produce Memory in volume.\n\nMemory first restores stage records that have become readable. Once those are complete, further Memory provides advanced towers with a temporary success-rate bonus.\n\nEach minute, the bonus updates from the average effective offering over the last three complete minutes. Keep a steady Memory feed to sustain it; Memory used in production recipes remains with its own production lines.",
+    "zhCN": "回收《过剩的生命》后，可在开放的破译席位内将高级塔送入基础解析塔，依次解锁对应特质与反向繁育；集齐三类高级塔破译后，高级交互塔可运行“三塔归源”稳定量产源点。\n\n源点先用于拼合已经能够辨认的阶段资料。资料恢复完毕后，继续投入源点，可以让仍在工作的高级塔得到短暂的成功率加成。\n\n每分钟结束时，按最近三个完整分钟的有效投入均值更新加成。若想维持它，就为解析塔保留一条持续的源点供给；用于生产配方的源点仍由各自产线使用。",
+    "frFR": "Après avoir récupéré Vie excédentaire, envoyez des tours avancées dans une tour d’analyse de base selon vos emplacements ouverts pour débloquer leurs traits et leur reproduction inverse. Une fois les trois lignées décodées, la tour d’interaction avancée peut exécuter la Convergence des trois tours pour produire de la Mémoire en masse.\n\nLes mémoires restaurent d'abord les archives d'étape devenues lisibles. Ensuite, elles offrent aux tours avancées un bonus temporaire de réussite.\n\nChaque minute, le bonus est recalculé à partir de la moyenne des offrandes effectives des trois dernières minutes complètes. Maintenez une alimentation régulière ; les mémoires destinées aux recettes de production restent utilisées par leurs propres chaînes.",
+    "1031": "Nach dem Abschluss von Überschüssiges Leben kannst du verbesserte Türme innerhalb deiner geöffneten Dekodierplätze in einen einfachen Analyseturm leiten, um ihre Eigenschaften und Rückzucht freizuschalten. Sind alle drei Linien dekodiert, erzeugt der verbesserte Interaktionsturm über die Drei-Turm-Konvergenz Erinnerungen in großer Menge.\n\nErinnerungen vervollständigen zunächst lesbar gewordene Stufenaufzeichnungen. Danach gewähren weitere Erinnerungen verbesserten Türmen einen vorübergehenden Erfolgsratenbonus.\n\nDer Bonus wird jede Minute anhand des Durchschnitts der wirksamen Opfergaben der letzten drei vollen Minuten aktualisiert. Halte die Zufuhr aufrecht; für Produktionsrezepte bestimmte Erinnerungen bleiben in ihren jeweiligen Anlagen.",
+    "1041": "《余剰の生命》を回収すると、開放された解読枠の範囲で上級塔を基礎解析塔へ送り、対応する特性と逆繁殖を順に解放できる。3種すべてを解読すると、上級相互作用塔で「三塔帰源」により記憶コアを量産できる。\n\n記憶コアはまず、読めるようになった段階資料を復元する。復元が終わると、追加の投入で上級塔に一時的な成功率ボーナスを与えられる。\n\n1分が終わるたびに、直近3分間の有効投入の平均でボーナスが更新される。維持したければ記憶コアを継続供給しよう。生産レシピ用の記憶コアは、各ラインで引き続き使用される。"
   },
   "FE.LivingTowersPage.Summary": {
     "enUS": "Memory is flowing. Current relative success-rate bonus: +{0:P0}.",
@@ -3444,11 +3458,11 @@
     "1041": "所在惑星：{0}\n設置済み：{1}\nマトリックス不足：{2}\n原料不足：{3}\n詰まり：{4}\n\n"
   },
   "FE.LivingTowersPage.Advice": {
-    "enUS": "With enough nutrition, towers gradually recover; when matrices run out, they lose durability. Check the matrix supply first, then every input required by the recipe and the output belts.\n\nEach buffer holds 20 stacks. When the primary consumable cannot support another cycle, remaining partial product stacks continue to leave.",
-    "zhCN": "营养充足时塔体逐渐恢复，缺少矩阵时耐久下降。优先检查矩阵供养，再检查配方所需的全部输入和输出传送带。\n\n缓存容量按20堆计算。主消耗物不足一轮时，产物尾料会继续流出。",
-    "frFR": "Bien nourries, les tours se réparent progressivement ; sans matrices, elles perdent de la durabilité. Vérifiez d'abord l'apport de matrices, puis toutes les entrées de la recette et les convoyeurs de sortie.\n\nChaque tampon contient 20 piles. Quand le consommable principal ne suffit plus pour un cycle, les piles partielles de produits continuent à sortir.",
-    "1031": "Bei ausreichender Ernährung erholen sich die Türme allmählich; bei Matrixmangel verlieren sie Haltbarkeit. Prüfe zuerst die Matrixversorgung, dann sämtliche Rezepteingaben und Ausgangsbänder.\n\nJeder Puffer fasst 20 Stapel. Reicht der Hauptverbrauchsstoff nicht mehr für einen Zyklus, werden verbliebene Teilstapel der Produkte weiter ausgegeben.",
-    "1041": "栄養が十分なら塔は徐々に回復し、マトリックスが尽きると耐久度が下がる。まずマトリックス供給を確認し、次にレシピに必要な全入力と出力コンベアを確認しよう。\n\nバッファ容量は20スタック。主消費物が1回分に足りなくなると、生産物の端数も流れ出る。"
+    "enUS": "Towers stop producing when they run out of food. Without hibernation protection they take damage and eventually collapse. A tower with food and a matching reserve recovers durability. If a fed tower is stopped, check the recipe inputs and both outputs.",
+    "zhCN": "生命塔断粮后立即停产。缺少休眠保护时，塔体会持续掉耐久直至损毁。有消化物和同种备用食物时，塔体会逐渐恢复。供养正常但没有生产时，可以检查配方原料和两类输出。",
+    "frFR": "Les tours s’arrêtent dès qu’elles manquent de nourriture. Sans protection d’hibernation, elles subissent des dégâts jusqu’à s’effondrer. Elles se réparent avec de la nourriture et une réserve du même type. Si une tour nourrie est à l’arrêt, vérifiez les ingrédients et les deux sorties.",
+    "1031": "Ohne Nahrung stoppt die Produktion sofort. Ohne Ruhezustandsschutz verliert der Turm Haltbarkeit, bis er zerstört wird. Nahrung und ein Vorrat derselben Sorte lassen ihn heilen. Steht ein versorgter Turm still, prüfe die Zutaten und beide Ausgänge.",
+    "1041": "塔は食料が尽きるとすぐに生産を止める。休眠保護がなければ、耐久が下がり続けて壊れる。消化中と同じ種類の予備があれば耐久は回復する。給餌できているのに止まっている場合は、原料と2種類の出力を確認しよう。"
   },
   "配方图鉴": {
     "enUS": "Recipe Gallery",
@@ -4585,11 +4599,11 @@
     "1041": "レシピや特性の詳細で既知の手掛かりを解析目標に指定できます。実際の解析は引き続き必要です。"
   },
   "FE.Ability.Hibernation.Effect": {
-    "zhCN": "生命塔断粮时停机休眠，不再因断粮损坏；恢复供养后继续生产。",
-    "enUS": "Living towers hibernate without starvation damage when unfed. Feeding resumes production.",
-    "frFR": "Les tours sans nourriture hibernent sans dégâts. Le ravitaillement relance la production.",
-    "1031": "Unversorgte Türme ruhen ohne Hungerschaden. Nahrung setzt die Produktion fort.",
-    "1041": "生命塔は食料切れで休眠し、飢餓損傷を受けません。供給再開で生産を続けます。"
+    "zhCN": "断粮休眠期间保持塔体耐久。补入食物后立即恢复配方处理。",
+    "enUS": "Preserves durability while an unfed tower hibernates. Feeding lets it resume processing immediately.",
+    "frFR": "Préserve la durabilité pendant l’hibernation faute de nourriture. Le ravitaillement permet une reprise immédiate.",
+    "1031": "Schützt die Haltbarkeit hungernder Türme im Ruhezustand. Mit neuer Nahrung können sie sofort weiterarbeiten.",
+    "1041": "食料切れで休眠している間も耐久を維持する。給餌するとすぐに処理を再開できる。"
   },
   "FE.Ability.Monument.Effect": {
     "zhCN": "万物分馏通关。丰碑额外制造速度加成翻倍，后续加工等级继续生效。",
@@ -4977,18 +4991,18 @@
     "1041": "段階 {0}/15 · 成功率 +{1:P0}"
   },
   "FE.Tasks.MemoryOfferingDetail": {
-    "enUS": "3-min smoothed rate: {0:0.##}/min\nOffered this minute: {1:N0}\n{2}\nLegendary insight threshold: {3}/min (active minute required)",
-    "zhCN": "3 分钟平滑有效速率：{0:0.##} / 分钟\n本分钟已投入：{1:N0} 份\n{2}\n传说领悟门槛：{3} / 分钟（需本分钟有实际投入）",
-    "frFR": "Taux lissé sur 3 min : {0:0.##}/min\nOffert cette minute : {1:N0}\n{2}\nSeuil d'illumination légendaire : {3}/min (minute active requise)",
-    "1031": "Geglättete 3-Min-Rate: {0:0.##}/Min.\nIn dieser Minute geopfert: {1:N0}\n{2}\nLegendäre Erkenntnis ab: {3}/Min. (aktive Minute erforderlich)",
-    "1041": "3分平滑有効レート：{0:0.##}/分\n今分の投入数：{1:N0}\n{2}\n伝説啓示の閾値：{3}/分（今分の実投入が必要）"
+    "enUS": "Effective total over 3 complete minutes: {0:N0}\n3-minute average: {1:0.##}/min\nOffered so far this minute: {2:N0}\n{3}\nLegendary insight: average of {4}/min with an offering in the minute that just ended",
+    "zhCN": "最近 3 个完整分钟有效累计：{0:N0} 份\n3 分钟均速：{1:0.##} 份/分钟\n当前分钟已投入：{2:N0} 份\n{3}\n传说领悟：均速达到 {4} 份/分钟，且刚结束的分钟有投入",
+    "frFR": "Total effectif des 3 dernières minutes complètes : {0:N0}\nMoyenne sur 3 minutes : {1:0.##}/min\nDéjà offert cette minute : {2:N0}\n{3}\nRévélation légendaire : moyenne de {4}/min et offrande dans la minute qui vient de s’achever",
+    "1031": "Wirksame Summe der letzten 3 vollen Minuten: {0:N0}\nDurchschnitt über 3 Minuten: {1:0.##}/Min.\nIn dieser Minute bereits geopfert: {2:N0}\n{3}\nLegendäre Erkenntnis: durchschnittlich {4}/Min. und ein Opfer in der gerade beendeten Minute",
+    "1041": "直近3分間の有効投入合計：{0:N0}個\n3分間の平均：{1:0.##}個/分\n現在の分の投入数：{2:N0}個\n{3}\n伝説のひらめき：平均{4}個/分に達し、直前の1分間に投入があること"
   },
   "FE.Tasks.MemoryOfferingNextTier": {
-    "enUS": "Next tier requires {0}/min",
-    "zhCN": "下一档需求：{0} / 分钟",
-    "frFR": "Palier suivant requis : {0}/min",
-    "1031": "Nächste Stufe erfordert {0}/Min.",
-    "1041": "次の段階には {0}/分 が必要"
+    "enUS": "Next tier: {0}/min on average ({1} total over 3 minutes)",
+    "zhCN": "下一档：均速 {0} 份/分钟（3 分钟共 {1} 份）",
+    "frFR": "Palier suivant : {0}/min en moyenne ({1} au total sur 3 minutes)",
+    "1031": "Nächste Stufe: durchschnittlich {0}/Min. (insgesamt {1} in 3 Minuten)",
+    "1041": "次の段階：平均{0}個/分（3分間で計{1}個）"
   },
   "FE.Tasks.MemoryOfferingMax": {
     "enUS": "Maximum boost reached (+75%)",

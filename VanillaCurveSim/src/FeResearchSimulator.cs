@@ -70,6 +70,7 @@ internal static class FeResearchSimulator {
 
     public static List<FeOfferingMinute> RunOffering(FeScenarioConfig scenario, int seconds, uint seed) {
         var minutes = new List<FeOfferingMinute>();
+        var recentOfferings = new long[FeRules.OfferingWindowMinutes];
         double passing = 0;
         float boost = 0;
         for (int minute = 0; minute < seconds / 60; minute++) {
@@ -80,9 +81,12 @@ internal static class FeResearchSimulator {
                 passing -= count;
                 result.ConsumedMemory += FeRules.Roll(ref seed, count * 0.08d);
             }
-            boost = FeRules.MemoryBoost(result.ConsumedMemory);
+            recentOfferings[minute % recentOfferings.Length] = result.ConsumedMemory;
+            result.EffectiveMemoryOffering = recentOfferings.Average();
+            boost = FeRules.MemoryBoost(result.EffectiveMemoryOffering);
             result.NextBoost = boost;
-            result.LegendaryRecoveryEligible = result.ConsumedMemory >= 50;
+            result.LegendaryRecoveryEligible = result.ConsumedMemory > 0
+                && result.EffectiveMemoryOffering >= FeRules.LegendaryOfferingThreshold;
             minutes.Add(result);
         }
         return minutes;

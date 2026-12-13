@@ -28,7 +28,7 @@ internal static class ComparisonReporter {
         sb.AppendLine();
         sb.AppendLine("生产按游戏导出的现行配方逐批结算。假设配方已解锁、主料满缓存、催化剂足量、满供电满耐久、食物不断供，产物与失败物可及时排出。每张配方单独运行一座塔，结果不能相加为一座塔的产能。回流须真实回接，催化剂持有不等于每轮消费。食物增产点只延长续航，基本矿物输入不喷涂。所选堆叠、特质与献祭资格是工况前提，不是免费科技。");
         sb.AppendLine();
-        sb.AppendLine("研究以已取得线索、损毁样本能补充且成功样本能回接为前提；固定样本价值网格用于比较价值与预算，不代表某种物品的实际估值。扩容另设六座解析塔各供一种矩阵，共用各档60件缓存。源点献祭假设已开放献祭且所有当前阶段资料恢复；50源点只标记具备每分钟恢复一项传说的资格，不凭空增加传说配方。");
+        sb.AppendLine("样本研究从已取得线索开始，成功样本回接，损毁样本由外部补充。扩容另设六座解析塔，各供一种矩阵，同档共享60件缓存。源点献祭从资格开放且阶段资料已恢复时开始，报告逐分钟标记传说领悟资格。");
         sb.AppendLine();
         sb.AppendLine("这是机制与供需模拟，不是完整星图工厂仿真。未模拟探索路线、建造、运输争用、堵塞、断粮耐久、科技排队和丰碑在轨生命周期；不推导FE通关时间或综合加速指数。生产表给出所需流量，可据此核对传送带及供料能力。矩阵与物品估值来自当前导出快照，不会启动游戏更新数据。");
         sb.AppendLine();
@@ -48,14 +48,14 @@ internal static class ComparisonReporter {
             sb.AppendLine();
             sb.AppendLine($"### {Escape(scenario.Name)}");
             sb.AppendLine();
-            sb.AppendLine($"堆叠{scenario.Stack}；食物{data.Name(scenario.FoodItemId)}，增产点{scenario.FoodInc}；特质{scenario.TraitLevel}级；源点经过{N(scenario.MemoryPassesPerSecond)}件/秒。高级塔食物能量{N(energy)}/件，品质成功率倍率{N(speed)}，待机食物期望{N(90 / energy)}件/分钟。高级塔自身电耗为0，食物仍须由工厂生产。");
+            sb.AppendLine($"堆叠{scenario.Stack}，食物为{data.Name(scenario.FoodItemId)}（增产点{scenario.FoodInc}），特质{scenario.TraitLevel}级，源点每秒经过{N(scenario.MemoryPassesPerSecond)}件。每件食物提供{N(energy)}点能量与{N(speed)}倍成功率。高级塔每分钟的基础代谢耗糖约为{N(FeRules.BaseMetabolismEnergyPerSecond * 60d / energy)}件，成功轮每消耗一件主料再扣1点能量。");
             sb.AppendLine();
-            sb.AppendLine("下表为整段工况累计件数；方括号中的成功次数是按实际批次和当分钟概率累加的期望。食物点燃包括末尾尚未耗尽的一件；净物料估值不含食物，不能作为通关速度或经济收益评级。");
+            sb.AppendLine("下表统计整段工况的累计结果，方括号内为成功次数期望。点燃数包括模拟结束时正在消化的一件，食物能量分基础代谢和成功主料两项列出。");
             sb.AppendLine();
-            sb.AppendLine("| 配方 | 尝试轮/秒 | 成功次数[期望] | 实际消耗 | 失败回流 | 实际产物 | 营养/点燃食物 |");
-            sb.AppendLine("| --- | ---: | ---: | --- | --- | --- | ---: |");
+            sb.AppendLine("| 配方 | 尝试轮/秒 | 成功次数[期望] | 实际消耗 | 失败回流 | 实际产物 | 基础代谢能量 | 主料耗能 | 点燃食物 |");
+            sb.AppendLine("| --- | ---: | ---: | --- | --- | --- | ---: | ---: | ---: |");
             foreach (FeProductionResult row in report.Production.Where(r => r.Scenario == scenario.Name)) {
-                sb.AppendLine($"| {Escape(row.RecipeName)} | {N(row.RoundsPerSecond)} | {row.Successes}[{N(row.ExpectedSuccesses)}] | {Amounts(row.Consumed, data)} | {Amounts(row.Returned, data)} | {Amounts(row.Produced, data)} | {row.WorkNutrition}/{row.FoodIgnited} |");
+                sb.AppendLine($"| {Escape(row.RecipeName)} | {N(row.RoundsPerSecond)} | {row.Successes}[{N(row.ExpectedSuccesses)}] | {Amounts(row.Consumed, data)} | {Amounts(row.Returned, data)} | {Amounts(row.Produced, data)} | {N(row.BaseMetabolismNutrition)} | {row.WorkNutrition} | {row.FoodIgnited} |");
             }
             sb.AppendLine();
             sb.AppendLine("催化剂及辅料的最低持有量、末尾食物能量、逐物品净消耗均保存在同名JSON中。基础矿物产物包含被成功转化的原投入，净增量为产物减实际消费。");
@@ -83,13 +83,13 @@ internal static class ComparisonReporter {
         sb.AppendLine();
         sb.AppendLine("## 完整分钟献祭");
         sb.AppendLine();
-        sb.AppendLine("源点每次经过按8%被收取。本分钟消费只作用于下一分钟；末行的下一分钟增益尚未用于本次生产统计。停止供料后的首分钟仍使用上一窗口增益，再下一分钟归零。");
+        sb.AppendLine($"源点每次经过按8%被收取。每分钟结束时，取最近三个完整分钟的平均投入计算下分钟的增益。连续三个完整分钟无投入时，下分钟增益归零。刚结束的分钟有投入且三分钟均值达到{FeRules.LegendaryOfferingThreshold}件/分时，即满足传说领悟的投入条件。");
         sb.AppendLine();
-        sb.AppendLine("| 工况 | 分钟 | 源点实际消费 | 本分钟增益 | 下分钟增益 | 满足传说恢复预算 |");
-        sb.AppendLine("| --- | ---: | ---: | ---: | ---: | --- |");
+        sb.AppendLine("| 工况 | 分钟 | 源点实际消费 | 三分钟均值（件/分） | 本分钟增益 | 下分钟增益 | 达到传说领悟门槛 |");
+        sb.AppendLine("| --- | ---: | ---: | ---: | ---: | ---: | --- |");
         foreach (var pair in report.Offerings.Where(p => p.Value.Any(m => m.ConsumedMemory > 0))) {
             foreach (FeOfferingMinute row in pair.Value) {
-                sb.AppendLine($"| {Escape(pair.Key)} | {row.Minute} | {row.ConsumedMemory} | {N(row.AppliedBoost * 100)}% | {N(row.NextBoost * 100)}% | {(row.LegendaryRecoveryEligible ? "是" : "否")} |");
+                sb.AppendLine($"| {Escape(pair.Key)} | {row.Minute} | {row.ConsumedMemory} | {N(row.EffectiveMemoryOffering)} | {N(row.AppliedBoost * 100)}% | {N(row.NextBoost * 100)}% | {(row.LegendaryRecoveryEligible ? "是" : "否")} |");
             }
         }
         sb.AppendLine();

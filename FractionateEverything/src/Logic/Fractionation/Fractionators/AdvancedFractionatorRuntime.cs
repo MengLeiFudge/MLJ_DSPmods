@@ -18,7 +18,7 @@ namespace FE.Logic.Fractionation.Fractionators;
 public enum AdvancedTowerStatus {
     /// <summary>实例尚未建立。</summary>
     AwaitingNourishment,
-    /// <summary>食物能量耗尽，需要矩阵供养。</summary>
+    /// <summary>断粮停产，持续饥饿会损毁塔体。</summary>
     MissingMatrix,
     /// <summary>尚未选择配方。</summary>
     AwaitingRecipe,
@@ -30,6 +30,8 @@ public enum AdvancedTowerStatus {
     ProductOutputBlocked,
     /// <summary>正常运行。</summary>
     Running = 7,
+    /// <summary>断粮后受休眠保护，停产并保持耐久。</summary>
+    Hibernating,
 }
 
 /// <summary>
@@ -204,12 +206,15 @@ public static partial class AdvancedFractionatorRuntime {
     public static AdvancedTowerStatus GetOperatingStatus(AdvancedFractionatorState state) {
         if (state == null) { return AdvancedTowerStatus.AwaitingNourishment; }
         lock (state) {
-            if (state.DigestingEnergy <= 0d) { return AdvancedTowerStatus.MissingMatrix; }
+            if (state.DigestingEnergy <= 0d) {
+                return GrowthTechnologyManager.HibernationProtection
+                    ? AdvancedTowerStatus.Hibernating : AdvancedTowerStatus.MissingMatrix;
+            }
             return GetProcessingStatus(state);
         }
     }
 
-    /// <summary>独立读取配方处理状态；食物供养由窗口另一行显示。</summary>
+    /// <summary>读取配方、原料和输出空间的状态。</summary>
     public static AdvancedTowerStatus GetProcessingStatus(AdvancedFractionatorState state) {
         if (state == null) { return AdvancedTowerStatus.AwaitingRecipe; }
         lock (state) {
@@ -240,6 +245,7 @@ public static partial class AdvancedFractionatorRuntime {
             result.TryGetValue(key, out var counts);
             counts.Total++;
             switch (GetOperatingStatus(pair.Value)) {
+                case AdvancedTowerStatus.Hibernating:
                 case AdvancedTowerStatus.MissingMatrix: counts.Hungry++; break;
                 case AdvancedTowerStatus.MissingInput: counts.Missing++; break;
                 case AdvancedTowerStatus.FlowOutputBlocked:
@@ -388,7 +394,8 @@ public static partial class AdvancedFractionatorRuntime {
         if (NebulaMultiplayerModAPI.IsClient) {
             lock (state) {
                 WorldviewRecipe clientRecipe = GetCachedRecipe(state);
-                fractionator.isWorking = state.ProcessingRate > 0d || HasPositiveRate(state.InputRates);
+                fractionator.isWorking = state.DigestingEnergy > 0d
+                    && (state.ProcessingRate > 0d || HasPositiveRate(state.InputRates));
                 MirrorVanillaFields(ref fractionator, state, clientRecipe, signPool, entityId, buildingId);
             }
             return fractionator.isWorking ? 1U : 0U;
@@ -418,27 +425,27 @@ public static partial class AdvancedFractionatorRuntime {
             HandleSidePort(state, recipe, cargoTraffic, fractionator.belt2, fractionator.isOutput2, passthrough, hasFlowOutput);
             EnsureDigestingFood(state, consumeRegister);
 
-            float sacrificeBoost = ResearchManager.GetAdvancedTowerSacrificeBoost(buildingId);
-            float durabilityEfficiency = GetDurabilityEfficiency(factory, entityId, state);
-            int availableRounds = recipe == null ? 0 : GetAvailableRounds(state, recipe);
-            bool canWork = recipe != null && availableRounds > 0 && durabilityEfficiency > 0f
-                && !passthrough && CanProcessFlowOutputs(state, recipe);
+            bool fed = state.DigestingEnergy > 0d;
+            int availableRounds = fed && recipe != null && !passthrough && CanProcessFlowOutputs(state, recipe)
+                ? GetAvailableRounds(state, recipe) : 0;
+            bool canWork = availableRounds > 0;
             int rounds = 0;
             int successfulRounds = 0;
-            int readyRounds = AdvanceInputFlows(state, recipe, durabilityEfficiency, cargoRate, passthrough);
+            int readyRounds = AdvanceInputFlows(state, recipe, fed, cargoRate, passthrough);
             if (canWork) {
                 rounds = Math.Min(readyRounds, availableRounds);
                 if (rounds > 0) {
+                    float sacrificeBoost = ResearchManager.GetAdvancedTowerSacrificeBoost(buildingId);
                     successfulRounds = SettleRounds(ref fractionator.seed, state, recipe, rounds, buildingId,
                         sacrificeBoost, productRegister, consumeRegister);
                     state.SnapshotDirty = true;
                 }
             }
-            bool flowing = DrainUnpairedInputs(state, recipe, passthrough);
-            fractionator.fractionSuccess = successfulRounds > 0;
-            fractionator.isWorking = canWork || flowing;
-            if (!canWork) { ConsumeFoodEnergy(state, IdleFoodEnergyPerSecond / 60d, consumeRegister); }
+            bool flowing = DrainUnpairedInputs(state, recipe, state.DigestingEnergy > 0d, passthrough);
+            ConsumeFoodEnergy(state, BaseMetabolismEnergyPerSecond / 60d, consumeRegister);
             EnsureDigestingFood(state, consumeRegister);
+            fractionator.fractionSuccess = successfulRounds > 0;
+            fractionator.isWorking = state.DigestingEnergy > 0d && (canWork || flowing);
             UpdateFlowRates(state, recipe, rounds);
             ApplyDigestionDurability(factory, entityId, state);
             MirrorVanillaFields(ref fractionator, state, selectedRecipe, signPool, entityId, buildingId);
@@ -873,23 +880,6 @@ public static partial class AdvancedFractionatorRuntime {
         AddCount(counts, itemId, -outputCount);
         AddCount(incs, itemId, -outputInc);
         return true;
-    }
-
-    private static float GetDurabilityEfficiency(PlanetFactory factory, int entityId,
-        AdvancedFractionatorState state) {
-        if (state.DigestingEnergy > 0d) {
-            return 1f;
-        }
-        if (GrowthTechnologyManager.HibernationProtection) { return 0f; }
-        int combatStatId = factory.entityPool[entityId].combatStatId;
-        CombatStat[] buffer = factory.skillSystem?.combatStats?.buffer;
-        if (buffer == null || combatStatId <= 0 || combatStatId >= buffer.Length) {
-            return 1f;
-        }
-        // 每帧从当前战斗池读耐久，扩容时本次访问仍使用同一个数组。
-        ref CombatStat combatStat = ref buffer[combatStatId];
-        int hpMax = combatStat.hpMax;
-        return combatStat.id != combatStatId || hpMax <= 0 ? 1f : Mathf.Clamp01(combatStat.hp / (float)hpMax);
     }
 
     private static void ApplyDigestionDurability(PlanetFactory factory, int entityId,

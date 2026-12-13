@@ -66,9 +66,13 @@ internal sealed class FeProductionResult {
     public Dictionary<int, long> Returned { get; } = [];
     public Dictionary<int, long> Produced { get; } = [];
     public Dictionary<int, int> MinimumHeld { get; } = [];
+    /// <summary>成功轮实际消耗的主料所需能量。</summary>
     public long WorkNutrition { get; set; }
+    /// <summary>整段工况的基础代谢能量，包含反应间歇。</summary>
+    public double BaseMetabolismNutrition { get; init; }
     public long FoodIgnited { get; set; }
     public double FoodEnergyRemaining { get; set; }
+    /// <summary>仅由基础代谢消耗的食物件数/分钟。</summary>
     public double IdleFoodPerMinute { get; init; }
     /// <summary>仅统计生产反应的净值，食物单列；相同产物与投入自动抵消。</summary>
     public double MaterialNetValue { get; set; }
@@ -107,6 +111,8 @@ internal sealed class FeOfferingMinute {
     public int Minute { get; init; }
     public long ConsumedMemory { get; set; }
     public float AppliedBoost { get; init; }
+    /// <summary>截至本分钟结束的最近三个完整分钟内，平均每分钟投入的源点。</summary>
+    public double EffectiveMemoryOffering { get; set; }
     public float NextBoost { get; set; }
     public bool LegendaryRecoveryEligible { get; set; }
 }

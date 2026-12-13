@@ -20,11 +20,14 @@ internal static class FeProductionSimulator {
         int availableRounds = (recipe.RequiresFood ? 40 : 20) * scenario.Stack / maxMainCount;
         int[] stocks = recipe.InputCounts.Select((count, i) => recipe.ConsumeProbabilities[i] < 0.1f
             ? Math.Max(5, count) : (recipe.RequiresFood ? 40 : 20) * scenario.Stack).ToArray();
+        double metabolismPerSecond = recipe.RequiresFood ? FeRules.BaseMetabolismEnergyPerSecond : 0d;
+        double metabolismPerTick = metabolismPerSecond / 60d;
         var result = new FeProductionResult {
             Scenario = scenario.Name, RecipeId = recipe.Id, RecipeName = recipe.Name, TowerId = recipe.TowerId,
             RoundsPerSecond = rate, FoodIgnited = recipe.RequiresFood ? 1 : 0,
             FoodEnergyRemaining = recipe.RequiresFood ? energy : 0,
-            IdleFoodPerMinute = recipe.RequiresFood ? 90 / energy : 0,
+            BaseMetabolismNutrition = metabolismPerSecond * seconds,
+            IdleFoodPerMinute = metabolismPerSecond * 60d / energy,
         };
         foreach (int id in recipe.Inputs) { result.Consumed.Add(id, 0); result.Returned.Add(id, 0); }
         foreach (int id in recipe.Outputs) { result.Produced.Add(id, 0); }
@@ -39,7 +42,10 @@ internal static class FeProductionSimulator {
             remainder = next - whole;
             progress = (int)Math.Min(progress + whole, 10000d * Math.Max(10, scenario.Stack * 2));
             int rounds = Math.Min(progress / 10000, availableRounds);
-            if (rounds == 0) { continue; }
+            if (rounds == 0) {
+                ConsumeFoodEnergy(result, metabolismPerTick, energy);
+                continue;
+            }
             progress -= rounds * 10000;
             float boost = recipe.RequiresFood ? offerings[tick / 3600].AppliedBoost : 0;
             float successProbability = Math.Min(1f, recipe.SuccessProbability * (1f + boost) * speed);
@@ -66,16 +72,8 @@ internal static class FeProductionSimulator {
             }
             if (recipe.RequiresFood) {
                 result.WorkNutrition += consumedMain;
-                double needed = consumedMain;
-                while (needed > 0) {
-                    double taken = Math.Min(needed, result.FoodEnergyRemaining);
-                    needed -= taken;
-                    result.FoodEnergyRemaining -= taken;
-                    if (result.FoodEnergyRemaining <= 0) {
-                        result.FoodEnergyRemaining = energy;
-                        result.FoodIgnited++;
-                    }
-                }
+                ConsumeFoodEnergy(result, consumedMain, energy);
+                ConsumeFoodEnergy(result, metabolismPerTick, energy);
             }
             if (successes == 0) { continue; }
             if (conversion != null) {
@@ -99,5 +97,17 @@ internal static class FeProductionSimulator {
         result.MaterialNetValue = result.Produced.Sum(pair => pair.Value * data.Values[pair.Key])
             - result.Consumed.Sum(pair => pair.Value * data.Values[pair.Key]);
         return result;
+    }
+
+    private static void ConsumeFoodEnergy(FeProductionResult result, double needed, double energyPerItem) {
+        while (needed > 0d) {
+            double taken = Math.Min(needed, result.FoodEnergyRemaining);
+            needed -= taken;
+            result.FoodEnergyRemaining -= taken;
+            if (result.FoodEnergyRemaining <= 0d) {
+                result.FoodEnergyRemaining = energyPerItem;
+                result.FoodIgnited++;
+            }
+        }
     }
 }

@@ -9,8 +9,8 @@ namespace FE.Logic.Fractionation.Fractionators;
 
 /// <summary>高级塔逐件消化矩阵；备用库存、当前消化物与能量扣减共用实例锁。</summary>
 public static partial class AdvancedFractionatorRuntime {
-    /// <summary>以原版满带30件/秒的一倍单堆主料速率为基准，待机消耗其二十分之一。</summary>
-    private const double IdleFoodEnergyPerSecond = 30d / 20d;
+    /// <summary>每游戏秒的基础代谢能量，为单层满带30件/秒按8%成功率计算的主料能耗的二十分之一。</summary>
+    private const double BaseMetabolismEnergyPerSecond = 30d * 0.08d / 20d;
 
     /// <summary>计算计入增产点与遗物续航倍率的单件可用能量。</summary>
     public static double GetFoodEnergy(int itemId, int inc) => GetBaseFoodEnergy(itemId, inc)
@@ -31,11 +31,11 @@ public static partial class AdvancedFractionatorRuntime {
     public static float GetFoodSuccessMultiplier(AdvancedFractionatorState state) => state.DigestingEnergy > 0d
         ? MatrixNutrition.GetSpeed(state.DigestingItemId) : 1f;
 
-    /// <summary>读取近期实际矩阵消耗速率与工作配比，包含工作和待机实际扣除的能量。</summary>
+    /// <summary>读取含基础代谢和成功主料耗能的实际食物速率，以及成功主料的单件耗能配比。</summary>
     /// <param name="state">调用方已持有实例锁的消化与运行状态。</param>
     /// <param name="recipe">当前配方，保留供既有调用使用。</param>
     /// <param name="buildingId">当前塔体物品ID，保留供既有调用使用。</param>
-    /// <returns>矩阵件数/分钟，以及每件主料对应的食物在两者总件数中的占比。空消化槽均为0。</returns>
+    /// <returns>食物件数/分钟，以及仅按每件成功主料耗能换算的食物件数占比。空消化槽均为0。</returns>
     public static (double ConsumptionPerMinute, double Share) GetFoodRates(AdvancedFractionatorState state,
         WorldviewRecipe recipe, int buildingId) {
         double energy = GetFoodEnergy(state.DigestingItemId, state.DigestingInc);

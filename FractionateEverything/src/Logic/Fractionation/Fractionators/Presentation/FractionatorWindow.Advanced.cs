@@ -723,7 +723,7 @@ public static partial class FractionatorWindow {
         Dictionary<int, int> incs = section.Kind switch {
             ProductSlotKind.Fluid => state.InputInc, ProductSlotKind.Side => state.FlowOutputInc, _ => state.ProductInc,
         };
-        double rounds = state.ProcessingRate * 60d;
+        double rounds = state.DigestingEnergy > 0d ? state.ProcessingRate * 60d : 0d;
         for (int i = 0; i < VisibleSlots; i++) {
             int itemId = i < section.ItemIds.Count ? section.ItemIds[i] : 0;
             counts.TryGetValue(itemId, out int count);

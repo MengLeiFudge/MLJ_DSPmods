@@ -29,7 +29,7 @@ public static class FractionatorBriefInfoPatch {
                 __instance.recipeId = 0;
                 if (state != null) {
                     lock (state) {
-                        __instance.reading0 = state.ProcessingRate * 60d;
+                        __instance.reading0 = state.DigestingEnergy > 0d ? state.ProcessingRate * 60d : 0d;
                         __instance.recipeId = AdvancedRecipeCatalog.GetProtoId(state.SelectedRecipeId);
                     }
                 }
