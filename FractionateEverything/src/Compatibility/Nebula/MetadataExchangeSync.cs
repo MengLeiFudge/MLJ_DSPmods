@@ -17,7 +17,7 @@ public static class MetadataExchangeSync {
         var packet = new MetadataExchangePacket {
             World = World, RequestId = Guid.NewGuid().ToString("N"), MatrixId = I电磁矩阵, EnergyShard = true, Count = 100,
         };
-        if (NebulaMultiplayerModAPI.IsClient) { NebulaModAPI.MultiplayerSession.Network.SendPacket(packet); }
+        if (NebulaMultiplayerModAPI.IsClient) { NebulaMultiplayerModAPI.Send(packet); }
         else { Execute(packet); }
     }
 
@@ -41,6 +41,7 @@ public sealed class MetadataExchangePacket {
     public int Count { get; set; }
 }
 
+#if !FE_STANDALONE
 [RegisterPacketProcessor]
 public sealed class MetadataExchangeProcessor : BasePacketProcessor<MetadataExchangePacket> {
     public override void ProcessPacket(MetadataExchangePacket packet, INebulaConnection conn) {
@@ -49,3 +50,4 @@ public sealed class MetadataExchangeProcessor : BasePacketProcessor<MetadataExch
         }
     }
 }
+#endif

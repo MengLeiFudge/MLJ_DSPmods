@@ -25,11 +25,17 @@ namespace FE;
 /// </summary>
 [BepInPlugin(PluginInfo.PLUGIN_GUID, PluginInfo.PLUGIN_NAME, PluginInfo.PLUGIN_VERSION)]
 [BepInDependency(DSPCore.DSPCorePlugin.PluginGuid)]
-[BepInDependency(NebulaModAPI.API_GUID)]
 [BepInDependency(CheckPlugins.GUID)]
+#if !FE_STANDALONE
+[BepInDependency(NebulaModAPI.API_GUID)]
 [BepInDependency(TowerFactory.GUID)]
 [BepInDependency(AchievementsEnabler.GUID)]
-public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler, IMultiplayerModWithSettings {
+#endif
+public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler
+#if !FE_STANDALONE
+    , IMultiplayerModWithSettings
+#endif
+{
     #region 字段
 
     /// <summary>
@@ -89,7 +95,9 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler, 
         ModPath = Path.GetDirectoryName(executingAssembly.Location);
         IconResources.Load(ModPath);
 
+#if !FE_STANDALONE
         NebulaModAPI.RegisterPackets(executingAssembly);
+#endif
 
         DSPCore.Protos.Data(PluginInfo.PLUGIN_GUID, FeatureBootstrap.PreAddData);
         DSPCore.Protos.DataFinalFixes(PluginInfo.PLUGIN_GUID, FE.Logic.Civilization.Monument.MonumentCatalog.RegisterSails);
@@ -208,12 +216,14 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler, 
         ResearchManager.InitializeGeneration3StarterState();
     }
 
+#if !FE_STANDALONE
     /// <inheritdoc />
     public string Version => $"{PluginInfo.PLUGIN_VERSION}.{NebulaMultiplayerModAPI.ProtocolVersion}.{(DSPCore.Multiplayer.HasTransport ? 1 : 0)}.{FE.Logic.Civilization.Monument.MonumentCatalog.IdentityHash}";
 
     public bool CheckVersion(string hostVersion, string clientVersion) {
         return hostVersion.Equals(clientVersion);
     }
+#endif
 
     #endregion
 }

@@ -16,6 +16,8 @@ namespace FE.Compatibility.Nebula;
 
 /// <summary>主机先划拨自由库存，客户端同步取物仅消费已授额度；累计核销先于调用方的后续游戏动作发送。</summary>
 public static class MaterialLeases {
+    private const int MaximumQuota = 1000000;
+#if !FE_STANDALONE
     private sealed class Lease {
         public string Id;
         public int Item, Total, Inc, Spent, SpentInc, Requested, Manual;
@@ -30,7 +32,6 @@ public static class MaterialLeases {
     private static readonly Queue<string> closedOrder = [];
     private const int MaximumClosedLeases = 4096;
     private static int activeHostConnectionCount;
-    private const int MaximumQuota = 1000000;
     private static bool ready;
     private static Func<object, bool> processingEnabled;
     private static FieldInfo pendingPackets;
@@ -200,6 +201,7 @@ public static class MaterialLeases {
         if (count <= 0) { return; }
         lock (DataCenterInventory.centerItemCount) { Restore(item, count, inc); }
     }
+#endif
 
     private static void Restore(int item, int count, int inc) {
         if (DataCenterInventory.centerItemCount[item] > long.MaxValue - count || DataCenterInventory.centerItemInc[item] > long.MaxValue - inc) {
@@ -209,6 +211,7 @@ public static class MaterialLeases {
         DataCenterInventory.MarkSnapshotDirty();
     }
 
+#if !FE_STANDALONE
     internal static void ReceiveHost(MaterialLeasePacket packet, INebulaConnection connection) {
         if (!ready || packet.Action is not (0 or 2 or 3) || packet.World != ChallengeNetwork.WorldId || !Guid.TryParseExact(packet.Id, "N", out _)
             || packet.Item is <= 0 or >= 12000 || packet.Item == I沙土) { return; }
@@ -295,6 +298,15 @@ public static class MaterialLeases {
             ));
         }
     }
+#else
+    public static void Export(BinaryWriter writer) => writer.Write(0);
+    public static long Count(int item, out long inc) { inc = 0; return 0; }
+    public static int Take(int item, int requested, out int inc, bool manual = false) { inc = 0; return 0; }
+    public static void Ensure(int item, int required) { }
+    public static void RequestManual(int item, int count) { }
+    public static void BeforeImport() { }
+    public static void ClearWorld() { }
+#endif
     public static void Import(BinaryReader reader) {
         reader.ReadList(entry => {
             int item = 0, amount = 0, inc = 0;
@@ -317,6 +329,7 @@ public static class MaterialLeases {
             if (!NebulaMultiplayerModAPI.IsClient) { Restore(item, amount, inc); }
         }
     }
+#if !FE_STANDALONE
     private static void ClearHostState() {
         host.Clear(); closed.Clear(); closedOrder.Clear();
         Volatile.Write(ref activeHostConnectionCount, 0);
@@ -330,8 +343,10 @@ public static class MaterialLeases {
             ClearHostState(); client.Clear();
         }
     }
+#endif
 }
 
+#if !FE_STANDALONE
 /// <summary>额度身份为世界内唯一流水；总授予只增、消费累计只增，关闭必须携带最终消费。</summary>
 public sealed class MaterialLeasePacket {
     public string World { get; set; }
@@ -353,3 +368,4 @@ public sealed class MaterialLeaseProcessor : BasePacketProcessor<MaterialLeasePa
         else { MaterialLeases.ReceiveClient(packet); }
     }
 }
+#endif

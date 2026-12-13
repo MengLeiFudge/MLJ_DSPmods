@@ -69,6 +69,8 @@ public static class NebulaMultiplayerModAPI {
     internal static ConcurrentPlayerCollection GetPlayers() =>
         GetNetworkPlayers(NebulaModAPI.MultiplayerSession?.Network);
 
+    internal static void Send<T>(T packet) where T : class, new() => NebulaModAPI.MultiplayerSession.Network.SendPacket(packet);
+
     public static void Compatible() {
         Enable = Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo);
         if (!Enable || pluginInfo == null) {

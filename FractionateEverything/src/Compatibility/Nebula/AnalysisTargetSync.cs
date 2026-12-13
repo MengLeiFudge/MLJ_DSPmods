@@ -9,7 +9,7 @@ namespace FE.Compatibility.Nebula;
 public static class AnalysisTargetSync {
     public static void SetTarget(int item, string content) {
         if (NebulaMultiplayerModAPI.IsClient) {
-            NebulaModAPI.MultiplayerSession.Network.SendPacket(new AnalysisTargetPacket {
+            NebulaMultiplayerModAPI.Send(new AnalysisTargetPacket {
                 World = ChallengeNetwork.WorldId, Item = item, Content = content ?? "",
             });
         } else { ResearchManager.SetAnalysisTarget(item, content); }
@@ -22,6 +22,7 @@ public sealed class AnalysisTargetPacket {
     public string Content { get; set; }
 }
 
+#if !FE_STANDALONE
 [RegisterPacketProcessor]
 public sealed class AnalysisTargetProcessor : BasePacketProcessor<AnalysisTargetPacket> {
     public override void ProcessPacket(AnalysisTargetPacket packet, INebulaConnection connection) {
@@ -31,3 +32,4 @@ public sealed class AnalysisTargetProcessor : BasePacketProcessor<AnalysisTarget
         }
     }
 }
+#endif

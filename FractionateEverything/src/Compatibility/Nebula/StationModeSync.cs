@@ -35,7 +35,7 @@ public static class StationModeSync {
             World = ChallengeNetwork.WorldId, Planet = factory.planetId, Entity = station.entityId,
             Slot = slot, Upload = upload, Value = value,
         };
-        if (NebulaMultiplayerModAPI.IsClient) { NebulaModAPI.MultiplayerSession.Network.SendPacket(packet); }
+        if (NebulaMultiplayerModAPI.IsClient) { NebulaMultiplayerModAPI.Send(packet); }
         else { Execute(packet); }
     }
 
@@ -69,6 +69,7 @@ public sealed class StationModePacket {
 }
 
 /// <summary>仅主机接收已连接玩家的设置请求，客户端只应用主机快照。</summary>
+#if !FE_STANDALONE
 [RegisterPacketProcessor]
 public sealed class StationModeProcessor : BasePacketProcessor<StationModePacket> {
     /// <inheritdoc />
@@ -77,3 +78,4 @@ public sealed class StationModeProcessor : BasePacketProcessor<StationModePacket
             && NebulaMultiplayerModAPI.GetPlayer(connection) != null) { StationModeSync.Execute(packet); }
     }
 }
+#endif

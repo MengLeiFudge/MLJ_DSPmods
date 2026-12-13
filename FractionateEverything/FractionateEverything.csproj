@@ -3,6 +3,7 @@
     <Import Project="..\DefaultPath.props" Condition="Exists('..\DefaultPath.props')"/>
     <Import Project="..\ExternalModReferences.generated.props" Condition="Exists('..\ExternalModReferences.generated.props')"/>
     <PropertyGroup>
+        <DefineConstants Condition="'$(Standalone)' == 'true'">$(DefineConstants);FE_STANDALONE</DefineConstants>
         <OutputType>Library</OutputType>
         <RootNamespace>FE</RootNamespace>
         <AssemblyName>FractionateEverything</AssemblyName>
@@ -17,6 +18,9 @@
         <GenesisBookHintPath Condition="'$(GenesisBookHintPath)' == '' and Exists('$(R2PluginsDir)\HiddenCirno-GenesisBook\ProjectGenesis.dll')">$(R2PluginsDir)\HiddenCirno-GenesisBook\ProjectGenesis.dll</GenesisBookHintPath>
         <GenesisBookHintPath Condition="'$(GenesisBookHintPath)' == '' and Exists('$(R2PluginsDir)\HiddenCirno-GenesisBook\ProjectGenesis.dll.old')">$(R2PluginsDir)\HiddenCirno-GenesisBook\ProjectGenesis.dll.old</GenesisBookHintPath>
     </PropertyGroup>
+    <ItemGroup Condition="'$(Standalone)' == 'true'">
+        <Compile Remove="src\Compatibility\Nebula\DspCoreSync.cs;src\Compatibility\Nebula\MemoryDeliverySync.cs;src\Compatibility\Nebula\MonumentProjectiles.cs;src\Compatibility\Nebula\NebulaMultiplayerModAPI.cs"/>
+    </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\FractionateEverything.Resources\FractionateEverything.Resources.csproj" ReferenceOutputAssembly="false"/>
         <PackageReference Include="BepInEx.Core" Version="5.4.17"/>

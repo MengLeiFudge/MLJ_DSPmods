@@ -37,9 +37,10 @@ public static class ChallengeNetwork {
         var result = new List<(int, VectorLF3, int)>();
         Player main = GameMain.mainPlayer;
         if (main != null && main.isAlive) {
-            result.Add((NebulaModAPI.IsMultiplayerActive ? NebulaModAPI.MultiplayerSession.LocalPlayer.Id : 0,
+            result.Add((NebulaMultiplayerModAPI.LocalOwner,
                 main.uPosition, main.planetId));
         }
+#if !FE_STANDALONE
         if (NebulaMultiplayerModAPI.GetPlayers() is ConcurrentPlayerCollection players) {
             foreach (var pair in players.Connected) {
                 IPlayerData data = pair.Value?.Data;
@@ -48,12 +49,13 @@ public static class ChallengeNetwork {
                 }
             }
         }
+#endif
         return result;
     }
 
     public static void RequestRoute(int markId) {
         if (NebulaMultiplayerModAPI.IsClient) {
-            NebulaModAPI.MultiplayerSession.Network.SendPacket(new ChallengeRoutePacket { MarkId = markId, World = WorldId });
+            NebulaMultiplayerModAPI.Send(new ChallengeRoutePacket { MarkId = markId, World = WorldId });
         } else if (GameMain.mainPlayer != null) {
             ExplorationManager.SwitchChallengeToRoute(markId, GameMain.mainPlayer.uPosition, GameMain.mainPlayer.planetId);
         }
@@ -66,6 +68,7 @@ public sealed class ChallengeRoutePacket {
     public string World { get; set; }
 }
 
+#if !FE_STANDALONE
 [RegisterPacketProcessor]
 public sealed class ChallengeRouteProcessor : BasePacketProcessor<ChallengeRoutePacket> {
     public override void ProcessPacket(ChallengeRoutePacket packet, INebulaConnection conn) {
@@ -75,3 +78,4 @@ public sealed class ChallengeRouteProcessor : BasePacketProcessor<ChallengeRoute
         }
     }
 }
+#endif

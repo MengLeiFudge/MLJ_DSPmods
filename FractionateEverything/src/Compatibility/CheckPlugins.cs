@@ -42,7 +42,9 @@ public class CheckPlugins : BaseUnityPlugin {
     public const string VERSION = PluginInfo.PLUGIN_VERSION;
 
     private static bool _shown;
+#if !FE_STANDALONE
     private static string _missingModsList;
+#endif
 
     /// <summary>
     /// 是否在游戏加载时禁用提示信息。
@@ -65,6 +67,7 @@ public class CheckPlugins : BaseUnityPlugin {
 
         LoadTranslationsFromJson();
 
+#if !FE_STANDALONE
         //缺少模组提示
         bool dependencyOk = true;
         StringBuilder sb = new StringBuilder();
@@ -89,6 +92,7 @@ public class CheckPlugins : BaseUnityPlugin {
             );
             return;
         }
+#endif
 
         // BepInEx版本检查
         var bepInExVersion = typeof(Chainloader).Assembly.GetName().Version;
@@ -131,6 +135,7 @@ public class CheckPlugins : BaseUnityPlugin {
         NebulaMultiplayerModAPI.Unsubscribe();
     }
 
+#if !FE_STANDALONE
     private static void ShowMissingModMessage() {
         UIMessageBox.Show("万物分馏缺少模组标题".Translate(),
             "万物分馏缺少模组内容".Translate() + _missingModsList,
@@ -146,6 +151,7 @@ public class CheckPlugins : BaseUnityPlugin {
             () => Application.OpenURL("FE交流群链接".Translate())
         );
     }
+#endif
 
     private static void ShowBepInExVersionWarning() {
         UIMessageBox.Show("万物分馏BepInEx版本警告标题".Translate(),

@@ -30,11 +30,13 @@ public static class AdvancedRecipeSelectionSync {
         if (!AdvancedFractionatorRuntime.SetSelectedRecipe(factory, fractionatorId, recipeId)) {
             return false;
         }
+#if !FE_STANDALONE
         if (manual && NebulaModAPI.IsMultiplayerActive && !NebulaMultiplayerModAPI.IsOthers()) {
             int buildingId = factory.entityPool[entityId].protoId;
             NebulaModAPI.MultiplayerSession.Network.SendPacket(
                 new BuildingChangePacket(buildingId, 2, factory.planetId, entityId, recipeId));
         }
+#endif
         return true;
     }
 
@@ -74,10 +76,12 @@ public static class AdvancedRecipeSelectionSync {
             var state = FractionatorOutputState.GetExtraState(in fractionator, factory);
             lock (state) { state.RequireFullStackOutput = requireFullStack; }
         }
+#if !FE_STANDALONE
         if (manual && NebulaModAPI.IsMultiplayerActive && !NebulaMultiplayerModAPI.IsOthers()) {
             NebulaModAPI.MultiplayerSession.Network.SendPacket(
                 new BuildingChangePacket(buildingId, 3, factory.planetId, entityId, requireFullStack ? 1 : 0));
         }
+#endif
         return true;
     }
 

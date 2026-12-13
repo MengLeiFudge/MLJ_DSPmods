@@ -16,7 +16,7 @@ public static class MonumentNetwork {
             Enabled = enabled,
             Requester = NebulaMultiplayerModAPI.LocalOwner,
         };
-        if (NebulaMultiplayerModAPI.IsClient) { NebulaModAPI.MultiplayerSession.Network.SendPacket(packet); }
+        if (NebulaMultiplayerModAPI.IsClient) { NebulaMultiplayerModAPI.Send(packet); }
         else { Execute(packet); }
     }
 
@@ -25,7 +25,7 @@ public static class MonumentNetwork {
         packet.ErrorKey = errorKey ?? "";
         packet.Reply = true;
         Apply(packet);
-        if (NebulaModAPI.IsMultiplayerActive) { NebulaModAPI.MultiplayerSession.Network.SendPacket(packet); }
+        if (NebulaMultiplayerModAPI.IsMultiplayerActive) { NebulaMultiplayerModAPI.Send(packet); }
     }
 
     internal static void Apply(MonumentStarPacket packet) {
@@ -52,6 +52,7 @@ public sealed class MonumentStarPacket {
     public string ErrorKey { get; set; }
 }
 
+#if !FE_STANDALONE
 [RegisterPacketProcessor]
 public sealed class MonumentStarProcessor : BasePacketProcessor<MonumentStarPacket> {
     public override void ProcessPacket(MonumentStarPacket packet, INebulaConnection connection) {
@@ -66,3 +67,4 @@ public sealed class MonumentStarProcessor : BasePacketProcessor<MonumentStarPack
         }
     }
 }
+#endif

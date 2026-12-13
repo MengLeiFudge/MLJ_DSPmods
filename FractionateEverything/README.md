@@ -9,9 +9,15 @@
 
 Fractionate Everything is a living-industry progression built around exploration, sample analysis and sustained automation. Begin with a relic on your home world, then develop five specialized fractionators and a galaxy-wide subspace inventory.
 
-TowerFactory 为必需前置，BigTower 可选；使用模组管理器安装会一并安装 TowerFactory 的依赖。FE交互站支持塔厂生产及扩展槽位，槽位数量和分页沿用 TowerFactory / BigTower 的设置。
+默认构建中 TowerFactory 为必需前置，BigTower 可选；使用模组管理器安装会一并安装 TowerFactory 的依赖。FE交互站支持塔厂生产及扩展槽位，槽位数量和分页沿用 TowerFactory / BigTower 的设置。
 
-TowerFactory is required; BigTower is optional. Installing through a mod manager also installs TowerFactory's dependencies. FE interaction stations support tower production and expanded slots, using the slot count and paging settings supplied by these mods.
+The default build requires TowerFactory. BigTower is optional. Installing through a mod manager also installs TowerFactory's dependencies. FE interaction stations support tower production and expanded slots, using the slot count and paging settings supplied by these mods.
+
+### 纯单机内测 Standalone testing
+
+先构建同级目录的 DSPCore，再在本仓库根目录运行 `MSBuild.exe MLJ_DSPmods.sln /t:Build /p:Configuration=Debug /p:Standalone=true`。单机版和默认版都输出到 `FractionateEverything/bin/Debug`。单机版只需 BepInEx、DSPCore 主插件与预加载器、FE 主 DLL 与资源 DLL。联机请去掉 `/p:Standalone=true` 重新构建，并安装清单中的依赖。
+
+Build DSPCore in the sibling checkout, then run the command above from this repository. The standalone build uses only BepInEx, the DSPCore plugin and preloader, and both FE DLLs. Both builds share the same output directory. For multiplayer, rebuild without `/p:Standalone=true` and install the manifest dependencies.
 
 ## 存档兼容 Save Compatibility
 
