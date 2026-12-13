@@ -6,13 +6,12 @@ using System.Security.Cryptography;
 using System.Text;
 using BepInEx.Configuration;
 using BepInEx.Bootstrap;
-using CommonAPI.Systems;
+using DSPCore;
 using FE.Compatibility.Mods;
 using FE.Logic.Fractionation.Recipes;
 using FE.Logic.Items;
 using HarmonyLib;
 using UnityEngine;
-using xiaoye97;
 using static FE.FractionateEverything;
 using static FE.Utils.Utils;
 
@@ -30,19 +29,19 @@ internal static class MonumentCatalog {
 
     /// <summary>固定物品随预注册添加，来源帆等最终外部矩阵进入LDB后再添加。</summary>
     internal static void PreAdd() {
-        ItemProto rocket = ProtoRegistry.RegisterItem(IFE丰碑火箭, "FE.Monument.Rocket", "FE.Monument.RocketDescription",
+        ItemProto rocket = FE.Lifecycle.FeatureBootstrap.Content.AddItem(IFE丰碑火箭, "FE.Monument.Rocket", "FE.Monument.RocketDescription",
             "Assets/fe/monument-rocket", tab分馏 * 1000 + 112, 100, EItemType.Product,
-            ProtoRegistry.GetDefaultIconDesc(new Color(0.8f, 0.65f, 1f), Color.gray));
+            new Color(0.8f, 0.65f, 1f), Color.gray);
         rocket.UnlockKey = -1;
-        ItemProto material = ProtoRegistry.RegisterItem(IFE丰碑结晶, "FE.Monument.Crystal", "FE.Monument.CrystalDescription",
+        ItemProto material = FE.Lifecycle.FeatureBootstrap.Content.AddItem(IFE丰碑结晶, "FE.Monument.Crystal", "FE.Monument.CrystalDescription",
             "Assets/fe/monument-crystal", tab分馏 * 1000 + 113, 100, EItemType.Material,
-            ProtoRegistry.GetDefaultIconDesc(new Color(1f, 0.8f, 0.3f), Color.black));
+            new Color(1f, 0.8f, 0.3f), Color.black);
         material.UnlockKey = -1;
         material.DescFields = [];
         ItemAvailability.RegisterExternalSource(IFE丰碑结晶);
     }
 
-    /// <summary>PostAdd阶段已包含其他模组预注册的矩阵；通过LDBTool正式后注册入口加入原型。</summary>
+    /// <summary>PostAdd阶段已包含其他模组预注册的矩阵；通过DSPCore正式后注册入口加入原型。</summary>
     private static void PostAdd(ItemProto[] allItems, HashSet<int> recipeIds) {
         Dictionary<int, int> saved = [];
         foreach (string part in identityConfig.Value.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)) {
@@ -96,8 +95,8 @@ internal static class MonumentCatalog {
                 Type = EItemType.Product, StackSize = 100, UnlockKey = -1, IconPath = "Assets/fe/monument-sail",
                 GridIndex = 0, DescFields = [],
             };
-            LDBTool.PostAddProto(item);
-            if (item.ID != id) { throw new InvalidOperationException($"丰碑帆LDBTool重映射与FE身份表不一致：{id}→{item.ID}。"); }
+            Protos.RegisterItem(item, PluginInfo.PLUGIN_GUID, CoreDataPhase.DataFinalFixes);
+            if (item.ID != id) { throw new InvalidOperationException($"丰碑帆DSPCore重映射与FE身份表不一致：{id}→{item.ID}。"); }
             SailSources.Add(id, source.ID);
             var recipe = new WorldviewRecipe($"monument-sail:{source.ID}", 400000 + source.ID, item.Name,
                 ERecipe.AdvancedConversion, WorldviewRecipeKind.Monument, 0.08f,
@@ -119,31 +118,18 @@ internal static class MonumentCatalog {
         AdvancedRecipeCatalog.RegisterPostProto(rocketRecipe, 1170, tab分馏 * 1000 + 714);
     }
 
-    private static bool registered;
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(LDBTool), "AddProtos")]
-    private static void LDBTool_AddProtos_Prefix(List<List<Proto>> datas) {
-        if (registered || !ReferenceEquals(datas, AccessTools.Field(typeof(LDBTool), "PostToAdd").GetValue(null))) { return; }
-        registered = true;
-        ItemProto[] all = LDB.items.dataArray.Concat(datas.SelectMany(list => list).OfType<ItemProto>()).ToArray();
-        var recipes = new HashSet<int>(LDB.recipes.dataArray.Select(recipe => recipe.ID));
-        recipes.UnionWith(datas.SelectMany(list => list).OfType<RecipeProto>().Select(recipe => recipe.ID));
-        PostAdd(all, recipes);
+    internal static void RegisterSails(ProtoPhaseContext data) {
+        ItemProto[] items = LDB.items.dataArray.Concat(Protos.GetByPhase(data.Phase)
+            .Select(entry => entry.Proto).OfType<ItemProto>()).ToArray();
+        var recipeIds = new HashSet<int>(LDB.recipes.dataArray.Select(recipe => recipe.ID));
+        recipeIds.UnionWith(Protos.GetByPhase(data.Phase).Select(entry => entry.Proto).OfType<RecipeProto>().Select(recipe => recipe.ID));
+        PostAdd(items, recipeIds);
     }
 
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(LDBTool), "AddProtos")]
-    private static void LDBTool_AddProtos_Postfix(List<List<Proto>> datas) {
-        if (!registered || !ReferenceEquals(datas, AccessTools.Field(typeof(LDBTool), "PostToAdd").GetValue(null))) { return; }
+    internal static void FinalizeSails() {
         foreach (var pair in SailSources) {
             ItemProto item = LDB.items.Select(pair.Key);
-            item.Preload(item.index);
             item._iconSprite = MonumentIcons.GetSailIcon(LDB.items.Select(pair.Value));
-        }
-        foreach (WorldviewRecipe recipe in Recipes) {
-            RecipeProto proto = LDB.recipes.Select(AdvancedRecipeCatalog.GetProtoId(recipe.PersistentId));
-            proto.Preload(Array.IndexOf(LDB.recipes.dataArray, proto));
         }
         RefreshNames();
     }

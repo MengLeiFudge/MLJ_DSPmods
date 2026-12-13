@@ -6,7 +6,6 @@ using System.Reflection.Emit;
 using FE.Compatibility.Mods;
 using HarmonyLib;
 using UnityEngine.UI;
-using xiaoye97;
 using static FE.Utils.Utils;
 
 namespace FE.Logic.Civilization;
@@ -39,8 +38,7 @@ public static class TutorialManager {
                 DeterminatorName = string.Empty,
                 DeterminatorParams = [],
             };
-            LDBTool.PreAddProto(proto);
-            proto.Preload();
+            FE.Lifecycle.FeatureBootstrap.Content.RegisterTutorial(proto);
         }
     }
 

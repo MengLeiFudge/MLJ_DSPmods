@@ -1,5 +1,4 @@
-﻿using BuildBarTool;
-using CommonAPI.Systems;
+﻿using DSPCore;
 using FE.Compatibility.Mods;
 using FE.Logic.Enhancements.Stacking;
 using UnityEngine;
@@ -50,20 +49,19 @@ public static class BasicMineralTower {
     /// 创建并注册该分馏塔的物品、配方和模型原型。
     /// </summary>
     public static void Create() {
-        item = ProtoRegistry.RegisterItem(IFE基础矿物塔, "复制塔", "I复制塔",
+        item = FE.Lifecycle.FeatureBootstrap.Content.AddItem(IFE基础矿物塔, "复制塔", "I复制塔",
             "Assets/fe/mineral-copy-tower", tab分馏 * 1000 + 102, 30, EItemType.Production,
-            ProtoRegistry.GetDefaultIconDesc(Color.white, color));
-        recipe = ProtoRegistry.RegisterRecipe(RFE基础矿物塔,
+            Color.white, color);
+        recipe = FE.Lifecycle.FeatureBootstrap.Content.AddRecipe(RFE基础矿物塔,
             ERecipeType.Assemble, 240, [I石材, I铁块, OrbitalRing.Enable ? IOR电路控制元件 : I电路板],
             [10, 20, 5], [IFE基础矿物塔], [1],
-            "I复制塔", 0, item.GridIndex, item.Name, item.IconPath);
-        recipe.IconPath = "";
+            "I复制塔", item.GridIndex, item.Name);
         recipe.NonProductive = true;
         item.UnlockKey = -1;
         item.IconTag = "fzt";
-        model = ProtoRegistry.RegisterModel(MFE基础矿物塔, item,
-            "Entities/Prefabs/fractionator", null, [53, 11, 12, 1, 40], 0);
-        item.SetBuildBar(OrbitalRing.Enable ? 6 : 5, item.GridIndex % 10, true);
+        model = FE.Lifecycle.FeatureBootstrap.Content.AddBuildingModel(item, MFE基础矿物塔,
+            "Entities/Prefabs/fractionator", [53, 11, 12, 1, 40]);
+        item.SetBuildBar(OrbitalRing.Enable ? 6 : 5, 2, item.GridIndex % 10);
     }
 
     /// <summary>

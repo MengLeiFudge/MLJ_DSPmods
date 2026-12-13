@@ -32,10 +32,6 @@ static partial class AfterBuildEvent {
     /// 未列入清单的软依赖会在运行时打印警告。
     /// </summary>
     private static readonly ModDecompileTarget[] ModDecompileTargets = [
-        new("xiaoye97-LDBTool", "LDBTool.dll", "", "LDBToolPlugin"),
-        new("CommonAPI-CommonAPI", "CommonAPI.dll", "CommonAPI", "CommonAPIPlugin"),
-        new("CommonAPI-DSPModSave", "DSPModSave.dll", "CommonAPI", "DSPModSavePlugin"),
-        new("jinxOAO-BuildBarTool", "BuildBarTool.dll", "", "BuildBarToolPlugin"),
         new("nebula-NebulaMultiplayerModApi", "NebulaAPI.dll", "nebula", "NebulaMultiplayerModAPI"),
         new("PhantomGamers-AchievementsEnabler", "AchievementsEnabler.dll", "", "AchievementsEnabler"),
         new("blacksnipebiu-Auxilaryfunction", "Auxilaryfunction.dll", "", "Auxilaryfunction"),

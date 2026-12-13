@@ -1,7 +1,8 @@
 ﻿using System.Collections.Generic;
 using System.IO;
 using BepInEx.Configuration;
-using CommonAPI.Systems;
+using CoreKeyAction = DSPCore.CoreKeyAction;
+using CoreKeyBinds = DSPCore.KeyBinds;
 using FE.UI.MainPanel.Civilization;
 using FE.UI.MainPanel.ResourceInteraction;
 using FE.Configuration;
@@ -21,8 +22,10 @@ namespace FE.UI.MainPanel;
 public static class MainWindow {
     private const string MainPanelSelectionBlockTag = "MainPanelSelection";
     private const float LegacyContentGap = 10f;
-    private static PressKeyBind _toggleKey;
-    private static PressKeyBind _switchStyleKey;
+    /// <summary>原版按键冲突组：移动、飞行、航行、建造模式 1 与键盘键位。</summary>
+    private const int PanelConflictGroup = 1 | 256 | 512 | 4 | 2048;
+    private static bool toggleRequested;
+    private static bool switchStyleRequested;
     private static bool _legacyConfigWinInitialized;
     private static MessageBoxMainPanelWindow _legacyConfigWin;
     private static bool _analysisMainWindowInitialized;
@@ -54,28 +57,31 @@ public static class MainWindow {
     public static void Init() {
         MessageBoxMainPanelWindow.OnUICreated += CreateUI;
         MessageBoxMainPanelWindow.OnUpdateUI += UpdateUI;
-        _toggleKey = CustomKeyBindSystem.RegisterKeyBindWithReturn<PressKeyBind>(new() {
-            key = new((int)KeyCode.F, CombineKey.SHIFT_COMB, ECombineKeyAction.OnceClick, false),
-            conflictGroup = KeyBindConflict.MOVEMENT
-                            | KeyBindConflict.FLYING
-                            | KeyBindConflict.SAILING
-                            | KeyBindConflict.BUILD_MODE_1
-                            | KeyBindConflict.KEYBOARD_KEYBIND,
-            name = "OpenFracCentre",
-            canOverride = true
-        });
+        CoreKeyBinds.Register(
+            id: "OpenFracCentre",
+            ownerModGuid: PluginInfo.PLUGIN_GUID,
+            displayName: "KEYOpenFracCentre",
+            defaultKey: "Shift+F",
+            callback: RequestTogglePanel,
+            action: CoreKeyAction.Press,
+            conflictGroup: PanelConflictGroup);
 
-        _switchStyleKey = CustomKeyBindSystem.RegisterKeyBindWithReturn<PressKeyBind>(new() {
-            key = new((int)KeyCode.F, (byte)(CombineKey.CTRL_COMB | CombineKey.SHIFT_COMB), ECombineKeyAction.OnceClick,
-                false),
-            conflictGroup = KeyBindConflict.MOVEMENT
-                            | KeyBindConflict.FLYING
-                            | KeyBindConflict.SAILING
-                            | KeyBindConflict.BUILD_MODE_1
-                            | KeyBindConflict.KEYBOARD_KEYBIND,
-            name = "SwitchFracCentreStyle",
-            canOverride = true
-        });
+        CoreKeyBinds.Register(
+            id: "SwitchFracCentreStyle",
+            ownerModGuid: PluginInfo.PLUGIN_GUID,
+            displayName: "KEYSwitchFracCentreStyle",
+            defaultKey: "Ctrl+Shift+F",
+            callback: RequestSwitchStyle,
+            action: CoreKeyAction.Press,
+            conflictGroup: PanelConflictGroup);
+    }
+
+    private static void RequestTogglePanel() {
+        toggleRequested = true;
+    }
+
+    private static void RequestSwitchStyle() {
+        switchStyleRequested = true;
     }
 
     private static void CreateUI(MessageBoxMainPanelWindow wnd, RectTransform trans) {
@@ -106,6 +112,9 @@ public static class MainWindow {
     }
 
     public static void OnInputUpdate() {
+        bool toggle = toggleRequested;
+        bool switchStyle = switchStyleRequested;
+        toggleRequested = switchStyleRequested = false;
         RefreshOpenedMainPanelState();
 
         if (GameMain.isPaused
@@ -125,7 +134,7 @@ public static class MainWindow {
             return;
         }
 
-        if (_toggleKey.keyValue) {
+        if (toggle) {
             if (OpenedMainPanelType == FEMainPanelType.None) {
                 OpenSelectedMainPanel();
             } else {
@@ -134,8 +143,10 @@ public static class MainWindow {
             return;
         }
 
-        if (_switchStyleKey.keyValue && OpenedMainPanelType != FEMainPanelType.None) {
-            SwitchMainPanelFrom(OpenedMainPanelType);
+        if (switchStyle) {
+            if (OpenedMainPanelType != FEMainPanelType.None) {
+                SwitchMainPanelFrom(OpenedMainPanelType);
+            }
         }
     }
 

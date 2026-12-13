@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
-using CommonAPI.Systems;
+using DSPCore;
 using FE.Compatibility.Mods;
 using FE.Logic.Civilization.Relics;
 using FE.Logic.Enhancements.Stacking;
@@ -328,7 +328,7 @@ public static class GrowthTechnologyManager {
 
     private static void AddInfrastructureTechs() {
         TechProto planetaryVanilla = LDB.techs.Select(T行星物流系统);
-        TechProto planetary = ProtoRegistry.RegisterTech(
+        TechProto planetary = FE.Lifecycle.FeatureBootstrap.Content.AddTech(
             TFE行星内物流交互, "T行星内物流交互", "行星内物流交互描述", "行星内物流交互结果",
             "Assets/fe/行星亚空间交互", [],
             [.. planetaryVanilla.Items], [.. planetaryVanilla.ItemPoints], planetaryVanilla.HashNeeded,
@@ -340,7 +340,7 @@ public static class GrowthTechnologyManager {
         planetary.IconTag = "txxnjh";
 
         TechProto interstellarVanilla = LDB.techs.Select(T星际物流系统);
-        TechProto interstellar = ProtoRegistry.RegisterTech(
+        TechProto interstellar = FE.Lifecycle.FeatureBootstrap.Content.AddTech(
             TFE星际物流交互, "T星际物流交互", "星际物流交互描述", "星际物流交互结果",
             "Assets/fe/星际亚空间交互", [],
             [.. interstellarVanilla.Items], [.. interstellarVanilla.ItemPoints], interstellarVanilla.HashNeeded,
@@ -411,7 +411,7 @@ public static class GrowthTechnologyManager {
         int previousTech, int stage, int matrixCost, GrowthTechLevel levelDefinition, string nameKey = null) {
         TechProto reference = MatrixResearchCosts.GetReference(stage);
         string nodeNameKey = nameKey ?? $"{series.NameKey} {levelDefinition.Level}";
-        TechProto tech = ProtoRegistry.RegisterTech(
+        TechProto tech = FE.Lifecycle.FeatureBootstrap.Content.AddTech(
             techId, nodeNameKey, series.DescriptionKey, "FE成长科技结果", series.IconPath,
             previousTech > 0 ? [previousTech] : [],
             (int[])reference.Items.Clone(), (int[])reference.ItemPoints.Clone(), reference.HashNeeded,
@@ -547,7 +547,7 @@ public static class GrowthTechnologyManager {
 
     /// <summary>任务节点在第二页底部同排展示；不注册科研成本或可排队路线。</summary>
     private static void AddAbilityTech(int id, string name, string icon, int column) {
-        TechProto tech = ProtoRegistry.RegisterTech(id, name, "FE.Ability.Description", "FE成长科技结果",
+        TechProto tech = FE.Lifecycle.FeatureBootstrap.Content.AddTech(id, name, "FE.Ability.Description", "FE成长科技结果",
             $"Assets/fe/{icon}", [], [], [], 0, [], GetGrowthTechPosition(6, column));
         tech.Level = 1;
         tech.MaxLevel = 1;

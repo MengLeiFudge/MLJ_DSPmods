@@ -54,7 +54,7 @@ public static class RecipeManager {
         }
         AddRareCatalysisRecipes();
         AddInteractionRecipes();
-        // PreAdd 回调结束后 LDBTool 才合并物品，星环等模组的转化配方须按声明注册。
+        // PreAdd 回调结束后 DSPCore 才合并物品，星环等模组的转化配方须按声明注册。
         AddReplacementRecipes(requireLoadedItems: false);
         AdvancedRecipeCatalog.RegisterProtos(WorldviewRecipes);
     }

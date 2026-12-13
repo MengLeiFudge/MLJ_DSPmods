@@ -2,10 +2,7 @@
 
 这里只放难以归属到单一功能域的独立游戏引擎/数据加载 transpiler。
 
-## Files
-
-- `LDBToolPatch.cs`：LDBTool 数据加载相关 patch。
-- `ModelLoadingPatch.cs`：模型加载相关 patch。
+模型编号容量和预制体缓存归 DSPCore 的 ModelProjection 处理。
 
 ## Rules
 

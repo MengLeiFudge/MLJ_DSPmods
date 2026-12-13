@@ -158,9 +158,9 @@ FE 3.x keeps top-level save version 10 and restores readable named blocks from e
 
 ## 安装 Installation
 
-推荐使用 [r2modman](https://dsp.thunderstore.io/package/ebkr/r2modman/) 或兼容的Thunderstore管理器安装并启用FractionateEverything。清单已声明BepInEx、LDBTool、DSPModSave、CommonAPI、BuildBarTool、ModFixerOne、ErrorAnalyzer、AchievementsEnabler、TowerFactory和NebulaMultiplayerModApi依赖。成就启用器为必需插件，其平台成就开关仍遵循玩家自己的配置。
+内测版需要配套的 DSPCore 主插件和预加载器，其余依赖见安装包清单。联机双方请统一安装或统一停用 DSPCore.NebulaAdapter。读取旧档时请保留同名的 `.moddsv`，首次成功保存后会产生 `.dspcore`。之后复制存档时请一起保留它。
 
-Install with r2modman or another Thunderstore-compatible manager. Required dependencies are declared in the package manifest.
+This private build requires the matching DSPCore plugin and preloader. See the manifest for other dependencies. All peers must use the same adapter setup. Keep the matching .moddsv for legacy import and carry the .dspcore file alongside the game save after saving.
 
 手动安装或更新时，请将发布包内的 `FractionateEverything.dll` 和 `FractionateEverything.Resources.dll` 一起放入同一插件目录。后者提供图标，缺失时模组无法完整加载。旧 `fe` 图标包已不再使用。
 

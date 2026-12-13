@@ -1,6 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
-using CommonAPI.Systems;
+using DSPCore;
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
 using FE.Logic.Fractionation.Recipes;
@@ -401,8 +401,8 @@ public static partial class FractionatorWindow {
             if (selected?.RecipeType != type) { return; }
             AdvancedRecipeSelectionSync.SetSelectedRecipeAndSync(factory, entityId, selected.PersistentId, manual: true);
         };
-        UIRecipePickerExtension.Popup(Vector2.zero, advancedPickerCallback,
-            proto => AdvancedRecipeCatalog.GetRecipe(proto.ID)?.RecipeType == type);
+        Pickers.OpenRecipe(Vector2.zero, advancedPickerCallback,
+            proto => AdvancedRecipeCatalog.GetRecipe(proto.ID)?.RecipeType == type, PluginInfo.PLUGIN_GUID);
         UIRecipePicker picker = UIRoot.instance?.uiGame?.recipePicker;
         if (picker != null && picker.active && picker.onReturn == advancedPickerCallback) {
             picker.OnTypeButtonClick(tab分馏);

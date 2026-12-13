@@ -3,13 +3,10 @@ using System.IO;
 using BepInEx;
 using BepInEx.Bootstrap;
 using BepInEx.Logging;
-using CommonAPI;
-using crecheng.DSPModSave;
 using GetDspData.Export;
 using HarmonyLib;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
-using xiaoye97;
 using static BepInEx.BepInDependency.DependencyFlags;
 using static GetDspData.Utils.Utils;
 
@@ -27,9 +24,7 @@ namespace GetDspData;
 //name: Assembling Machine Mk.I  name.Translate: Assembling Machine Mk.I  Name: 制造台 Mk.I  Name.Translate: Assembling Machine Mk.I
 
 [BepInPlugin(PluginInfo.PLUGIN_GUID, PluginInfo.PLUGIN_NAME, PluginInfo.PLUGIN_VERSION)]
-[BepInDependency(LDBToolPlugin.MODGUID)]
-[BepInDependency(DSPModSavePlugin.MODGUID)]
-[BepInDependency(CommonAPIPlugin.GUID)]
+[BepInDependency(DSPCore.DSPCorePlugin.PluginGuid)]
 [BepInDependency(MoreMegaStructureGUID, SoftDependency)]
 [BepInDependency(TheyComeFromVoidGUID, SoftDependency)]
 [BepInDependency(GenesisBookGUID, SoftDependency)]
@@ -122,7 +117,7 @@ public class GetDspData : BaseUnityPlugin {
             null,
             new(typeof(GetDspData), nameof(WriteDataToFile)) {
                 after = [
-                    LDBToolPlugin.MODGUID,
+                    DSPCore.DSPCorePlugin.PluginGuid,
                     MoreMegaStructureGUID,
                     TheyComeFromVoidGUID,
                     GenesisBookGUID,

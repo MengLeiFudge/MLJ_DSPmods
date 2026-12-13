@@ -1,7 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
-using CommonAPI.Systems;
+using DSPCore;
 using FE.Compatibility.Mods;
 using FE.Logic.Civilization.Monument;
 using FE.Logic.Fractionation.Recipes;
@@ -65,9 +65,9 @@ public static class ItemManager {
     /// <returns>已注册的原胚物品原型。</returns>
     private static ItemProto RegisterTowerProto(int itemId, string name, string description, int gridOffset,
         string iconPath, Color color, string iconTag) {
-        ItemProto item = ProtoRegistry.RegisterItem(itemId, name, description, iconPath,
+        ItemProto item = FE.Lifecycle.FeatureBootstrap.Content.AddItem(itemId, name, description, iconPath,
             tab分馏 * 1000 + gridOffset, 30, EItemType.Material,
-            ProtoRegistry.GetDefaultIconDesc(color, Color.gray));
+            color, Color.gray);
         item.UnlockKey = -1;
         item.IconTag = iconTag;
         item.DescFields = [];
@@ -75,9 +75,9 @@ public static class ItemManager {
     }
 
     private static void RegisterFrag() {
-        ItemProto item = ProtoRegistry.RegisterItem(IFE残片, "残片", "I残片",
+        ItemProto item = FE.Lifecycle.FeatureBootstrap.Content.AddItem(IFE残片, "残片", "I残片",
             "Assets/fe/fragment", tab分馏 * 1000 + 108, 100, EItemType.DarkFog,
-            ProtoRegistry.GetDefaultIconDesc(Color.gray, Color.black));
+            Color.gray, Color.black);
         item.UnlockKey = -2;
         item.IconTag = "cpfragment";
         item.DescFields = [];
@@ -88,9 +88,9 @@ public static class ItemManager {
     /// </summary>
     private static void RegisterInternalItem(int itemId, string name, string description, int gridOffset,
         int stackSize, Color iconColor, Color iconBackgroundColor, string iconTag) {
-        ItemProto item = ProtoRegistry.RegisterItem(itemId, name, description,
+        ItemProto item = FE.Lifecycle.FeatureBootstrap.Content.AddItem(itemId, name, description,
             $"Assets/fe/{iconTag}", tab分馏 * 1000 + gridOffset, stackSize, EItemType.Material,
-            ProtoRegistry.GetDefaultIconDesc(iconColor, iconBackgroundColor));
+            iconColor, iconBackgroundColor);
         item.UnlockKey = -1;
         item.IconTag = iconTag;
         item.DescFields = [];

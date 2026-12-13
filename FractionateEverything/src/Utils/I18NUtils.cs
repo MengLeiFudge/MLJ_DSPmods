@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Text;
-using CommonAPI.Systems.ModLocalization;
+using LocalizationTable = DSPCore.LocalizationTable;
 
 namespace FE.Utils;
 
@@ -11,9 +11,9 @@ namespace FE.Utils;
 /// 从嵌入资源统一注册万物分馏的五语翻译。
 /// </summary>
 public static partial class Utils {
-    /// <summary>CommonAPI 接受的游戏语言代码；德语和日语使用数字 LCID。</summary>
+    /// <summary>FE 提供译文的游戏语言代码；德语和日语使用数字 LCID。</summary>
     private static readonly string[] TranslationLanguages = ["enUS", "zhCN", "frFR", "1031", "1041"];
-    /// <summary>依赖检查插件和主插件共用资源，只向 CommonAPI 注册一次。</summary>
+    /// <summary>依赖检查插件和主插件共用资源，只向 DSPCore 注册一次。</summary>
     private static bool translationsLoaded;
 
     /// <summary>
@@ -43,7 +43,7 @@ public static partial class Utils {
                 LogError("Skipping translation with an empty key.");
                 continue;
             }
-            // 直接复用解析出的字典：CommonAPI 的 RegisterTranslation 只读取并逐条复制文本，不保留也不改写这个对象。
+            // 直接复用解析出的字典：LocalizationTable.Register 只逐条复制文本，不保留也不改写这个对象。
             Dictionary<string, string> translations = entry.Value;
             bool hasEnglish = translations.TryGetValue("enUS", out string english) && !string.IsNullOrWhiteSpace(english);
             foreach (string language in TranslationLanguages) {
@@ -71,7 +71,7 @@ public static partial class Utils {
             }
             if (translations.Count == 0) { continue; }
             ValidateTranslationPlaceholders(entry.Key, translations);
-            LocalizationModule.RegisterTranslation(entry.Key, translations);
+            LocalizationTable.Register(entry.Key, translations, PluginInfo.PLUGIN_GUID);
             registeredCount++;
         }
         translationsLoaded = true;

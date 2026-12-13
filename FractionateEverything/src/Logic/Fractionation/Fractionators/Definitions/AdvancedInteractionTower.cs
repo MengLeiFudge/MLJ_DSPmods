@@ -1,5 +1,4 @@
-﻿using BuildBarTool;
-using CommonAPI.Systems;
+﻿using DSPCore;
 using FE.Compatibility.Mods;
 using FE.Logic.Enhancements.Stacking;
 using UnityEngine;
@@ -49,16 +48,16 @@ public static class AdvancedInteractionTower {
     /// 创建并注册该分馏塔的物品、配方和模型原型。
     /// </summary>
     public static void Create() {
-        item = ProtoRegistry.RegisterItem(IFE高级交互塔, "培养塔", "I培养塔",
+        item = FE.Lifecycle.FeatureBootstrap.Content.AddItem(IFE高级交互塔, "培养塔", "I培养塔",
             "Assets/fe/interaction-tower", tab分馏 * 1000 + 101, 30, EItemType.Production,
-            ProtoRegistry.GetDefaultIconDesc(Color.white, color));
+            Color.white, color);
         // 高级塔由高级交互塔培育，制造来源沿用其物品名的本地化键。
         item.ProduceFrom = "培养塔";
         item.UnlockKey = -1;
         item.IconTag = "pyt";
-        model = ProtoRegistry.RegisterModel(MFE高级交互塔, item,
-            "Entities/Prefabs/fractionator", null, [53, 1, 40], 0);
-        item.SetBuildBar(OrbitalRing.Enable ? 6 : 5, item.GridIndex % 10, true);
+        model = FE.Lifecycle.FeatureBootstrap.Content.AddBuildingModel(item, MFE高级交互塔,
+            "Entities/Prefabs/fractionator", [53, 1, 40]);
+        item.SetBuildBar(OrbitalRing.Enable ? 6 : 5, 2, item.GridIndex % 10);
     }
 
     /// <summary>

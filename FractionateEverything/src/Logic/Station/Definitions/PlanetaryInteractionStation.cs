@@ -1,5 +1,4 @@
-﻿using BuildBarTool;
-using CommonAPI.Systems;
+﻿using DSPCore;
 using FE.Compatibility.Mods;
 using FE.Logic.Civilization;
 using FE.Logic.Enhancements.Stacking;
@@ -30,20 +29,19 @@ public static class PlanetaryInteractionStation {
     }
 
     public static void Create() {
-        item = ProtoRegistry.RegisterItem(IFE行星内物流交互站, "行星内物流交互站", "I行星内物流交互站",
+        item = FE.Lifecycle.FeatureBootstrap.Content.AddItem(IFE行星内物流交互站, "行星内物流交互站", "I行星内物流交互站",
             "Assets/fe/interaction-station", tab分馏 * 1000 + 306, 10, EItemType.Production,
-            ProtoRegistry.GetDefaultIconDesc(Color.white, color));
-        recipe = ProtoRegistry.RegisterRecipe(RFE行星内物流交互站,
+            Color.white, color);
+        recipe = FE.Lifecycle.FeatureBootstrap.Content.AddRecipe(RFE行星内物流交互站,
             ERecipeType.Assemble, 1200, [I行星内物流运输站, IFE基础矿物塔, IFE基础解析塔], [1, 4, 4],
             [IFE行星内物流交互站], [1],
-            "I行星内物流交互站", TFE行星内物流交互, item.GridIndex, item.Name, item.IconPath);
-        recipe.IconPath = "";
+            "I行星内物流交互站", item.GridIndex, item.Name);
         recipe.NonProductive = true;
         item.IconTag = "xxnjhz";
         recipe.IconTag = "xxnjhz";
-        model = ProtoRegistry.RegisterModel(MFE行星内物流交互站, item,
-            "Entities/Prefabs/logistic-station", null, [53, 24, 38, 12, 10, 1, 40], 0);
-        item.SetBuildBar(OrbitalRing.Enable ? 6 : 5, item.GridIndex % 10, true);
+        model = FE.Lifecycle.FeatureBootstrap.Content.AddBuildingModel(item, MFE行星内物流交互站,
+            "Entities/Prefabs/logistic-station", [53, 24, 38, 12, 10, 1, 40]);
+        item.SetBuildBar(OrbitalRing.Enable ? 6 : 5, 2, item.GridIndex % 10);
         //设定升降级关系
         ItemProto oriItem = LDB.items.Select(I行星内物流运输站);
         int[] upgrades = [I行星内物流运输站, IFE行星内物流交互站];

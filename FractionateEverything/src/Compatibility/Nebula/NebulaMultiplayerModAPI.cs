@@ -11,6 +11,7 @@ using FE.Logic.DataCenter;
 using FE.Logic.Enhancements.Stacking;
 using FE.Logic.Enhancements.VanillaRecipes;
 using FE.Logic.Fractionation.Fractionators;
+using DSPCore;
 using NebulaAPI;
 using NebulaAPI.DataStructures;
 using NebulaAPI.GameState;
@@ -41,7 +42,9 @@ public static class NebulaMultiplayerModAPI {
     /// </summary>
     public static bool IsClient = false;
 
-    internal static int LocalOwner => NebulaModAPI.IsMultiplayerActive ? NebulaModAPI.MultiplayerSession.LocalPlayer.Id : 0;
+    /// <summary>本端玩家 ID；有 DSPCore transport 时以其会话为准。</summary>
+    internal static int LocalOwner => Multiplayer.HasTransport ? Multiplayer.LocalPlayerId :
+        NebulaModAPI.IsMultiplayerActive ? NebulaModAPI.MultiplayerSession.LocalPlayer.Id : 0;
 
     private static readonly ConcurrentDictionary<Type, Func<object, ConcurrentPlayerCollection>> PlayerAccessors = new();
 
@@ -74,28 +77,44 @@ public static class NebulaMultiplayerModAPI {
         }
         assembly = pluginInfo.Instance.GetType().Assembly;
         StationModeSync.Initialize();
+        DspCoreSync.Register();
+        Multiplayer.OnSessionChanged(OnDspCoreSessionChanged);
         NebulaModAPI.OnMultiplayerGameStarted += OnMultiplayerGameStarted;
         NebulaModAPI.OnMultiplayerGameEnded += OnMultiplayerGameEnded;
         // Nebula 主机侧仅对新完成同步的客户端触发（SimulatedWorld.OnPlayerJoinedGame → IPlayerData），
         // 因此只向该连接定向补发全量文明状态，其他玩家无需重复接收。
         NebulaModAPI.OnPlayerJoinedGame += joined => {
-            if (NebulaModAPI.MultiplayerSession?.LocalPlayer?.IsHost != true) {
+            if (NebulaModAPI.MultiplayerSession?.LocalPlayer?.IsHost != true || joined == null) {
+                return;
+            }
+            CivilizationStatePacket state = BuildCivilizationStatePacket(true, true, true, includeBasicTowerFlags: true);
+            if (state == null) { return; }
+            AdvancedFractionatorStatePacket towers = BuildAdvancedFractionatorStatePacket(fullSnapshot: true);
+            if (DspCoreSync.Enabled) {
+                // 适配器接入后，定向补发交给 DSPCore transport，避免与原生 Nebula 双路并存。
+                DspCoreSync.SendCivilizationStateTo(joined.PlayerId, state.data, state.fragments, state.fragmentInc,
+                    state.memory, state.memoryInc, state.configuredMaxStack);
+                if (towers != null) { DspCoreSync.SendAdvancedTowerStateTo(joined.PlayerId, towers.data, towers.fullSnapshot); }
                 return;
             }
             INebulaPlayer player = GetJoinedPlayer(joined);
             if (player == null) { return; }
-            CivilizationStatePacket state = BuildCivilizationStatePacket(true, true, true, includeBasicTowerFlags: true);
-            if (state == null) { return; }
             player.SendPacket(state);
-            AdvancedFractionatorStatePacket towers = BuildAdvancedFractionatorStatePacket(fullSnapshot: true);
             if (towers != null) { player.SendPacket(towers); }
         };
         CheckPlugins.LogInfo("NebulaMultiplayerModAPI Compat finish.");
     }
 
     public static void OnMultiplayerGameStarted() {
-        IsMultiplayerActive = NebulaModAPI.IsMultiplayerActive;
-        IsClient = IsMultiplayerActive && NebulaModAPI.MultiplayerSession.LocalPlayer.IsClient;
+        // 适配器已接管 transport 时以 DSPCore 会话为准，避免两套会话标记分叉。
+        if (Multiplayer.HasTransport) {
+            MultiplayerSessionState state = Multiplayer.Session;
+            IsMultiplayerActive = state.IsActive;
+            IsClient = state.IsActive && state.IsClient;
+        } else {
+            IsMultiplayerActive = NebulaModAPI.IsMultiplayerActive;
+            IsClient = IsMultiplayerActive && NebulaModAPI.MultiplayerSession.LocalPlayer.IsClient;
+        }
         MemoryDeliverySync.Initialize();
     }
 
@@ -107,8 +126,17 @@ public static class NebulaMultiplayerModAPI {
         CivilizationRecoveryManager.ResetNetworkRequestThrottle();
     }
 
+    /// <summary>同步 DSPCore 适配器上报的会话状态。</summary>
+    private static void OnDspCoreSessionChanged(MultiplayerSessionState state) {
+        if (!Multiplayer.HasTransport) { return; }
+        IsMultiplayerActive = state.IsActive;
+        IsClient = state.IsActive && state.IsClient;
+    }
+
     public static bool IsOthers()// 由其他玩家的数据包触发
     {
+        // 有 DSPCore transport 时由适配器判定远端请求作者，不再直连 Nebula 会话对象。
+        if (Multiplayer.HasTransport) { return Multiplayer.IsHandlingRemoteRequest; }
         var factoryManager = NebulaModAPI.MultiplayerSession.Factories;
         return factoryManager.IsIncomingRequest.Value
                && factoryManager.PacketAuthor != NebulaModAPI.MultiplayerSession.LocalPlayer.Id;
@@ -124,6 +152,11 @@ public static class NebulaMultiplayerModAPI {
     public static void BroadcastCivilizationState(bool civilizationDirty, bool dataCenterDirty, bool stationModesDirty) {
         CivilizationStatePacket packet = BuildCivilizationStatePacket(civilizationDirty, dataCenterDirty, stationModesDirty);
         if (packet == null) {
+            return;
+        }
+        if (DspCoreSync.Enabled) {
+            DspCoreSync.BroadcastCivilizationState(packet.data, packet.fragments, packet.fragmentInc,
+                packet.memory, packet.memoryInc, packet.configuredMaxStack);
             return;
         }
         NebulaModAPI.MultiplayerSession?.Network?.SendPacket(packet);
@@ -189,7 +222,12 @@ public static class NebulaMultiplayerModAPI {
     /// <param name="fullSnapshot">加入时发送完整快照；普通秒更新只发送增量。</param>
     public static void BroadcastAdvancedFractionatorState(bool fullSnapshot = false) {
         var packet = BuildAdvancedFractionatorStatePacket(fullSnapshot);
-        if (packet != null) { NebulaModAPI.MultiplayerSession?.Network?.SendPacket(packet); }
+        if (packet == null) { return; }
+        if (DspCoreSync.Enabled) {
+            DspCoreSync.BroadcastAdvancedTowerState(packet.data, packet.fullSnapshot);
+            return;
+        }
+        NebulaModAPI.MultiplayerSession?.Network?.SendPacket(packet);
     }
 
     private static AdvancedFractionatorStatePacket BuildAdvancedFractionatorStatePacket(bool fullSnapshot) {
@@ -417,48 +455,9 @@ public class CivilizationStatePacketProcessor : BasePacketProcessor<Civilization
             return;
         }
 
-        bool civilizationApplied = false;
-        bool dataCenterApplied = false;
-        using (IReaderProvider provider = NebulaModAPI.GetBinaryReader(packet.data)) {
-            BinaryReader reader = provider.BinaryReader;
-            reader.ReadBlocks(
-                ("Civilization", br => {
-                    CivilizationModule.Import(br);
-                    civilizationApplied = true;
-                }),
-                ("DataCenter", br => {
-                    // 稀疏 Import 不会清除缺席槽；先清空旧库存再导入主机全量快照，但不清除客户端活跃取料租约。
-                    ResetForMultiplayerSnapshot();
-                    Import(br);
-                    dataCenterApplied = true;
-                }),
-                ("StationModes", FE.Logic.Station.StationManager.Import),
-                ("BasicTowerFlags", FractionatorOutputState.ImportNonDefaultFullStackFlags)
-            );
-        }
-        if (StackingManager.ConfiguredMaxStack != packet.configuredMaxStack) {
-            StackingManager.ConfiguredMaxStack = packet.configuredMaxStack;
-            StackingManager.SyncRuntimeState();
-        }
-        // 分块广播时没有到达 DataCenter 块就保留本端库存；Frag 与 Memory 只在库存块到达时按绝对值覆盖。
-        if (dataCenterApplied) {
-            lock (centerItemCount) {
-                long fragmentCount = Math.Max(0L, packet.fragments);
-                long fragmentMaxInc = fragmentCount > long.MaxValue / 10L ? long.MaxValue : fragmentCount * 10L;
-                centerItemCount[IFE残片] = fragmentCount;
-                centerItemInc[IFE残片] = Math.Max(0L, Math.Min(packet.fragmentInc, fragmentMaxInc));
-
-                long memoryCount = Math.Max(0L, packet.memory);
-                long memoryMaxInc = memoryCount > long.MaxValue / 10L ? long.MaxValue : memoryCount * 10L;
-                centerItemCount[IFE记忆源点] = memoryCount;
-                centerItemInc[IFE记忆源点] = Math.Max(0L, Math.Min(packet.memoryInc, memoryMaxInc));
-            }
-        }
-        // 文明与物品互相依赖：只到达库存块时也要刷新成长效果和高级塔库存里程碑；仅槽位设置到达时无需重算。
-        if (civilizationApplied || dataCenterApplied) {
-            CivilizationModule.AfterImport();
-            VanillaRecipeManager.RefreshComputedTimes();
-        }
+        // 应用逻辑与 DSPCore 桥共用，协议字段和块名保持一致。
+        CivilizationStateApply.Apply(packet.data, packet.fragments, packet.fragmentInc, packet.memory,
+            packet.memoryInc, packet.configuredMaxStack);
     }
 }
 

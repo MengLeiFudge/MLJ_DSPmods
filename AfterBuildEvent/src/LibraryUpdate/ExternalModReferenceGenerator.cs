@@ -27,12 +27,6 @@ static partial class AfterBuildEvent {
 
     private static readonly ExternalModReferenceTarget[] ExternalModReferenceTargets = [
         new() {
-            PropertyName = "BuildBarToolHintPath",
-            ModName = "BuildBarTool",
-            RelativeDllPaths = ["BuildBarTool.dll", @"plugins\BuildBarTool.dll"],
-            Keywords = ["BuildBarTool"],
-        },
-        new() {
             PropertyName = "TheyComeFromVoidHintPath",
             ModName = "TheyComeFromVoid",
             RelativeDllPaths = ["DSP_Battle.dll", @"plugins\DSP_Battle.dll"],

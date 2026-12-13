@@ -10,7 +10,7 @@ Items/
 ├── MineralValues.cs  # 主题矿脉、气体及海洋的自然来源估值，不生成银河
 ├── MatrixNutrition.cs # 统一价值驱动的矩阵食物目录、营养与速度
 ├── ItemAvailability.cs # 最终原型的合法来源闭包及外部来源声明
-└── Presentation/     # 图标集、物品/信号选择器与标签选择器 patch
+└── Presentation/     # 通过 DSPCore 挂载图标并校验尺寸
 ```
 
 ## Rules

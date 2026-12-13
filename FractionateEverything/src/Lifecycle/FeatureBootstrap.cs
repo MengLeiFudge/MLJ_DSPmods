@@ -15,7 +15,18 @@ namespace FE.Lifecycle;
 public static class FeatureBootstrap {
     private static bool finished;
 
-    public static void PreAddData() {
+    internal static DSPCore.ProtoPhaseContext Content { get; private set; }
+
+    public static void PreAddData(DSPCore.ProtoPhaseContext data) {
+        Content = data;
+        try {
+            RegisterContent();
+        } finally {
+            Content = null;
+        }
+    }
+
+    private static void RegisterContent() {
         // 添加生命工业使用的核心物品与原胚
         ItemManager.AddCoreItemsAndPrototypes();
         MonumentCatalog.PreAdd();
@@ -30,7 +41,8 @@ public static class FeatureBootstrap {
         RecipeManager.RegisterAdvancedRecipeProtos();
     }
 
-    public static void PostAddData() {
+    private static void PostAddData() {
+        MonumentCatalog.FinalizeSails();
         // 设置分馏塔、物流交互站颜色
         FractionatorManager.SetFractionatorMaterial();
         StationManager.SetStationMaterial();
@@ -44,6 +56,7 @@ public static class FeatureBootstrap {
             return;
         }
 
+        PostAddData();
         GrowthTechnologyManager.FinalizeResearchCosts();
         StackingManager.ApplyVanillaTechProtoOverrides();
         GrowthTechnologyManager.ApplyTechLayout();

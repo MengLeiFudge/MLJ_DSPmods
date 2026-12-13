@@ -4,14 +4,10 @@ using BepInEx;
 using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using BepInEx.Logging;
-using BuildBarTool;
-using CommonAPI;
-using crecheng.DSPModSave;
 using FE.Compatibility.Mods;
 using FE.Compatibility.Nebula;
 using HarmonyLib;
 using UnityEngine;
-using xiaoye97;
 using static FE.Utils.Utils;
 
 namespace FE.Compatibility;
@@ -20,10 +16,7 @@ namespace FE.Compatibility;
 /// 加载万物分馏主插件前，检测是否使用其他mod，并对其进行适配。
 /// </summary>
 [BepInPlugin(GUID, NAME, VERSION)]
-[BepInDependency(LDBToolPlugin.MODGUID, BepInDependency.DependencyFlags.SoftDependency)]
-[BepInDependency(DSPModSavePlugin.MODGUID, BepInDependency.DependencyFlags.SoftDependency)]
-[BepInDependency(CommonAPIPlugin.GUID, BepInDependency.DependencyFlags.SoftDependency)]
-[BepInDependency(BuildBarToolPlugin.GUID, BepInDependency.DependencyFlags.SoftDependency)]
+[BepInDependency(DSPCore.DSPCorePlugin.PluginGuid)]
 [BepInDependency(NebulaMultiplayerModAPI.GUID, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(AchievementsEnabler.GUID, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(Auxilaryfunction.GUID, BepInDependency.DependencyFlags.SoftDependency)]
@@ -75,22 +68,6 @@ public class CheckPlugins : BaseUnityPlugin {
         //缺少模组提示
         bool dependencyOk = true;
         StringBuilder sb = new StringBuilder();
-        if (!Chainloader.PluginInfos.ContainsKey(LDBToolPlugin.MODGUID)) {
-            dependencyOk = false;
-            sb.Append($"\nLDBTool ({LDBToolPlugin.MODGUID})");
-        }
-        if (!Chainloader.PluginInfos.ContainsKey(DSPModSavePlugin.MODGUID)) {
-            dependencyOk = false;
-            sb.Append($"\nDSPModSave ({DSPModSavePlugin.MODGUID})");
-        }
-        if (!Chainloader.PluginInfos.ContainsKey(CommonAPIPlugin.GUID)) {
-            dependencyOk = false;
-            sb.Append($"\nCommonAPI ({CommonAPIPlugin.GUID})");
-        }
-        if (!Chainloader.PluginInfos.ContainsKey(BuildBarToolPlugin.GUID)) {
-            dependencyOk = false;
-            sb.Append($"\nBuildBarTool ({BuildBarToolPlugin.GUID})");
-        }
         if (!Chainloader.PluginInfos.ContainsKey(NebulaMultiplayerModAPI.GUID)) {
             dependencyOk = false;
             sb.Append($"\nNebulaMultiplayerModAPI ({NebulaMultiplayerModAPI.GUID})");

@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using BepInEx.Configuration;
-using CommonAPI.Systems;
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
 using FE.Logic.DataCenter;
@@ -372,7 +371,7 @@ public static class ItemInteraction {
         float popupX = tab.anchoredPosition.x - tab.rect.width / 2;
         //物品选取窗口左上角的Y值（anchoredPosition是中心点）
         float popupY = tab.anchoredPosition.y + tab.rect.height / 2 - y;
-        UIItemPickerExtension.Popup(new(popupX, popupY), item => {
+        DSPCore.Pickers.OpenItem(new(popupX, popupY), item => {
             if (item == null) return;
             if (GetModDataItemCount(item.ID) == 0) {
                 ShowNotStoredItemEntry.Value = true;
@@ -385,7 +384,7 @@ public static class ItemInteraction {
                 _currentPage = index / ItemsPerPage;
             }
             RefreshUI(force: true);
-        }, true, item => true);
+        }, showLocked: true);
     }
 
     private static List<(ItemProto item, long count)> GetDisplayItems() {
