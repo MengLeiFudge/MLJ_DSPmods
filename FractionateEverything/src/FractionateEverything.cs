@@ -152,6 +152,7 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler, 
     }
 
     private void OnDestroy() {
+        DSPCore.InventoryDisplay.Unregister(PluginInfo.PLUGIN_GUID);
         MyWindowManager.Enable(false);
     }
 

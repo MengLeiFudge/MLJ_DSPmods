@@ -127,6 +127,10 @@ public class CheckPlugins : BaseUnityPlugin {
         );
     }
 
+    private void OnDestroy() {
+        NebulaMultiplayerModAPI.Unsubscribe();
+    }
+
     private static void ShowMissingModMessage() {
         UIMessageBox.Show("万物分馏缺少模组标题".Translate(),
             "万物分馏缺少模组内容".Translate() + _missingModsList,

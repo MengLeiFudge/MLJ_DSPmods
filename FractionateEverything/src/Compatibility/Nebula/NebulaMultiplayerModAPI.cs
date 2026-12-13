@@ -9,7 +9,6 @@ using FE.Logic.Civilization;
 using FE.Logic.Civilization.Relics;
 using FE.Logic.DataCenter;
 using FE.Logic.Enhancements.Stacking;
-using FE.Logic.Enhancements.VanillaRecipes;
 using FE.Logic.Fractionation.Fractionators;
 using DSPCore;
 using NebulaAPI;
@@ -81,28 +80,37 @@ public static class NebulaMultiplayerModAPI {
         Multiplayer.OnSessionChanged(OnDspCoreSessionChanged);
         NebulaModAPI.OnMultiplayerGameStarted += OnMultiplayerGameStarted;
         NebulaModAPI.OnMultiplayerGameEnded += OnMultiplayerGameEnded;
-        // Nebula 主机侧仅对新完成同步的客户端触发（SimulatedWorld.OnPlayerJoinedGame → IPlayerData），
-        // 因此只向该连接定向补发全量文明状态，其他玩家无需重复接收。
-        NebulaModAPI.OnPlayerJoinedGame += joined => {
-            if (NebulaModAPI.MultiplayerSession?.LocalPlayer?.IsHost != true || joined == null) {
-                return;
-            }
-            CivilizationStatePacket state = BuildCivilizationStatePacket(true, true, true, includeBasicTowerFlags: true);
-            if (state == null) { return; }
-            AdvancedFractionatorStatePacket towers = BuildAdvancedFractionatorStatePacket(fullSnapshot: true);
-            if (DspCoreSync.Enabled) {
-                // 适配器接入后，定向补发交给 DSPCore transport，避免与原生 Nebula 双路并存。
-                DspCoreSync.SendCivilizationStateTo(joined.PlayerId, state.data, state.fragments, state.fragmentInc,
-                    state.memory, state.memoryInc, state.configuredMaxStack);
-                if (towers != null) { DspCoreSync.SendAdvancedTowerStateTo(joined.PlayerId, towers.data, towers.fullSnapshot); }
-                return;
-            }
-            INebulaPlayer player = GetJoinedPlayer(joined);
-            if (player == null) { return; }
-            player.SendPacket(state);
-            if (towers != null) { player.SendPacket(towers); }
-        };
+        NebulaModAPI.OnPlayerJoinedGame += OnPlayerJoined;
         CheckPlugins.LogInfo("NebulaMultiplayerModAPI Compat finish.");
+    }
+
+    internal static void Unsubscribe() {
+        if (!Enable) { return; }
+        Multiplayer.OffSessionChanged(OnDspCoreSessionChanged);
+        NebulaModAPI.OnMultiplayerGameStarted -= OnMultiplayerGameStarted;
+        NebulaModAPI.OnMultiplayerGameEnded -= OnMultiplayerGameEnded;
+        NebulaModAPI.OnPlayerJoinedGame -= OnPlayerJoined;
+    }
+
+    // 主机仅向刚完成同步的玩家补发全量快照。
+    private static void OnPlayerJoined(IPlayerData joined) {
+        if (NebulaModAPI.MultiplayerSession?.LocalPlayer?.IsHost != true || joined == null) {
+            return;
+        }
+        CivilizationStatePacket state = BuildCivilizationStatePacket(true, true, true, includeBasicTowerFlags: true);
+        if (state == null) { return; }
+        AdvancedFractionatorStatePacket towers = BuildAdvancedFractionatorStatePacket(fullSnapshot: true);
+        if (DspCoreSync.Enabled) {
+            // 适配器接入后，定向补发交给 DSPCore transport，避免与原生 Nebula 双路并存。
+            DspCoreSync.SendCivilizationStateTo(joined.PlayerId, state.data, state.fragments, state.fragmentInc,
+                state.memory, state.memoryInc, state.configuredMaxStack);
+            if (towers != null) { DspCoreSync.SendAdvancedTowerStateTo(joined.PlayerId, towers.data, towers.fullSnapshot); }
+            return;
+        }
+        INebulaPlayer player = GetJoinedPlayer(joined);
+        if (player == null) { return; }
+        player.SendPacket(state);
+        if (towers != null) { player.SendPacket(towers); }
     }
 
     public static void OnMultiplayerGameStarted() {
