@@ -187,21 +187,25 @@ public class FractionateEverything : BaseUnityPlugin, IModCanSave, IMultiplayerM
     /// 载入存档时执行。
     /// </summary>
     public void Import(BinaryReader r) {
-        FeatureSaveRegistry.IntoOtherSave(forImport: true);
-        int version = r.ReadInt32();
-        if (version is 1 or 2) {
-            // 2.2 的物理引用由 LegacyProtoMigration 转换，FE 业务从当前规则开始。
-            if (r.BaseStream.CanSeek) {
-                r.BaseStream.Seek(0, SeekOrigin.End);
+        try {
+            FeatureSaveRegistry.IntoOtherSave(forImport: true);
+            int version = r.ReadInt32();
+            if (version is 1 or 2) {
+                // 2.2 的物理引用由 LegacyProtoMigration 转换，FE 业务从当前规则开始。
+                if (r.BaseStream.CanSeek) {
+                    r.BaseStream.Seek(0, SeekOrigin.End);
+                }
+                ResearchManager.InitializeVersion22State();
+                CivilizationModule.AfterImport();
+                VanillaRecipeManager.SyncRuntimeStateAfterImport();
+                CivilizationModule.QueueVersion22Notice();
+                return;
             }
-            ResearchManager.InitializeVersion22State();
-            CivilizationModule.AfterImport();
-            VanillaRecipeManager.SyncRuntimeStateAfterImport();
-            CivilizationModule.QueueVersion22Notice();
-            return;
+            // 3.0 按标签和块长度恢复可读取的数据，顶层版本差异不阻断加载。
+            FeatureSaveRegistry.Import(r);
+        } finally {
+            VanillaRecipeManager.EndImportSync();
         }
-        // 3.0 按标签和块长度恢复可读取的数据，顶层版本差异不阻断加载。
-        FeatureSaveRegistry.Import(r);
     }
 
     /// <summary>

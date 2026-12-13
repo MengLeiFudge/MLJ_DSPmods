@@ -45,11 +45,19 @@ public static partial class AdvancedFractionatorRuntime {
 
     /// <summary>只在空槽点燃一件备用矩阵。</summary>
     private static bool EnsureDigestingFood(AdvancedFractionatorState state, int[] consumeRegister, int preferredItemId = 0) {
-        if (state.DigestingEnergy > 0d) { return true; }
+        if (state.DigestingEnergy > 0d) {
+            // 读档或换配方后，消化槽里的当前件会继续参与采样。
+            if (state.LastSampledFoodItemId == 0) { state.LastSampledFoodItemId = state.DigestingItemId; }
+            return true;
+        }
         int itemId = GetCount(state.Foods, preferredItemId) > 0 && IsFoodItem(preferredItemId)
             ? preferredItemId : SelectReserveFood(state);
         if (itemId == 0) { return false; }
         int inc = TakeCount(state.Foods, state.FoodInc, itemId, 1);
+        if (state.LastSampledFoodItemId != 0 && state.LastSampledFoodItemId != itemId) {
+            ResetFoodSamples(state);
+        }
+        state.LastSampledFoodItemId = itemId;
         state.DigestingItemId = itemId;
         state.DigestingInc = Math.Max(0, Math.Min(10, inc));
         state.DigestingEnergy = GetBaseFoodEnergy(itemId, state.DigestingInc);

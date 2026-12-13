@@ -5,6 +5,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using Newtonsoft.Json;
+using static FE.Utils.Utils;
 
 namespace VanillaCurveSim;
 
@@ -26,11 +27,26 @@ internal static class ComparisonReporter {
         sb.AppendLine();
         sb.AppendLine("## 口径与边界");
         sb.AppendLine();
-        sb.AppendLine("生产按游戏导出的现行配方逐批结算。假设配方已解锁、主料满缓存、催化剂足量、满供电满耐久、食物不断供，产物与失败物可及时排出。每张配方单独运行一座塔，结果不能相加为一座塔的产能。回流须真实回接，催化剂持有不等于每轮消费。食物增产点只延长续航，基本矿物输入不喷涂。所选堆叠、特质与献祭资格是工况前提，不是免费科技。");
+        sb.AppendLine("生产按游戏导出的现行配方逐批结算。假设配方已解锁、主料满缓存且按每轮需求比例共享全塔带速、催化剂足量、满供电满耐久、食物不断供，产物与失败物可及时排出。每张配方单独运行一座塔，结果不能相加为一座塔的产能。回流须真实回接，催化剂持有不等于每轮消费。食物增产点只延长续航，基本矿物输入不喷涂。所选堆叠、特质与献祭资格是工况前提，不是免费科技。");
         sb.AppendLine();
         sb.AppendLine("样本研究从已取得线索开始，成功样本回接，损毁样本由外部补充。扩容另设六座解析塔，各供一种矩阵，同档共享60件缓存。源点献祭从资格开放且阶段资料已恢复时开始，报告逐分钟标记传说领悟资格。");
         sb.AppendLine();
         sb.AppendLine("这是机制与供需模拟，不是完整星图工厂仿真。未模拟探索路线、建造、运输争用、堵塞、断粮耐久、科技排队和丰碑在轨生命周期；不推导FE通关时间或综合加速指数。生产表给出所需流量，可据此核对传送带及供料能力。矩阵与物品估值来自当前导出快照，不会启动游戏更新数据。");
+        sb.AppendLine();
+        sb.AppendLine("## 3.0 核心交互配方覆盖情况");
+        sb.AppendLine();
+        var recipeIds = new HashSet<string>(data.Recipes.Select(recipe => recipe.Id), StringComparer.Ordinal);
+        void AppendCoverage(string name, string id) {
+            string status = recipeIds.Contains(id) ? "已覆盖" : "缺失，未纳入模拟";
+            sb.AppendLine($"| {name} | `{id}` | {status} |");
+        }
+        sb.AppendLine("| 配方 | 稳定 ID | 导出快照 |");
+        sb.AppendLine("| --- | --- | --- |");
+        foreach (var (id, name) in new[] { (IFE高级矿物塔, "高级矿物塔"), (IFE高级交互塔, "培养塔"), (IFE高级转化塔, "转化塔") }) {
+            AppendCoverage($"培育{name}", $"interaction-culture:{id}");
+            AppendCoverage($"{name}原胚繁育", $"interaction-breed:{id}");
+        }
+        AppendCoverage("三塔归源", "interaction-convergence:memory");
         sb.AppendLine();
         sb.AppendLine("## 原版进度基线");
         sb.AppendLine();
@@ -63,7 +79,7 @@ internal static class ComparisonReporter {
         sb.AppendLine();
         sb.AppendLine("## 样本研究");
         sb.AppendLine();
-        sb.AppendLine("阶段0为开局，1～6为蓝至白。理论耗时按预算/(每秒经过数×成功率)，不含缺料和探索；样本只有损毁计入消费。实际未完成项报告剩余共享槽，不把模拟截止当作完成时间。特质预算与白阶段同为20000次成功，取得线索仍需各自千塔资格。");
+        sb.AppendLine("阶段0为开局，1～6为蓝至白。理论耗时按预算/(每秒经过数×成功率)，不含缺料和探索；样本只有损毁计入消费。实际未完成项报告剩余共享槽，不把模拟截止当作完成时间。回收《过剩的生命》后，黄、紫、绿糖阶段各开放一个塔体破译席位。下表只统计样本研究，未模拟塔体破译。");
         sb.AppendLine();
         sb.AppendLine("| 内容 | 堆叠 | 样本价值 | 理论分钟 | 实际运行分钟 | 完成项 | 未完成槽 | 成功返还 | 损毁消费 |");
         sb.AppendLine("| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |");

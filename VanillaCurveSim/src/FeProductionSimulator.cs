@@ -15,8 +15,14 @@ internal static class FeProductionSimulator {
         float[] probabilities = FeRules.InputProbabilities(recipe, scenario);
         float[] outputs = FeRules.OutputCounts(recipe, scenario);
         ConversionSpec conversion = ConversionSpec.CreateAll().FirstOrDefault(spec => spec.Key == recipe.Id);
-        int maxMainCount = recipe.InputCounts.Where((_, i) => recipe.ConsumeProbabilities[i] >= 0.9999f).Max();
-        float rate = (float)(30d * scenario.Stack / maxMainCount);
+        // 各主料按配比共享带速，独立库存能配出的轮数由需求最大的主料限制。
+        int sumMainCount = 0, maxMainCount = 0;
+        for (int i = 0; i < recipe.InputCounts.Length; i++) {
+            if (recipe.ConsumeProbabilities[i] < 0.9999f) { continue; }
+            sumMainCount += recipe.InputCounts[i];
+            maxMainCount = Math.Max(maxMainCount, recipe.InputCounts[i]);
+        }
+        float rate = (float)(30d * scenario.Stack / sumMainCount);
         int availableRounds = (recipe.RequiresFood ? 40 : 20) * scenario.Stack / maxMainCount;
         int[] stocks = recipe.InputCounts.Select((count, i) => recipe.ConsumeProbabilities[i] < 0.1f
             ? Math.Max(5, count) : (recipe.RequiresFood ? 40 : 20) * scenario.Stack).ToArray();

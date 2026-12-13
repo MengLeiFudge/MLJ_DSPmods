@@ -9,6 +9,7 @@ using FE.Logic.Civilization;
 using FE.Logic.Civilization.Relics;
 using FE.Logic.DataCenter;
 using FE.Logic.Enhancements.Stacking;
+using FE.Logic.Enhancements.VanillaRecipes;
 using FE.Logic.Fractionation.Fractionators;
 using NebulaAPI;
 using NebulaAPI.DataStructures;
@@ -26,8 +27,8 @@ namespace FE.Compatibility.Nebula;
 /// </summary>
 public static class NebulaMultiplayerModAPI {
     public const string GUID = NebulaModAPI.API_GUID;
-    /// <summary>联机规则修订：支持单塔满堆输出同步、古文明遗物认领及分阶段破译规则。</summary>
-    public const int ProtocolVersion = 24;
+    /// <summary>联机双方统一高级塔供养与断粮、三分钟献祭均值和物流背包多槽扣取重放规则。</summary>
+    public const int ProtocolVersion = 25;
     public static bool Enable;
     public static Assembly assembly;
 
@@ -456,6 +457,7 @@ public class CivilizationStatePacketProcessor : BasePacketProcessor<Civilization
         // 文明与物品互相依赖：只到达库存块时也要刷新成长效果和高级塔库存里程碑；仅槽位设置到达时无需重算。
         if (civilizationApplied || dataCenterApplied) {
             CivilizationModule.AfterImport();
+            VanillaRecipeManager.RefreshComputedTimes();
         }
     }
 }

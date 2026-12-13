@@ -77,6 +77,8 @@ public sealed class AdvancedFractionatorState {
     internal int FlowSampleTicks;
     internal int FlowSampleRounds;
     internal double FlowSampleFoodItems;
+    /// <summary>最近采样的矩阵种类，空腹时保留以识别换粮，不持久化。</summary>
+    internal int LastSampledFoodItemId;
     /// <summary>最近的半秒耗糖样本，仅主机采样，不持久化。</summary>
     internal double[] FoodRateSamples;
     internal int FoodRateSampleIndex;

@@ -131,9 +131,15 @@ public static partial class AdvancedFractionatorRuntime {
         state.InputFlowCounts.Clear();
         state.ProcessingRate = 0d;
         state.FlowSampleTicks = state.FlowSampleRounds = 0;
+        ResetFoodSamples(state);
+        state.FlowOutputCredit = 0d;
+    }
+
+    /// <summary>换粮时单独清除耗糖样本，保留主料流量和配对进度。</summary>
+    private static void ResetFoodSamples(AdvancedFractionatorState state) {
+        state.LastSampledFoodItemId = 0;
         state.FoodConsumptionRate = state.FlowSampleFoodItems = 0d;
         state.FoodRateSampleIndex = state.FoodRateSampleCount = 0;
         if (state.FoodRateSamples != null) { Array.Clear(state.FoodRateSamples, 0, state.FoodRateSamples.Length); }
-        state.FlowOutputCredit = 0d;
     }
 }

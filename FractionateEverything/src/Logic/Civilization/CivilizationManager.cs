@@ -187,8 +187,8 @@ public static class CivilizationModule {
         AdvancedRecipeCatalog.SyncUnlocks(force: true);
         ResearchManager.RefreshAdvancedTowerInventoryMilestones();
         RelicManager.AfterImport();
-        MonumentManager.Tick(refreshVanillaRecipes: false);
         GrowthTechnologyManager.SyncRuntimeEffects();
+        MonumentManager.Tick(refreshVanillaRecipes: false);
         if (!ExplorationManager.FirstRelicClaimed) {
             ExplorationManager.EnsureFirstRelicMark();
         }

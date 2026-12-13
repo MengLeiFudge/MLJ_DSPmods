@@ -54,19 +54,12 @@ public static class VanillaRecipeManager {
 
     public static double GlobalTimeLimitRatio => StackingManager.CurrentVanillaRecipeTimeRatio / MonumentManager.SpeedFactor;
 
-    /// <summary>只从加载基线重新计算；整帧结果未改变时不刷新执行缓存。</summary>
+    /// <summary>按加载基线重算时间。缓存有效时仅在配方帧数变化后重绑设备。</summary>
     internal static void RefreshComputedTimes() {
         if (awaitingImportSync) { return; }
         double ratio = GlobalTimeLimitRatio;
         if (appliedRatio == ratio) { return; }
-        appliedRatio = ratio;
-        bool changed = false;
-        foreach (VanillaRecipe value in VanillaRecipeList) {
-            int previous = value.recipe.TimeSpend;
-            value.ApplyTimeSpend();
-            changed |= previous != value.recipe.TimeSpend;
-        }
-        if (changed) { RefreshRecipeExecuteData(); }
+        ApplyRecipeTimes(ratio, forceRebind: double.IsNaN(appliedRatio));
     }
 
     public static void RefreshRecipeExecuteData(int recipeId = 0) {
@@ -98,16 +91,23 @@ public static class VanillaRecipeManager {
 
     /// <summary>堆叠和丰碑状态恢复后，重建配方执行缓存并重新绑定已导入的设备。</summary>
     public static void SyncRuntimeStateAfterImport() {
-        appliedRatio = GlobalTimeLimitRatio;
-        ApplyRecipeTimes();
-        RefreshRecipeExecuteData();
-        awaitingImportSync = false;
+        ApplyRecipeTimes(GlobalTimeLimitRatio, forceRebind: true);
     }
 
-    private static void ApplyRecipeTimes() {
+    /// <summary>导入退出时恢复常规刷新，读取或设备重绑失败时也要解除等待。</summary>
+    internal static void EndImportSync() => awaitingImportSync = false;
+
+    private static void ApplyRecipeTimes(double ratio, bool forceRebind) {
+        // 重绑可能在配方时间已写入后失败。保留失效标记，让下次刷新重新绑定全部设备。
+        appliedRatio = double.NaN;
+        bool changed = false;
         foreach (VanillaRecipe vanillaRecipe in VanillaRecipeList) {
+            int previous = vanillaRecipe.recipe.TimeSpend;
             vanillaRecipe.ApplyTimeSpend();
+            changed |= previous != vanillaRecipe.recipe.TimeSpend;
         }
+        if (forceRebind || changed) { RefreshRecipeExecuteData(); }
+        appliedRatio = ratio;
     }
 
     private static void RefreshAssemblerExecuteData(FactorySystem factorySystem, int recipeId) {
