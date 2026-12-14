@@ -216,7 +216,7 @@ public class FractionateEverything : BaseUnityPlugin, IModCanSave, IMultiplayerM
         ModelProto.InitMaxModelIndex();
         ModelProto.InitModelIndices();
         ModelProto.InitModelOrders();
-        RecipeProto.InitRecipeItems();
+        // LDBTool 已构建配方执行表并处理重复 ID，再调用原版 InitRecipeItems 会因重复键中断加载。
         RecipeProto.InitFractionatorNeeds();
         SignalProtoSet.InitSignalKeyIdPairs();
         RaycastLogic.LoadStatic();
