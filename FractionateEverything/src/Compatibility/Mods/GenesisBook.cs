@@ -49,7 +49,7 @@ public static class GenesisBook {
         // 寻找: GameMain.data.history.TechUnlocked(proto.ID)
         var dataField = AccessTools.Field(typeof(GameMain), nameof(GameMain.data));
         var historyField = AccessTools.Field(typeof(GameData), nameof(GameData.history));
-        var idField = AccessTools.Field(typeof(TechProto), nameof(TechProto.ID));
+        var idField = AccessTools.Field(typeof(Proto), nameof(Proto.ID));
         var techUnlockedMethod = AccessTools.Method(typeof(GameHistoryData), nameof(GameHistoryData.TechUnlocked), [typeof(int)]);
         matcher.MatchForward(false,
             new CodeMatch(OpCodes.Ldsfld, dataField),

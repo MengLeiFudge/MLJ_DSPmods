@@ -133,9 +133,14 @@ public static class TheyComeFromVoid {
         harmony.Patch(AccessTools.Method(typeof(EventSystem), nameof(EventSystem.RefreshRequestMeetData)),
             transpiler: new(typeof(ItemCountRedirectPatch), nameof(ItemCountRedirectPatch.GetItemCount_Transpiler)));
         //任务链可使用所有来源物品
-        harmony.Patch(AccessTools.Method(typeof(EventSystem), nameof(EventSystem.Decision)),
-            transpiler: new(typeof(PlayerInventoryItemAccessPatches),
-                nameof(PlayerInventoryItemAccessPatches.TakeTailItems_Transpiler)));
+        MethodInfo decisionMethod =
+            AccessTools.Method(typeof(EventSystem), nameof(EventSystem.Decision), [typeof(int), typeof(ushort)])
+            ?? AccessTools.Method(typeof(EventSystem), nameof(EventSystem.Decision), [typeof(int)]);
+        if (decisionMethod != null) {
+            harmony.Patch(decisionMethod,
+                transpiler: new(typeof(PlayerInventoryItemAccessPatches),
+                    nameof(PlayerInventoryItemAccessPatches.TakeTailItems_Transpiler)));
+        }
         //元驱动刷新可使用所有来源物品
         harmony.Patch(AccessTools.Method(typeof(UIRelic), nameof(UIRelic.RollNewAlternateRelics)),
             transpiler: new(typeof(PlayerInventoryItemAccessPatches),
