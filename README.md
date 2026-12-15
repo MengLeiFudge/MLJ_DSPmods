@@ -84,7 +84,7 @@ ID 从目标群的 NapCat `get_group_root_files` 响应 `folders[].folder_id` �
 dotnet tool install tcli --version 0.2.4 --tool-path .codex/tools/tcli
 ```
 
-认证沿用 Windows User 范围的 `THUNDERSTORE_API_TOKEN`，为空时查 Machine 范围；工具只向上传子进程映射 `TCLI_AUTH_TOKEN`，不把密钥写入文件、日志或命令参数。
+认证沿用 Windows User 范围的 `THUNDERSTORE_TOKEN_MengLei`，为空时查 Machine 范围；工具只向上传子进程映射 `TCLI_AUTH_TOKEN`，不把密钥写入文件、日志或命令参数。
 
 明确批准包、版本及文件后，执行准备结果打印的命令：
 

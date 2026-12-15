@@ -104,7 +104,7 @@ Codex final replies for publish runs must include the `AfterBuildEvent.exe 1` co
 
 `ThunderstorePackage` 锁定已有 ZIP，核对 csproj、manifest、DLL 产品版本、插件版本，以及 ZIP 中每个文件与当前构建/素材的内容。ZIP 来源固定为 `AfterBuildEvent/bin/<Configuration>/ModZips`，与模式 `1` 的工作目录一致。缺失 README、过期或多余文件均阻止商店发布。FE 2.2 的资源为 `Assets/fe`，不能要求 3.0 的资源 DLL，也不能执行旧图标包退役；模式 1 与计算器部署通过 `Publishing/FeResourceDeployment.cs` 中的 `GetFeAssetBundlePath` 共用它。
 
-`ThunderstoreApi` 查询精确远端版本和 DSP 社区分类，沿用已有页面标签；只有明确 404 才表示版本不存在，网络错误直接失败。新包标签使用代码中的默认分类并核对官方 slug。`ThunderstorePublisher` 生成不含密钥的清单/TOML；上传前重新核对哈希、分类与版本唯一性。认证仅从 Windows User/Machine 的 `THUNDERSTORE_API_TOKEN` 注入子进程 `TCLI_AUTH_TOKEN`，不落盘。
+`ThunderstoreApi` 查询精确远端版本和 DSP 社区分类，沿用已有页面标签；只有明确 404 才表示版本不存在，网络错误直接失败。新包标签使用代码中的默认分类并核对官方 slug。`ThunderstorePublisher` 生成不含密钥的清单/TOML；上传前重新核对哈希、分类与版本唯一性。认证仅从 Windows User/Machine 的 `THUNDERSTORE_TOKEN_MengLei` 注入子进程 `TCLI_AUTH_TOKEN`，不落盘。
 
 本地 tcli 固定安装 0.2.4。上传调用 `publish --config-path ... --file ...`，五分钟超时，不自动重试；失败、超时及正常返回都查询远端并在 `.codex/publish/thunderstore/` 保留脱敏回执。只在精确版本激活且社区、分类一致时报告远端确认，社区审核状态另报。恢复时先查回执和远端，禁止盲目重传或自动递增版本。
 

@@ -29,7 +29,7 @@ Multiple DSP mods/tools in one solution:
 - A publish run with qqbot upload failure is not complete. Report the real qqbot/HTTP error and keep package paths visible for recovery. Automated failure must return a nonzero exit code.
 - QQ folder selection, per-target content caches and complete receipt validation follow [README](README.md#qq-群文件夹). Preserve these when importing publishing changes.
 
-**Thunderstore:** Mode `7` is independent of mode `1`. Follow [README](README.md#thunderstore-发布): prepare and verify the exact project, version, ZIP SHA256 and categories before an explicitly authorized publish. Do not automatically publish all mods, retry uploads or increment versions after failure. Authentication stays in Windows User/Machine `THUNDERSTORE_API_TOKEN` and is injected only into the CLI child process.
+**Thunderstore:** Mode `7` is independent of mode `1`. Follow [README](README.md#thunderstore-发布): prepare and verify the exact project, version, ZIP SHA256 and categories before an explicitly authorized publish. Do not automatically publish all mods, retry uploads or increment versions after failure. Authentication stays in Windows User/Machine `THUNDERSTORE_TOKEN_MengLei` and is injected only into the CLI child process.
 
 **Publish launch rule:** Required packaging/publish verification uses the automated command form from WSL in the main Windows-mounted checkout: change to `AfterBuildEvent\bin\Debug`, and run `./AfterBuildEvent.exe 1`. Do not wrap the automated publish command in `powershell.exe`, do not wait for stdin, and do not use the old interactive no-argument launch for publish completion.
 
