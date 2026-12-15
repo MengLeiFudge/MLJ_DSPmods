@@ -87,6 +87,7 @@ public static class RelicBonuses {
         Volatile.Write(ref fluidMineralOutputMultiplier, 1f);
         Volatile.Write(ref advancedMineralOutputMultiplier, 1f);
         Volatile.Write(ref embryoBreedingBonus, 0f);
+        DSPCore.Production.NotifyChanged();
     }
 
     /// <summary>根据已收集遗物集合一次性刷新全部无锁缓存。</summary>
@@ -127,5 +128,6 @@ public static class RelicBonuses {
         Volatile.Write(ref fluidMineralOutputMultiplier, hasOcean ? 1.20f : 1f);
         Volatile.Write(ref advancedMineralOutputMultiplier, hasLava ? 1.12f : 1f);
         Volatile.Write(ref embryoBreedingBonus, hasIce ? 0.10f : 0f);
+        DSPCore.Production.NotifyChanged();
     }
 }

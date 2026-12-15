@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using System.Linq;
+using DSPCore;
 using FE.Logic.Enhancements.Stacking;
 using FE.Logic.Civilization;
 using FE.Logic.Civilization.Monument;
@@ -64,6 +65,7 @@ public static class VanillaRecipeManager {
 
     public static void RefreshRecipeExecuteData(int recipeId = 0) {
         RecipeProto.InitRecipeItems();
+        Production.NotifyChanged();
         GameData data = GameMain.data;
         if (data?.factories == null) {
             return;

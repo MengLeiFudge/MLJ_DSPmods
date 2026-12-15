@@ -54,6 +54,7 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler
     #region 配置
 
     private static ConfigFile configFile;
+    private IDisposable productionRegistration;
 
     public void LoadConfig() {
         configFile = Config;
@@ -130,6 +131,8 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler
         );
         Logic.DataCenter.Patches.ItemCountRedirectPatch.RegisterInventoryDisplay();
         MainWindow.Init();
+        productionRegistration = Logic.Fractionation.FractionationProduction.Register();
+        Config.SettingChanged += OnSettingChanged;
     }
 
     private static bool IsPatchImplSubclass(Type type) {
@@ -159,7 +162,12 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler
         MyWindowManager.Enable(true);
     }
 
+    private static void OnSettingChanged(object sender, SettingChangedEventArgs args) => DSPCore.Production.NotifyChanged();
+
     private void OnDestroy() {
+        Config.SettingChanged -= OnSettingChanged;
+        productionRegistration?.Dispose();
+        productionRegistration = null;
         DSPCore.InventoryDisplay.Unregister(PluginInfo.PLUGIN_GUID);
         MyWindowManager.Enable(false);
     }
@@ -193,6 +201,7 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler
             FeatureSaveRegistry.Import(r);
         } finally {
             VanillaRecipeManager.EndImportSync();
+            DSPCore.Production.NotifyChanged();
         }
     }
 

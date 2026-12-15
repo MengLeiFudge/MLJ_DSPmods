@@ -28,6 +28,7 @@ public static class StackingManager {
     public static bool IsUnlocked => cachedIsUnlocked;
 
     private static readonly int[] ResearchStacks = [6, 8, 12, 16, 20];
+    internal static int[] FractionatorStackOptions => [1, 2, 3, BaseUnlockedMaxStack, .. ResearchStacks];
 
     /// <summary>已完成科技允许的最大层数。</summary>
     public static int ResearchMaxStack {

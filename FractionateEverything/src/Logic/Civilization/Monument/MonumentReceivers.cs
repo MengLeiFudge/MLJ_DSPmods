@@ -25,6 +25,11 @@ internal static class MonumentReceivers {
     private static double share;
     private static bool dirty;
 
+    /// <summary>满接收强度下单台有效接收站的分钟份额，每刻最多填满20件缓存。</summary>
+    internal static double FullStrengthRate {
+        get { lock (Sync) { return valid.Count == 0 ? 0d : Math.Min(20d, share) * 3600d; } }
+    }
+
     /// <summary>每秒建立只读候选快照，并自动校准空仓接收站与星系巨构类型的一致性。</summary>
     internal static void Refresh() {
         if (NebulaMultiplayerModAPI.IsClient) { return; }
@@ -71,7 +76,10 @@ internal static class MonumentReceivers {
             dirty |= share != nextShare || !valid.SetEquals(next);
             refreshBuffer = valid;
             valid = next;
-            share = nextShare;
+            if (share != nextShare) {
+                share = nextShare;
+                DSPCore.Production.NotifyChanged();
+            }
         }
     }
 
@@ -394,6 +402,7 @@ internal static class MonumentReceivers {
                 }))
             );
         }
+        DSPCore.Production.NotifyChanged();
     }
 
     internal static void ImportLegacy(BinaryReader reader) {
@@ -437,11 +446,13 @@ internal static class MonumentReceivers {
             Credits.Clear(); foreach (var pair in restored) { Credits.Add(pair.Key, pair.Value); }
             valid = receivers.Where(pair => pair.Value.Active).Select(pair => pair.Key).ToHashSet();
             share = restoredShare; dirty = false;
+            DSPCore.Production.NotifyChanged();
         }
     }
 
     internal static void IntoOtherSave() {
         lock (Sync) { Credits.Clear(); valid.Clear(); share = 0d; dirty = false; }
+        DSPCore.Production.NotifyChanged();
         needsReceiverCleanup = true;
     }
 }

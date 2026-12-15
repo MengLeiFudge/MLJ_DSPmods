@@ -10,11 +10,13 @@ namespace FE.Logic.Fractionation.Fractionators;
 /// <summary>高级塔逐件消化矩阵；备用库存、当前消化物与能量扣减共用实例锁。</summary>
 public static partial class AdvancedFractionatorRuntime {
     /// <summary>每游戏秒的基础代谢能量，为单层满带30件/秒按8%成功率计算的主料能耗的二十分之一。</summary>
-    private const double BaseMetabolismEnergyPerSecond = 30d * 0.08d / 20d;
+    internal const double BaseMetabolismEnergyPerSecond = 30d * 0.08d / 20d;
 
     /// <summary>计算计入增产点与遗物续航倍率的单件可用能量。</summary>
-    public static double GetFoodEnergy(int itemId, int inc) => GetBaseFoodEnergy(itemId, inc)
-        * RelicBonuses.FoodEnergyMultiplier;
+    public static double GetFoodEnergy(int itemId, int inc) => GetFoodEnergy(itemId, inc, true);
+
+    internal static double GetFoodEnergy(int itemId, int inc, bool includeRelics) =>
+        GetBaseFoodEnergy(itemId, inc) * (includeRelics ? RelicBonuses.FoodEnergyMultiplier : 1d);
 
     private static double GetBaseFoodEnergy(int itemId, int inc) => MatrixNutrition.GetEnergy(itemId)
         * (1d + Cargo.incTableMilli[Math.Max(0, Math.Min(10, inc))]);

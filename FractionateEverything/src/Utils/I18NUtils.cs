@@ -57,22 +57,9 @@ public static partial class Utils {
                     translations[language] = english;
                 }
             }
-            List<string> unsupported = null;
-            foreach (string language in translations.Keys) {
-                if (Array.IndexOf(TranslationLanguages, language) < 0) {
-                    LogError($"Translation '{entry.Key}' contains unsupported language '{language}'; ignoring this language.");
-                    (unsupported ??= []).Add(language);
-                }
-            }
-            if (unsupported != null) {
-                foreach (string language in unsupported) {
-                    translations.Remove(language);
-                }
-            }
-            if (translations.Count == 0) { continue; }
+            // 额外语言及地区别名由 DSPCore 统一解析。
             ValidateTranslationPlaceholders(entry.Key, translations);
-            LocalizationTable.Register(entry.Key, translations, PluginInfo.PLUGIN_GUID);
-            registeredCount++;
+            if (LocalizationTable.Register(entry.Key, translations, PluginInfo.PLUGIN_GUID) > 0) { registeredCount++; }
         }
         translationsLoaded = true;
         LogInfo($"Loaded {registeredCount} of {table.Count} translations from {resourceName}");

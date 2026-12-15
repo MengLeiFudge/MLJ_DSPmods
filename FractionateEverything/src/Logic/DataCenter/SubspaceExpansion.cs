@@ -39,7 +39,13 @@ public static class SubspaceExpansion {
         return scale;
     }
 
-    private static void PublishScaleUnsafe() => Volatile.Write(ref cachedBaseScale, GetBaseScaleUnsafe());
+    internal static bool CanExpand => !GrowthTechnologyManager.UltimateCapacity && CapacityScale < MaximumScale;
+
+    private static void PublishScaleUnsafe() {
+        bool previous = CanExpand;
+        Volatile.Write(ref cachedBaseScale, GetBaseScaleUnsafe());
+        if (previous != CanExpand) { DSPCore.Production.NotifyChanged(); }
+    }
 
     /// <summary>仅登记已从自动来源扣除的超额物料价值；不生成任何可提取实体。</summary>
     internal static void AddOverflowValue(double value) {

@@ -53,7 +53,7 @@ public static class GrowthTechnologyManager {
     /// <summary>亚空间存取能效科技方向的稳定内容 ID。</summary>
     public const string SubspaceEfficiencyTechnologyContentId = "technology:subspace-efficiency";
 
-    private const int FiniteGrowthLevelCount = 6;
+    internal const int FiniteGrowthLevelCount = 6;
     /// <summary>成长首行相对第二页宇宙探索的网格行，护盾链下方留出一行空白。</summary>
     private const int FirstGrowthRow = 36;
 
@@ -90,18 +90,27 @@ public static class GrowthTechnologyManager {
     public static int AdvancedMineralTraitLevel => Volatile.Read(ref mineralTraitLevel);
 
     /// <summary>繁育成功轮的平均原胚产量，运行结算与界面共用。</summary>
-    public static float EmbryoBreedingOutput => 1.5f + 0.25f * AdvancedInteractionTraitLevel + RelicBonuses.EmbryoBreedingBonus;
+    public static float EmbryoBreedingOutput => GetBreedingOutput(AdvancedInteractionTraitLevel, true);
+
+    internal static float GetBreedingOutput(int level, bool includeRelics) =>
+        1.5f + 0.25f * level + (includeRelics ? RelicBonuses.EmbryoBreedingBonus : 0f);
 
     /// <summary>原版矿物利用的采矿速度转为矿物成功轮产量倍率，不改变原料消耗。</summary>
     public static float MineralOutputRatio => mineralOutputRatio;
 
     /// <summary>高级矿物特质提供有限的额外产量倍率，与原版矿物利用相乘。</summary>
     public static float AdvancedMineralOutputRatio =>
-        (1f + AdvancedMineralTraitLevel * 0.25f) * RelicBonuses.AdvancedMineralOutputMultiplier;
+        GetMineralTraitRatio(AdvancedMineralTraitLevel, true);
+
+    internal static float GetMineralTraitRatio(int level, bool includeRelics) =>
+        (1f + level * 0.25f) * (includeRelics ? RelicBonuses.AdvancedMineralOutputMultiplier : 1f);
 
     /// <summary>高级转化配方的材料回收比例，结算与科技汇总共用。</summary>
     public static float AdvancedConversionRecoveryRatio =>
-        FE.Logic.Fractionation.Recipes.ConversionSpec.RecoveryRatio(AdvancedConversionTraitLevel) + RelicBonuses.ConversionRecoveryBonus;
+        GetRecoveryRatio(AdvancedConversionTraitLevel, true);
+
+    internal static float GetRecoveryRatio(int level, bool includeRelics) =>
+        FE.Logic.Fractionation.Recipes.ConversionSpec.RecoveryRatio(level) + (includeRelics ? RelicBonuses.ConversionRecoveryBonus : 0f);
 
     /// <summary>获取高级交互塔特质科技等级，范围 0..6。</summary>
     public static int AdvancedInteractionTraitLevel => Volatile.Read(ref interactionTraitLevel);
@@ -272,6 +281,7 @@ public static class GrowthTechnologyManager {
     /// </summary>
     public static void SyncRuntimeEffects() {
         GameHistoryData history = GameMain.history;
+        var previous = ProductionEffects;
         Volatile.Write(ref mineralTraitLevel, GetUnlockedLevel(TFE高级矿物特质, FiniteGrowthLevelCount));
         Volatile.Write(ref interactionTraitLevel, GetUnlockedLevel(TFE高级交互特质, FiniteGrowthLevelCount));
         Volatile.Write(ref conversionTraitLevel, GetUnlockedLevel(TFE高级转化特质, FiniteGrowthLevelCount));
@@ -283,6 +293,7 @@ public static class GrowthTechnologyManager {
         Volatile.Write(ref subspaceEnergyRatio, SubspaceEnergyRatios[GetUnlockedLevel(TFE亚空间能效 + 1, 4)]);
         float miningScale = history?.miningSpeedScale ?? 1f;
         mineralOutputRatio = float.IsNaN(miningScale) || float.IsInfinity(miningScale) ? 1f : Math.Max(1f, miningScale);
+        if (previous != ProductionEffects) { Production.NotifyChanged(); }
         int powerLevel = GetUnlockedLevel(TFE交互站电力, 4);
         int whiteLevels = Math.Max(0, GetCompletedLevel(TFE交互站电力 + 5) - 4);
         double powerRatio = (1d + powerLevel * (powerLevel + 1) * 0.05d + whiteLevels * 0.1d)
@@ -298,6 +309,9 @@ public static class GrowthTechnologyManager {
         StackingManager.ConfiguredMaxStack = StackingManager.ResearchMaxStack;
         StackingManager.SyncRuntimeState();
     }
+
+    private static (int, int, int, float, bool) ProductionEffects =>
+        (AdvancedMineralTraitLevel, AdvancedInteractionTraitLevel, AdvancedConversionTraitLevel, mineralOutputRatio, ultimateCapacity);
 
     /// <summary>切档时重置所有运行期缓存，避免新档载入前短暂读取旧档科技投影。</summary>
     public static void ResetRuntimeCache() {
@@ -332,7 +346,7 @@ public static class GrowthTechnologyManager {
             TFE行星内物流交互, "T行星内物流交互", "行星内物流交互描述", "行星内物流交互结果",
             "Assets/fe/行星亚空间交互", [],
             [.. planetaryVanilla.Items], [.. planetaryVanilla.ItemPoints], planetaryVanilla.HashNeeded,
-            [RFE行星内物流交互站], GetInteractionTechPosition(false));
+            [RFE行星内物流交互站], GetInteractionTechPosition(false)).SetPage(TechPage.Technology);
         planetary.PreTechsImplicit = [T行星物流系统];
         planetary.PropertyOverrideItems = [.. planetaryVanilla.PropertyOverrideItems];
         planetary.PropertyItemCounts = [.. planetaryVanilla.PropertyItemCounts];
@@ -344,7 +358,7 @@ public static class GrowthTechnologyManager {
             TFE星际物流交互, "T星际物流交互", "星际物流交互描述", "星际物流交互结果",
             "Assets/fe/星际亚空间交互", [],
             [.. interstellarVanilla.Items], [.. interstellarVanilla.ItemPoints], interstellarVanilla.HashNeeded,
-            [RFE星际物流交互站], GetInteractionTechPosition(true));
+            [RFE星际物流交互站], GetInteractionTechPosition(true)).SetPage(TechPage.Technology);
         interstellar.PreTechsImplicit = [T星际物流系统];
         interstellar.PropertyOverrideItems = [.. interstellarVanilla.PropertyOverrideItems];
         interstellar.PropertyItemCounts = [.. interstellarVanilla.PropertyItemCounts];
@@ -415,7 +429,7 @@ public static class GrowthTechnologyManager {
             techId, nodeNameKey, series.DescriptionKey, "FE成长科技结果", series.IconPath,
             previousTech > 0 ? [previousTech] : [],
             (int[])reference.Items.Clone(), (int[])reference.ItemPoints.Clone(), reference.HashNeeded,
-            [], GetGrowthTechPosition(series.Row, levelDefinition.Level - 1));
+            [], GetGrowthTechPosition(series.Row, levelDefinition.Level - 1)).SetPage(TechPage.Upgrade);
         GrowthTechPositions[tech.ID] = (series.Row, levelDefinition.Level - 1);
         tech.Level = levelDefinition.Level;
         tech.MaxLevel = levelDefinition.MaxLevel;
@@ -548,7 +562,7 @@ public static class GrowthTechnologyManager {
     /// <summary>任务节点在第二页底部同排展示；不注册科研成本或可排队路线。</summary>
     private static void AddAbilityTech(int id, string name, string icon, int column) {
         TechProto tech = FE.Lifecycle.FeatureBootstrap.Content.AddTech(id, name, "FE.Ability.Description", "FE成长科技结果",
-            $"Assets/fe/{icon}", [], [], [], 0, [], GetGrowthTechPosition(6, column));
+            $"Assets/fe/{icon}", [], [], [], 0, [], GetGrowthTechPosition(6, column)).SetPage(TechPage.Upgrade);
         tech.Level = 1;
         tech.MaxLevel = 1;
         tech.IsHiddenTech = true;

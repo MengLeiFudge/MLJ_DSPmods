@@ -194,21 +194,32 @@ public sealed class WorldviewRecipe : BaseRecipe {
     /// </summary>
     internal bool ContainsProduct(int itemId) => productItemIds.Contains(itemId);
 
+    /// <summary>当前影响成功轮产量的塔特质等级。</summary>
+    internal int TraitLevel => Kind switch {
+        WorldviewRecipeKind.RareCatalysis => GrowthTechnologyManager.AdvancedMineralTraitLevel,
+        WorldviewRecipeKind.EmbryoBreeding => GrowthTechnologyManager.AdvancedInteractionTraitLevel,
+        WorldviewRecipeKind.Replacement => GrowthTechnologyManager.AdvancedConversionTraitLevel,
+        _ => 0,
+    };
+
     /// <summary>成功轮实际产量；基础定义保持不变，运行与所有数值展示实时读取科技倍率。</summary>
-    public float GetOutputPerSuccess(WorldviewRecipeOutput output) {
+    public float GetOutputPerSuccess(WorldviewRecipeOutput output) =>
+        GetOutputPerSuccess(output, GrowthTechnologyManager.MineralOutputRatio, TraitLevel, true);
+
+    internal float GetOutputPerSuccess(WorldviewRecipeOutput output, float miningRatio, int level, bool includeRelics) {
         if (Kind is WorldviewRecipeKind.BasicMineral or WorldviewRecipeKind.RareCatalysis) {
-            float ratio = GrowthTechnologyManager.MineralOutputRatio;
+            float ratio = miningRatio;
             if (Kind == WorldviewRecipeKind.RareCatalysis) {
-                ratio *= GrowthTechnologyManager.AdvancedMineralOutputRatio;
-            } else if (RelicBonuses.IsFluidMineral(output.ItemId)) {
+                ratio *= GrowthTechnologyManager.GetMineralTraitRatio(level, includeRelics);
+            } else if (includeRelics && RelicBonuses.IsFluidMineral(output.ItemId)) {
                 ratio *= RelicBonuses.FluidMineralOutputMultiplier;
             }
             return output.Count * ratio;
         }
         if (Kind == WorldviewRecipeKind.EmbryoBreeding && output.ItemId == IFE通用原胚) {
-            return GrowthTechnologyManager.EmbryoBreedingOutput;
+            return GrowthTechnologyManager.GetBreedingOutput(level, includeRelics);
         }
-        return output.ScalesWithRecovery ? output.Count * GrowthTechnologyManager.AdvancedConversionRecoveryRatio : output.Count;
+        return output.ScalesWithRecovery ? output.Count * GrowthTechnologyManager.GetRecoveryRatio(level, includeRelics) : output.Count;
     }
 
     /// <summary>每次成功选中该候选的概率；非转化配方同时产出所有定义产物。</summary>
@@ -233,9 +244,9 @@ public sealed class WorldviewRecipe : BaseRecipe {
     }
 
     /// <summary>计算基础生产配方的实际成功率，供批量结算与塔窗口共用。</summary>
-    internal float GetBasicSuccessProbability(float pointsBonus, float successBoost = 0f) {
+    internal float GetBasicSuccessProbability(float pointsBonus, float successBoost = 0f, bool includeRelics = true) {
         float probability = CycleSuccessProbability;
-        if (Kind == WorldviewRecipeKind.BasicMineral) {
+        if (includeRelics && Kind == WorldviewRecipeKind.BasicMineral) {
             probability += RelicBonuses.BasicMineralSuccessBonus;
         }
         return Math.Min(1f, probability * (1f + pointsBonus) * (1f + successBoost));

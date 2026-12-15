@@ -1,0 +1,26 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="..\DefaultPath.props" />
+    <PropertyGroup>
+        <OutputType>Exe</OutputType>
+        <TargetFramework>net8.0</TargetFramework>
+        <ManagedDir>$(DSPGameDir)\DSPGAME_Data\Managed</ManagedDir>
+        <GameLibrary>$(MSBuildProjectDirectory)\obj\$(Configuration)\Assembly-CSharp.dll</GameLibrary>
+    </PropertyGroup>
+    <ItemGroup>
+        <PackageReference Include="BepInEx.BaseLib" Version="5.4.17" />
+        <PackageReference Include="HarmonyX" Version="2.5.5" />
+        <ProjectReference Include="..\FractionateEverything\FractionateEverything.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
+        <Reference Include="FractionateEverything" HintPath="..\FractionateEverything\bin\$(Configuration)\FractionateEverything.dll" />
+        <Reference Include="DSPCore" HintPath="..\..\DSPCore\DSPCore\bin\$(Configuration)\DSPCore.dll" />
+        <Reference Include="DSPCore.NebulaAdapter" HintPath="..\..\DSPCore\DSPCore.NebulaAdapter\bin\$(Configuration)\DSPCore.NebulaAdapter.dll" />
+        <Reference Include="Assembly-CSharp" HintPath="$(GameLibrary)" />
+        <Reference Include="UnityEngine.CoreModule" HintPath="$(ManagedDir)\UnityEngine.CoreModule.dll" />
+        <Reference Include="UnityEngine" HintPath="$(ManagedDir)\UnityEngine.dll" />
+        <Reference Include="UnityEngine.UI" HintPath="$(ManagedDir)\UnityEngine.UI.dll" />
+    </ItemGroup>
+    <!-- NuGet 的游戏引用可能已清空方法体。只在本项目 obj 中生成可执行副本。 -->
+    <Target Name="PrepareGameLibrary" BeforeTargets="ResolveAssemblyReferences"
+            Inputs="$(ManagedDir)\Assembly-CSharp.dll" Outputs="$(GameLibrary)">
+        <Exec Command="&quot;$(MSBuildProjectDirectory)\..\lib\BepInEx.AssemblyPublicizer.Cli.exe&quot; &quot;$(ManagedDir)\Assembly-CSharp.dll&quot; -o &quot;$(GameLibrary)&quot;" />
+    </Target>
+</Project>

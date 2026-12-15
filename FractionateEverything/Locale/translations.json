@@ -1,4 +1,19 @@
 ﻿{
+  "FE.Production.Stack": {
+    "zhCN": "堆叠上限", "enUS": "Stack limit", "frFR": "Limite d’empilement", "1031": "Stapellimit", "1041": "積載上限"
+  },
+  "FE.Production.Trait": {
+    "zhCN": "特质科技等级", "enUS": "Trait technology level", "frFR": "Niveau de technologie du trait", "1031": "Stufe der Eigenschaftstechnologie", "1041": "特性技術レベル"
+  },
+  "FE.Production.Food": {
+    "zhCN": "供养矩阵", "enUS": "Food matrix", "frFR": "Matrice nutritive", "1031": "Nährmatrix", "1041": "供給マトリックス"
+  },
+  "FE.Production.FoodPoints": {
+    "zhCN": "食物增产点数", "enUS": "Food spray points", "frFR": "Points de pulvérisation de la matrice", "1031": "Sprühpunkte der Nährmatrix", "1041": "食料の増産ポイント"
+  },
+  "FE.Production.Offering": {
+    "zhCN": "源点献祭档位", "enUS": "Memory offering tier", "frFR": "Palier d’offrande de Mémoire", "1031": "Stufe der Erinnerungsopfer", "1041": "記憶の供物ランク"
+  },
   "可燃冰催化增殖": {
     "zhCN": "可燃冰催化增殖",
     "enUS": "Fire Ice Catalytic Proliferation",

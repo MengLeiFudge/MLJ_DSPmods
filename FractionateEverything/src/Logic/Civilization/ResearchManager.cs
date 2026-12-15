@@ -324,17 +324,21 @@ public static partial class ResearchManager {
         if (!CanResearchSample(itemId, Volatile.Read(ref analysisRuntimeSnapshot))) {
             return false;
         }
+        GetSampleProbabilities(itemId, out successRatio, out destroyRatio);
+        return true;
+    }
+
+    private static void GetSampleProbabilities(int itemId, out float successRatio, out float destroyRatio) {
         if (FractionatorTowerCatalog.IsAdvancedTower(itemId)) {
             successRatio = 0.02f;
             destroyRatio = 0.02f;
-            return true;
+            return;
         }
         float value = itemId > 0 && itemId < ItemManager.itemValue.Length ? ItemManager.itemValue[itemId] : 0f;
         // maxValue表示尚未估值，不能当作极高价值；缺少估值的样本使用原矿基准。
         double factor = 1d + Math.Log10(value >= 1f && value < ItemManager.maxValue ? value : 1f);
         successRatio = (float)(0.03d / factor);
         destroyRatio = (float)Math.Min(0.15d, 0.04d + 0.02d * factor);
-        return true;
     }
 
     /// <summary>查询解析塔当前模式及互斥结果比例；界面不自行推断输入用途或概率。</summary>
@@ -1133,6 +1137,7 @@ public static partial class ResearchManager {
         Volatile.Write(ref analysisRuntimeSnapshot,
             new AnalysisRuntimeSnapshot(unchecked(analysisRuntimeSnapshot.Version + 1),
                 candidatesByItemId, [.. UnlockedContents], decodingSlots));
+        DSPCore.Production.NotifyChanged();
     }
 
     private static int GetRelatedCommonResource(int itemId) {

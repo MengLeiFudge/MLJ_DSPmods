@@ -547,8 +547,11 @@ public static partial class AdvancedFractionatorRuntime {
             multiplier = GetFoodSuccessMultiplier(state)
                 * (1f + (hasMain ? (float)Cargo.accTableMilli[minInc] : 0f));
         }
-        return Math.Min(1f, recipe.CycleSuccessProbability * (1f + sacrificeBoost) * multiplier);
+        return GetSuccessProbability(recipe, sacrificeBoost, multiplier);
     }
+
+    internal static float GetSuccessProbability(WorldviewRecipe recipe, float sacrificeBoost, float multiplier) =>
+        Math.Min(1f, recipe.CycleSuccessProbability * (1f + sacrificeBoost) * multiplier);
 
     /// <summary>读取成功轮的输入消耗概率；矿物科技只增加产量，不减少原料或催化消耗。</summary>
     /// <param name="input">当前配方输入。</param>

@@ -12,11 +12,9 @@ using static FE.Utils.Utils;
 namespace FE.Logic.Civilization;
 
 /// <summary>
-/// 按资格预告 FE 灰色问号、恢复后展示真实科技，并把两个物流交互科技归入第一页。
+/// 按资格预告 FE 灰色问号并在恢复后展示真实科技（分页由 DSPCore.Techs.SetPage 统一接管）。
 /// </summary>
 public static class TechnologyTreePatch {
-    private static readonly MethodInfo IsUpgradePageTechMethod = AccessTools.Method(
-        typeof(TechnologyTreePatch), nameof(IsUpgradePageTech));
     // 新版节点增加了前置科技明细组，旧版引用中不存在该字段。
     private static readonly FieldInfo PreTechGroupField = AccessTools.Field(typeof(UITechNode), "preTechGroup");
 
@@ -170,17 +168,6 @@ public static class TechnologyTreePatch {
     private static void TechProto_UnlockFunctionText_Postfix(TechProto __instance, ref string __result) {
         if (__instance.ID >= T运输站集装物流 && __instance.ID <= T运输站集装物流 + 2) {
             __result += "\r\n" + "FE.Growth.StationStack".Translate();
-        }
-    }
-
-    /// <summary>
-    /// 两个物流交互科技使用1621/1622，在界面中属于建筑科技第一页。
-    /// </summary>
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(TechProto), nameof(TechProto.page), MethodType.Getter)]
-    private static void TechProto_Page_Postfix(TechProto __instance, ref int __result) {
-        if (__instance.ID is TFE行星内物流交互 or TFE星际物流交互) {
-            __result = 0;
         }
     }
 
@@ -376,55 +363,4 @@ public static class TechnologyTreePatch {
         __instance.expandLine.sizeDelta = new UnityEngine.Vector2(
             __instance.tree.zoomed2 > 0.01f ? 3f : 2f, top - bottom);
     }
-
-    /// <summary>
-    /// 原版科技树有六处直接按 ID 2000 分页，需要与 TechProto.page 使用同一分类规则。
-    /// </summary>
-    [HarmonyTranspiler]
-    [HarmonyPatch(typeof(UITechTree), nameof(UITechTree._OnOpen))]
-    [HarmonyPatch(typeof(UITechTree), nameof(UITechTree.OnPageChanged))]
-    [HarmonyPatch(typeof(UITechTree), nameof(UITechTree._OnUpdate))]
-    [HarmonyPatch(typeof(UITechTree), nameof(UITechTree._OnLateUpdate))]
-    private static IEnumerable<CodeInstruction> UITechTree_PageSelection_Transpiler(
-        IEnumerable<CodeInstruction> instructions, MethodBase __originalMethod) {
-        List<CodeInstruction> codes = instructions.ToList();
-        List<int> matches = [];
-        for (int i = 0; i <= codes.Count - 5; i++) {
-            if (LoadsInt(codes[i], 2000)
-                && codes[i + 1].opcode is var lessThan
-                && (lessThan == OpCodes.Blt || lessThan == OpCodes.Blt_S)
-                && LoadsInt(codes[i + 2], 1)
-                && codes[i + 3].opcode is var branch
-                && (branch == OpCodes.Br || branch == OpCodes.Br_S)
-                && LoadsInt(codes[i + 4], 0)) {
-                matches.Add(i);
-            }
-        }
-
-        int expected = __originalMethod.Name is nameof(UITechTree._OnUpdate)
-            or nameof(UITechTree._OnLateUpdate) ? 2 : 1;
-        if (matches.Count != expected) {
-            LogError($"科技树分页补丁 {__originalMethod.Name} 预期匹配 {expected} 处，实际 {matches.Count} 处。");
-            return codes;
-        }
-
-        for (int matchIndex = matches.Count - 1; matchIndex >= 0; matchIndex--) {
-            int index = matches[matchIndex];
-            CodeInstruction replacement = new(OpCodes.Call, IsUpgradePageTechMethod);
-            replacement.labels.AddRange(codes[index].labels);
-            replacement.blocks.AddRange(codes[index].blocks);
-            codes[index] = replacement;
-            codes.RemoveRange(index + 1, 4);
-        }
-        return codes;
-    }
-
-    private static bool IsUpgradePageTech(int techId) =>
-        techId >= 2000 && techId is not TFE行星内物流交互 and not TFE星际物流交互;
-
-    private static bool LoadsInt(CodeInstruction instruction, int value) => value switch {
-        0 => instruction.opcode == OpCodes.Ldc_I4_0,
-        1 => instruction.opcode == OpCodes.Ldc_I4_1,
-        _ => instruction.opcode == OpCodes.Ldc_I4 && instruction.operand is int operand && operand == value,
-    };
 }
