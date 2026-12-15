@@ -75,12 +75,12 @@ internal static class ThunderstorePublisher {
                 throw new FileNotFoundException("缺少 tcli 0.2.4；在仓库根目录执行："
                     + "dotnet tool install tcli --version 0.2.4 --tool-path .codex/tools/tcli", cliPath);
             }
-            string token = Environment.GetEnvironmentVariable("THUNDERSTORE_API_TOKEN", EnvironmentVariableTarget.User);
+            string token = Environment.GetEnvironmentVariable("THUNDERSTORE_TOKEN_MengLei", EnvironmentVariableTarget.User);
             if (string.IsNullOrWhiteSpace(token)) {
-                token = Environment.GetEnvironmentVariable("THUNDERSTORE_API_TOKEN", EnvironmentVariableTarget.Machine);
+                token = Environment.GetEnvironmentVariable("THUNDERSTORE_TOKEN_MengLei", EnvironmentVariableTarget.Machine);
             }
             if (string.IsNullOrWhiteSpace(token)) {
-                throw new InvalidOperationException("Windows User/Machine 环境变量缺少 THUNDERSTORE_API_TOKEN。");
+                throw new InvalidOperationException("Windows User/Machine 环境变量缺少 THUNDERSTORE_TOKEN_MengLei。");
             }
             JObject receipt = new() {
                 ["started_at_utc"] = DateTime.UtcNow.ToString("O"),

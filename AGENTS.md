@@ -44,7 +44,7 @@ Multiple DSP mods in one solution:
 
 - 先按 [README 的发布流程](README.md#thunderstore-发布) 执行 `7 prepare <项目>`，核对清单、版本、ZIP SHA256 和分类。
 - 用户批准后才能执行 `7 publish <项目> <版本> --approve <ZIP SHA256>`；不自动发布全部模组，不自动增版，不对失败或超时盲目重传。
-- 认证复用 Windows User/Machine 环境变量 `THUNDERSTORE_API_TOKEN`，仅向 CLI 子进程映射 `TCLI_AUTH_TOKEN`；不得输出、落盘或放入命令参数。
+- 认证复用 Windows User/Machine 环境变量 `THUNDERSTORE_TOKEN_MengLei`，仅向 CLI 子进程映射 `TCLI_AUTH_TOKEN`；不得输出、落盘或放入命令参数。
 
 **Simulator rule:** `VanillaCurveSim` is a standalone simulator project. When only it changes, do not start `AfterBuildEvent.exe`; instead, it may be built and run directly.
 
