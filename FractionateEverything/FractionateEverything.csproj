@@ -4,6 +4,7 @@
     <Import Project="..\ExternalModReferences.generated.props" Condition="Exists('..\ExternalModReferences.generated.props')"/>
     <PropertyGroup>
         <DefineConstants Condition="'$(Standalone)' == 'true'">$(DefineConstants);FE_STANDALONE</DefineConstants>
+        <DSPCoreDir Condition="'$(DSPCoreDir)' == ''">..\..\DSPCore\DSPCore\bin\$(Configuration)</DSPCoreDir>
         <OutputType>Library</OutputType>
         <RootNamespace>FE</RootNamespace>
         <AssemblyName>FractionateEverything</AssemblyName>
@@ -18,16 +19,12 @@
         <GenesisBookHintPath Condition="'$(GenesisBookHintPath)' == '' and Exists('$(R2PluginsDir)\HiddenCirno-GenesisBook\ProjectGenesis.dll')">$(R2PluginsDir)\HiddenCirno-GenesisBook\ProjectGenesis.dll</GenesisBookHintPath>
         <GenesisBookHintPath Condition="'$(GenesisBookHintPath)' == '' and Exists('$(R2PluginsDir)\HiddenCirno-GenesisBook\ProjectGenesis.dll.old')">$(R2PluginsDir)\HiddenCirno-GenesisBook\ProjectGenesis.dll.old</GenesisBookHintPath>
     </PropertyGroup>
-    <ItemGroup Condition="'$(Standalone)' == 'true'">
-        <Compile Remove="src\Compatibility\Nebula\DspCoreSync.cs;src\Compatibility\Nebula\MemoryDeliverySync.cs;src\Compatibility\Nebula\MonumentProjectiles.cs;src\Compatibility\Nebula\NebulaMultiplayerModAPI.cs"/>
-    </ItemGroup>
     <ItemGroup>
         <ProjectReference Include="..\FractionateEverything.Resources\FractionateEverything.Resources.csproj" ReferenceOutputAssembly="false"/>
         <PackageReference Include="BepInEx.Core" Version="5.4.17"/>
         <PackageReference Include="BepInEx.PluginInfoProps" Version="1.0.0"/>
         <PackageReference Include="UnityEngine.Modules" Version="2022.3.53" IncludeAssets="compile"/>
-        <Reference Include="DSPCore" HintPath="..\..\DSPCore\DSPCore\bin\$(Configuration)\DSPCore.dll" Private="false"/>
-        <PackageReference Include="DysonSphereProgram.Modding.NebulaMultiplayerModApi" Version="2.1.0"/>
+        <Reference Include="DSPCore" HintPath="$(DSPCoreDir)\DSPCore.dll" Private="false"/>
         <!--
         DysonSphereProgram.GameLibs缺点是只有定义，没有内容。
         有两种方式将其修改为可见内容，且所有字段、属性、方法全部变为public：

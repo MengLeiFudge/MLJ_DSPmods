@@ -1,6 +1,10 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
     <Import Project="..\DefaultPath.props" />
     <PropertyGroup>
+        <AdapterDir Condition="'$(DSPCoreDir)' == ''">..\..\DSPCore\DSPCore.NebulaAdapter\bin\$(Configuration)</AdapterDir>
+        <AdapterDir Condition="'$(AdapterDir)' == ''">$(DSPCoreDir)</AdapterDir>
+        <DSPCoreDir Condition="'$(DSPCoreDir)' == ''">..\..\DSPCore\DSPCore\bin\$(Configuration)</DSPCoreDir>
+        <NebulaApiPath>$(ProfileDir)\BepInEx\plugins\nebula-NebulaMultiplayerModApi\NebulaAPI.dll</NebulaApiPath>
         <OutputType>Exe</OutputType>
         <TargetFramework>net8.0</TargetFramework>
         <ManagedDir>$(DSPGameDir)\DSPGAME_Data\Managed</ManagedDir>
@@ -11,12 +15,15 @@
         <PackageReference Include="HarmonyX" Version="2.5.5" />
         <ProjectReference Include="..\FractionateEverything\FractionateEverything.csproj" ReferenceOutputAssembly="false" SkipGetTargetFrameworkProperties="true" />
         <Reference Include="FractionateEverything" HintPath="..\FractionateEverything\bin\$(Configuration)\FractionateEverything.dll" />
-        <Reference Include="DSPCore" HintPath="..\..\DSPCore\DSPCore\bin\$(Configuration)\DSPCore.dll" />
-        <Reference Include="DSPCore.NebulaAdapter" HintPath="..\..\DSPCore\DSPCore.NebulaAdapter\bin\$(Configuration)\DSPCore.NebulaAdapter.dll" />
+        <Reference Include="DSPCore" HintPath="$(DSPCoreDir)\DSPCore.dll" />
         <Reference Include="Assembly-CSharp" HintPath="$(GameLibrary)" />
         <Reference Include="UnityEngine.CoreModule" HintPath="$(ManagedDir)\UnityEngine.CoreModule.dll" />
         <Reference Include="UnityEngine" HintPath="$(ManagedDir)\UnityEngine.dll" />
         <Reference Include="UnityEngine.UI" HintPath="$(ManagedDir)\UnityEngine.UI.dll" />
+    </ItemGroup>
+    <!-- 真实适配器只用于可选的离线接入检查，FE 和测试程序都不引用其类型。 -->
+    <ItemGroup Condition="Exists('$(AdapterDir)\DSPCore.NebulaAdapter.dll') and Exists('$(NebulaApiPath)')">
+        <None Include="$(AdapterDir)\DSPCore.NebulaAdapter.dll;$(NebulaApiPath)" Link="Adapter\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
     <!-- NuGet 的游戏引用可能已清空方法体。只在本项目 obj 中生成可执行副本。 -->
     <Target Name="PrepareGameLibrary" BeforeTargets="ResolveAssemblyReferences"

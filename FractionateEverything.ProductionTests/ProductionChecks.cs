@@ -252,17 +252,29 @@ internal static partial class Program {
             "俄语批量注册");
         Check(DspCore.Resources.TryTranslate("fixture", out string ru, "ruRU") && ru == "Тест", "俄语别名");
         Check(DspCore.Resources.TryTranslate("FE.Production.Food", out string food, "en-US") && food == "Food matrix", "参数翻译");
-        var adapter = Assembly.Load("DSPCore.NebulaAdapter").GetType("DSPCore.NebulaAdapter.NebulaMultiplayerTransport", true);
-        var transport = (IMultiplayerSessionTransport)Activator.CreateInstance(adapter, new BepInEx.Logging.ManualLogSource("FE.Tests"));
-        Multiplayer.RegisterTransport(transport);
-        Check(Multiplayer.HasTransport && !Multiplayer.Session.IsActive, "Nebula 离线会话");
-        Multiplayer.UnregisterTransport(transport);
-        Check(!Multiplayer.HasTransport, "Nebula 注销");
         var sync = Mod.GetType("FE.Compatibility.Nebula.DspCoreSync", true);
         sync.GetMethod("Register", Static).Invoke(null, null);
         foreach (string id in new[] { "civilization-state", "advanced-tower-state" }) {
             Check(DspCore.Multiplayer.TryGetPacket(Owner + "/" + id, out var packet) && packet.OwnerModGuid == Owner,
                 "联机快照 " + id);
         }
+        VerifySoftMultiplayer();
+        VerifyNebulaAdapter();
+    }
+
+    private static void VerifyNebulaAdapter() {
+        string folder = Path.Combine(AppContext.BaseDirectory, "Adapter");
+        string path = Path.Combine(folder, "DSPCore.NebulaAdapter.dll");
+        if (!File.Exists(path)) {
+            Console.WriteLine("未安装联机组件，跳过真实 Nebula 适配器检查。");
+            return;
+        }
+        Assembly.LoadFrom(Path.Combine(folder, "NebulaAPI.dll"));
+        var adapter = Assembly.LoadFrom(path).GetType("DSPCore.NebulaAdapter.NebulaMultiplayerTransport", true);
+        var transport = (IMultiplayerSessionTransport)Activator.CreateInstance(adapter, new BepInEx.Logging.ManualLogSource("FE.Tests"));
+        Multiplayer.RegisterTransport(transport);
+        Check(Multiplayer.HasTransport && !Multiplayer.Session.IsActive, "Nebula 离线会话");
+        Multiplayer.UnregisterTransport(transport);
+        Check(!Multiplayer.HasTransport, "Nebula 注销");
     }
 }

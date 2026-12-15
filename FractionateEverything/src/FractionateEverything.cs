@@ -14,8 +14,6 @@ using FE.Logic.Items.Presentation;
 using FE.UI.Foundation.Window;
 using FE.UI.MainPanel;
 using HarmonyLib;
-using NebulaAPI;
-using NebulaAPI.Interfaces;
 using static FE.Utils.Utils;
 
 namespace FE;
@@ -27,15 +25,10 @@ namespace FE;
 [BepInDependency(DSPCore.DSPCorePlugin.PluginGuid)]
 [BepInDependency(CheckPlugins.GUID)]
 #if !FE_STANDALONE
-[BepInDependency(NebulaModAPI.API_GUID)]
 [BepInDependency(TowerFactory.GUID)]
 [BepInDependency(AchievementsEnabler.GUID)]
 #endif
-public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler
-#if !FE_STANDALONE
-    , IMultiplayerModWithSettings
-#endif
-{
+public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler {
     #region 字段
 
     /// <summary>
@@ -96,9 +89,7 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler
         ModPath = Path.GetDirectoryName(executingAssembly.Location);
         IconResources.Load(ModPath);
 
-#if !FE_STANDALONE
-        NebulaModAPI.RegisterPackets(executingAssembly);
-#endif
+        RegisterMultiplayerSync();
 
         DSPCore.Protos.Data(PluginInfo.PLUGIN_GUID, FeatureBootstrap.PreAddData);
         DSPCore.Protos.DataFinalFixes(PluginInfo.PLUGIN_GUID, FE.Logic.Civilization.Monument.MonumentCatalog.RegisterSails);
@@ -225,14 +216,24 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler
         ResearchManager.InitializeGeneration3StarterState();
     }
 
-#if !FE_STANDALONE
-    /// <inheritdoc />
-    public string Version => $"{PluginInfo.PLUGIN_VERSION}.{NebulaMultiplayerModAPI.ProtocolVersion}.{(DSPCore.Multiplayer.HasTransport ? 1 : 0)}.{FE.Logic.Civilization.Monument.MonumentCatalog.IdentityHash}";
+    private void RegisterMultiplayerSync() {
+        DSPCore.Multiplayer.RegisterModSync(PluginInfo.PLUGIN_GUID, PluginInfo.PLUGIN_VERSION, Export, Import);
 
-    public bool CheckVersion(string hostVersion, string clientVersion) {
-        return hostVersion.Equals(clientVersion);
+        // 丰碑帆映射在原型加载完成后才确定，入房时校验协议和映射，磁盘存档保持原格式。
+        void Export(BinaryWriter writer) {
+            writer.Write(NebulaMultiplayerModAPI.ProtocolVersion);
+            writer.Write(Logic.Civilization.Monument.MonumentCatalog.IdentityHash);
+            this.Export(writer);
+        }
+
+        void Import(BinaryReader reader) {
+            if (reader.ReadInt32() != NebulaMultiplayerModAPI.ProtocolVersion
+                || reader.ReadString() != Logic.Civilization.Monument.MonumentCatalog.IdentityHash) {
+                throw new InvalidDataException("万物分馏联机协议或丰碑帆映射与主机不一致。请核对模组版本和矩阵配置。");
+            }
+            this.Import(reader);
+        }
     }
-#endif
 
     #endregion
 }

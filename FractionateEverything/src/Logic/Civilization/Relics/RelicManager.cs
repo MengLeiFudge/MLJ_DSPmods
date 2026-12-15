@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
-using NebulaAPI;
 using UnityEngine;
 
 using FE.Compatibility.Nebula;
@@ -103,19 +102,12 @@ public static class RelicManager {
                 lock (Sync) {
                     if (!CanClaim(relic, player.uPosition, player.planetId)) { continue; }
                 }
-                SendClaim(relic.Index);
+                NebulaMultiplayerModAPI.RequestRelicClaim(relic.Index);
             } else {
                 TryClaimFromClient(relic.Index, player.uPosition, player.planetId);
             }
         }
     }
-
-#if FE_STANDALONE
-    private static void SendClaim(int relicIndex) { }
-#else
-    private static void SendClaim(int relicIndex) => NebulaModAPI.MultiplayerSession?.Network?.SendPacket(
-        new CivilizationActionPacket { actionType = 4, markId = relicIndex });
-#endif
 
     /// <summary>仅主机可按已核实的宇宙坐标与星球身份认领；每件遗物只结算一次。</summary>
     public static bool TryClaimFromClient(int relicIndex, VectorLF3 position, int planetId) {

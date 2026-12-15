@@ -17,7 +17,6 @@ namespace FE.Compatibility;
 /// </summary>
 [BepInPlugin(GUID, NAME, VERSION)]
 [BepInDependency(DSPCore.DSPCorePlugin.PluginGuid)]
-[BepInDependency(NebulaMultiplayerModAPI.GUID, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(AchievementsEnabler.GUID, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(Auxilaryfunction.GUID, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(BigTower.GUID, BepInDependency.DependencyFlags.SoftDependency)]
@@ -71,10 +70,6 @@ public class CheckPlugins : BaseUnityPlugin {
         //缺少模组提示
         bool dependencyOk = true;
         StringBuilder sb = new StringBuilder();
-        if (!Chainloader.PluginInfos.ContainsKey(NebulaMultiplayerModAPI.GUID)) {
-            dependencyOk = false;
-            sb.Append($"\nNebulaMultiplayerModAPI ({NebulaMultiplayerModAPI.GUID})");
-        }
         if (!Chainloader.PluginInfos.ContainsKey(TowerFactory.GUID)) {
             dependencyOk = false;
             sb.Append($"\nTowerFactory ({TowerFactory.GUID})");

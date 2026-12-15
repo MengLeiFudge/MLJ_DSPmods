@@ -4,22 +4,21 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Security.Cryptography;
+using DSPCore;
 using FE.Configuration;
 using FE.Logic.Civilization;
 using FE.Logic.DataCenter;
 using HarmonyLib;
-using NebulaAPI;
-using NebulaAPI.DataStructures;
-using NebulaAPI.GameState;
-using NebulaAPI.Networking;
-using NebulaAPI.Packets;
 using static FE.Utils.Utils;
 
 namespace FE.Compatibility.Nebula;
 
 /// <summary>统一库存交付事务；主机保存两个实体背包与实际接收结果，等待客户端确认后恢复普通库存同步。</summary>
 public static class MemoryDeliverySync {
-    private static readonly Dictionary<INebulaConnection, (string RequestId, IPlayerData Player)> AwaitingConfirmation = [];
+    private const string RequestId = DspCoreSync.Prefix + "memory-delivery";
+    private const string ResultId = DspCoreSync.Prefix + "memory-delivery-result";
+    private static readonly Dictionary<ushort, (string RequestId, object Connection, StorageComponent Inventory,
+        DeliveryPackage Delivery)> AwaitingConfirmation = [];
     private static MemoryDeliveryPacket pending;
     private static string lastConfirmed;
     private static long lastSendTick;
@@ -27,6 +26,47 @@ public static class MemoryDeliverySync {
     private static FieldInfo mechaDataField;
     private static PropertyInfo mechaDataProperty;
     private static bool unavailableShown;
+    private static PropertyInfo inventoryProperty, deliveryProperty;
+
+    internal static void Register() {
+        DspCoreSync.RegisterRequest(RequestId, (r, sender) => ReceiveRequest(ReadRequest(r), sender));
+        DspCoreSync.RegisterUpdate(ResultId, r => ReceiveReceipt(new MemoryDeliveryResultPacket {
+            World = r.ReadString(), RequestId = r.ReadString(), MarkId = r.ReadInt32(),
+            Accepted = r.ReadInt32(), AcceptedInc = r.ReadInt32(), Remaining = r.ReadInt32(),
+            ReturnedSubspace = r.ReadInt32(), ReturnedSubspaceInc = r.ReadInt32(),
+        }));
+    }
+
+    private static MemoryDeliveryPacket ReadRequest(BinaryReader r) {
+        var packet = new MemoryDeliveryPacket { World = r.ReadString(), RequestId = r.ReadString(), Confirm = r.ReadBoolean() };
+        if (packet.Confirm) { return packet; }
+        packet.MarkId = r.ReadInt32();
+        packet.Count = r.ReadInt32();
+        packet.Inc = r.ReadInt32();
+        packet.InventoryBefore = DspCoreSync.ReadBytes(r, 200040);
+        packet.DeliveryBefore = DspCoreSync.ReadBytes(r, 2822);
+        packet.TakePriority = [r.ReadInt32(), r.ReadInt32(), r.ReadInt32()];
+        packet.SubspaceCount = r.ReadInt32();
+        packet.SubspaceInc = r.ReadInt32();
+        return packet;
+    }
+
+    private static void WriteRequest(BinaryWriter w, MemoryDeliveryPacket packet) {
+        w.Write(packet.World);
+        w.Write(packet.RequestId);
+        w.Write(packet.Confirm);
+        if (packet.Confirm) { return; }
+        w.Write(packet.MarkId);
+        w.Write(packet.Count);
+        w.Write(packet.Inc);
+        DspCoreSync.WriteBytes(w, packet.InventoryBefore);
+        DspCoreSync.WriteBytes(w, packet.DeliveryBefore);
+        foreach (int source in packet.TakePriority) { w.Write(source); }
+        w.Write(packet.SubspaceCount);
+        w.Write(packet.SubspaceInc);
+    }
+
+    internal static void PlayerLeft(ushort playerId) => AwaitingConfirmation.Remove(playerId);
 
     /// <summary>交付等待期间暂缓把取料额度转换成物品，避免旧背包快照遗漏新领取物料。</summary>
     internal static bool ClientBusy => pending != null;
@@ -36,14 +76,17 @@ public static class MemoryDeliverySync {
 
     /// <summary>只拦截事务等待期间的远端背包整包覆盖，不改动Nebula的磁盘格式。</summary>
     public static void Initialize() {
-        MaterialLeases.Initialize();
         if (guardInstalled) { return; }
         Type type = AccessTools.TypeByName("NebulaNetwork.PacketProcessors.Players.PlayerMechaDataProcessor");
         MethodInfo method = type == null ? null : AccessTools.DeclaredMethod(type, "ProcessPacket");
         Type packetType = method?.GetParameters().FirstOrDefault()?.ParameterType;
         mechaDataField = packetType == null ? null : AccessTools.Field(packetType, "Data");
         mechaDataProperty = packetType == null ? null : AccessTools.Property(packetType, "Data");
-        if (method == null || mechaDataField == null && mechaDataProperty == null) {
+        Type mecha = mechaDataField?.FieldType ?? mechaDataProperty?.PropertyType;
+        inventoryProperty = mecha?.GetProperty("Inventory");
+        deliveryProperty = mecha?.GetProperty("DeliveryPackage");
+        if (method == null || inventoryProperty?.CanWrite != true || deliveryProperty?.CanWrite != true
+            || inventoryProperty.PropertyType != typeof(StorageComponent) || deliveryProperty.PropertyType != typeof(DeliveryPackage)) {
             LogWarning("未找到Nebula背包同步入口，客户端自动交付暂不可用。");
             return;
         }
@@ -54,11 +97,18 @@ public static class MemoryDeliverySync {
 
     /// <summary>事务等待期间保留已经结算的库存，能量和其他机甲字段仍按Nebula原有流程更新。</summary>
     private static void PreservePendingInventory(object packet, object conn) {
-        if (conn is not INebulaConnection connection || !AwaitingConfirmation.TryGetValue(connection, out var waiting)) { return; }
-        if ((mechaDataField?.GetValue(packet) ?? mechaDataProperty?.GetValue(packet)) is IMechaData incoming) {
-            incoming.Inventory = waiting.Player.Mecha.Inventory;
-            incoming.DeliveryPackage = waiting.Player.Mecha.DeliveryPackage;
+        if (AwaitingConfirmation.Count == 0) { return; }
+        foreach (var waiting in AwaitingConfirmation.Values) {
+            if (!ReferenceEquals(conn, waiting.Connection)) { continue; }
+            object incoming = mechaDataField?.GetValue(packet) ?? mechaDataProperty?.GetValue(packet);
+            if (incoming != null) { SetInventory(incoming, waiting.Inventory, waiting.Delivery); }
+            return;
         }
+    }
+
+    private static void SetInventory(object mecha, StorageComponent inventory, DeliveryPackage delivery) {
+        inventoryProperty.SetValue(mecha, inventory);
+        deliveryProperty.SetValue(mecha, delivery);
     }
 
     /// <summary>文明切档时丢弃旧世界的交付流水；背包保护补丁与取料租约由其他入口管理。</summary>
@@ -77,20 +127,7 @@ public static class MemoryDeliverySync {
     /// <summary>等待回执时沿用相同请求重发，不能重新扣背包。</summary>
     public static bool PumpPending() {
         MaterialLeases.Pump();
-        if (!NebulaMultiplayerModAPI.IsClient) {
-            // 每帧快筛：没有等待回执的连接就不分配临时集合。
-            if (AwaitingConfirmation.Count != 0) {
-                List<INebulaConnection> dead = null;
-                foreach (INebulaConnection connection in AwaitingConfirmation.Keys) {
-                    if (!connection.IsAlive) { (dead ??= []).Add(connection); }
-                }
-                if (dead != null) {
-                    foreach (INebulaConnection connection in dead) { AwaitingConfirmation.Remove(connection); }
-                }
-            }
-            return false;
-        }
-        if (pending == null) { return false; }
+        if (!Multiplayer.IsClient || pending == null) { return false; }
         if (pending.World != WorldId) { pending = null; return false; }
         if (GameMain.gameTick - lastSendTick >= 300) { SendPending(); }
         return true;
@@ -109,8 +146,8 @@ public static class MemoryDeliverySync {
         Player player = GameMain.mainPlayer;
         StorageComponent package = player?.package;
         if (package == null || player.deliveryPackage == null) { return false; }
-        byte[] before = ExportInventory(package.Export);
-        byte[] deliveryBefore = ExportInventory(player.deliveryPackage.Export);
+        byte[] before = Multiplayer.Write(package.Export);
+        byte[] deliveryBefore = Multiplayer.Write(player.deliveryPackage.Export);
         if (ReadInventory(before) == null || ReadDelivery(deliveryBefore) == null) {
             if (!unavailableShown) {
                 unavailableShown = true;
@@ -136,15 +173,15 @@ public static class MemoryDeliverySync {
 
     private static void SendPending() {
         lastSendTick = GameMain.gameTick;
-        NebulaModAPI.MultiplayerSession.Network.SendPacket(pending);
+        Multiplayer.SendHostRelay(RequestId, w => WriteRequest(w, pending));
     }
 
     /// <summary>主机从连接取得身份和位置；只有原始流水可以复用既有回执。</summary>
-    internal static void ReceiveRequest(MemoryDeliveryPacket packet, INebulaConnection connection) {
+    internal static void ReceiveRequest(MemoryDeliveryPacket packet, ushort playerId) {
         if (packet.World != WorldId || !Guid.TryParseExact(packet.RequestId, "N", out _)) { return; }
         if (packet.Confirm) {
-            if (AwaitingConfirmation.TryGetValue(connection, out var waiting) && waiting.RequestId == packet.RequestId) {
-                AwaitingConfirmation.Remove(connection);
+            if (AwaitingConfirmation.TryGetValue(playerId, out var waiting) && waiting.RequestId == packet.RequestId) {
+                AwaitingConfirmation.Remove(playerId);
             }
             return;
         }
@@ -155,17 +192,16 @@ public static class MemoryDeliverySync {
             || packet.TakePriority.Distinct().Count() != 3 || packet.TakePriority.Any(source => source is < 0 or > 2)
             || packet.SubspaceCount < 0 || packet.SubspaceCount > packet.Count
             || packet.SubspaceInc < 0 || packet.SubspaceInc > packet.SubspaceCount * 10) { return; }
-        IPlayerData player = NebulaMultiplayerModAPI.GetPlayer(connection);
-        if (player?.Mecha == null || !NebulaMultiplayerModAPI.TryGetAuthoritativePlayerState(connection,
-                out VectorLF3 position, out int planetId)) { return; }
+        if (!RemotePlayers.TryGet(playerId, out var player)
+            || !inventoryProperty.DeclaringType.IsInstanceOfType(player.Mecha)) { return; }
         string fingerprint = Fingerprint(packet);
         if (ExplorationManager.TryGetMemoryReceipt(packet.RequestId, out MemoryDeliveryReceipt previous)) {
-            if (previous.Owner == player.PlayerId && previous.MarkId == packet.MarkId && previous.Fingerprint == fingerprint) {
-                SendReceipt(connection, packet, previous);
+            if (previous.Owner == playerId && previous.MarkId == packet.MarkId && previous.Fingerprint == fingerprint) {
+                SendReceipt(playerId, packet, previous);
             }
             return;
         }
-        if (AwaitingConfirmation.ContainsKey(connection)) { return; }
+        if (AwaitingConfirmation.ContainsKey(playerId)) { return; }
         // 保留原始槽数组，复核申报时只修改副本；部分接收可在原始槽上沿相同规则重放。
         StorageComponent snapshotInventory = ReadInventory(packet.InventoryBefore);
         DeliveryPackage snapshotDelivery = ReadDelivery(packet.DeliveryBefore);
@@ -181,8 +217,8 @@ public static class MemoryDeliverySync {
             || offered.Subspace != packet.SubspaceCount || offered.SubspaceInc != packet.SubspaceInc) { return; }
         (int Count, int Inc, int Subspace, int SubspaceInc) taken = default;
         bool withdrawalAttempted = false;
-        MemoryDeliveryReceipt receipt = ExplorationManager.DeliverMemory(packet.RequestId, player.PlayerId, fingerprint,
-            packet.MarkId, position, planetId, packet.Count, packet.Inc, requested => {
+        MemoryDeliveryReceipt receipt = ExplorationManager.DeliverMemory(packet.RequestId, playerId, fingerprint,
+            packet.MarkId, player.Position, player.Planet, packet.Count, packet.Inc, requested => {
                 withdrawalAttempted = true;
                 if (requested == packet.Count) {
                     taken = offered;
@@ -196,24 +232,17 @@ public static class MemoryDeliverySync {
                 result.ReturnedSubspaceInc = packet.SubspaceInc - taken.SubspaceInc;
                 MaterialLeases.ReturnConsumed(IFE记忆源点, result.ReturnedSubspace, result.ReturnedSubspaceInc);
                 if (!withdrawalAttempted) { RestoreOriginalGrids(); }
-                player.Mecha.Inventory = snapshotInventory;
-                player.Mecha.DeliveryPackage = snapshotDelivery;
+                SetInventory(player.Mecha, snapshotInventory, snapshotDelivery);
             });
         if (receipt == null) { return; }
-        AwaitingConfirmation[connection] = (packet.RequestId, player);
-        SendReceipt(connection, packet, receipt);
+        AwaitingConfirmation[playerId] = (packet.RequestId, player.Connection, snapshotInventory, snapshotDelivery);
+        SendReceipt(playerId, packet, receipt);
 
         void RestoreOriginalGrids() {
             snapshotInventory.grids = originalInventory;
             snapshotInventory.lastFullItem = originalLastFullItem;
             snapshotDelivery.grids = originalDelivery;
         }
-    }
-
-    private static byte[] ExportInventory(Action<BinaryWriter> export) {
-        using var stream = new MemoryStream();
-        using (var writer = new BinaryWriter(stream, System.Text.Encoding.UTF8, true)) { export(writer); }
-        return stream.ToArray();
     }
 
     /// <summary>重放统一扣物规则；亚空间部分已由额度协议核销，不能在主机再次扣除自由库存。</summary>
@@ -288,11 +317,16 @@ public static class MemoryDeliverySync {
         return BitConverter.ToString(hash.ComputeHash(stream.ToArray())).Replace("-", "");
     }
 
-    private static void SendReceipt(INebulaConnection connection, MemoryDeliveryPacket packet, MemoryDeliveryReceipt receipt) {
-        connection.SendPacket(new MemoryDeliveryResultPacket {
-            World = packet.World, RequestId = packet.RequestId, MarkId = receipt.MarkId,
-            Accepted = receipt.Accepted, AcceptedInc = receipt.AcceptedInc, Remaining = receipt.Remaining,
-            ReturnedSubspace = receipt.ReturnedSubspace, ReturnedSubspaceInc = receipt.ReturnedSubspaceInc,
+    private static void SendReceipt(ushort playerId, MemoryDeliveryPacket packet, MemoryDeliveryReceipt receipt) {
+        Multiplayer.SendPacketToPlayer(playerId, ResultId, w => {
+            w.Write(packet.World);
+            w.Write(packet.RequestId);
+            w.Write(receipt.MarkId);
+            w.Write(receipt.Accepted);
+            w.Write(receipt.AcceptedInc);
+            w.Write(receipt.Remaining);
+            w.Write(receipt.ReturnedSubspace);
+            w.Write(receipt.ReturnedSubspaceInc);
         });
     }
 
@@ -319,8 +353,8 @@ public static class MemoryDeliverySync {
         SendConfirmation(packet.RequestId);
     }
 
-    private static void SendConfirmation(string requestId) => NebulaModAPI.MultiplayerSession.Network.SendPacket(
-        new MemoryDeliveryPacket { World = WorldId, RequestId = requestId, Confirm = true });
+    private static void SendConfirmation(string requestId) => Multiplayer.SendHostRelay(RequestId, w =>
+        WriteRequest(w, new MemoryDeliveryPacket { World = WorldId, RequestId = requestId, Confirm = true }));
 }
 
 /// <summary>客户端统一库存暂存请求或回执确认；重发使用同一流水、实体库存快照及取物顺序。</summary>
@@ -348,18 +382,4 @@ public sealed class MemoryDeliveryResultPacket {
     public int Remaining { get; set; }
     public int ReturnedSubspace { get; set; }
     public int ReturnedSubspaceInc { get; set; }
-}
-
-[RegisterPacketProcessor]
-public sealed class MemoryDeliveryProcessor : BasePacketProcessor<MemoryDeliveryPacket> {
-    public override void ProcessPacket(MemoryDeliveryPacket packet, INebulaConnection conn) {
-        if (IsHost && packet != null) { MemoryDeliverySync.ReceiveRequest(packet, conn); }
-    }
-}
-
-[RegisterPacketProcessor]
-public sealed class MemoryDeliveryResultProcessor : BasePacketProcessor<MemoryDeliveryResultPacket> {
-    public override void ProcessPacket(MemoryDeliveryResultPacket packet, INebulaConnection conn) {
-        if (!IsHost && packet != null) { MemoryDeliverySync.ReceiveReceipt(packet); }
-    }
 }

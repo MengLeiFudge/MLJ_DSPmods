@@ -1,13 +1,43 @@
-﻿using FE.Logic.Civilization.Monument;
-using NebulaAPI;
-using NebulaAPI.Networking;
-using NebulaAPI.Packets;
+﻿using System.IO;
+using DSPCore;
+using FE.Logic.Civilization.Monument;
 using static FE.Utils.Utils;
 
 namespace FE.Compatibility.Nebula;
 
 /// <summary>星系“分馏丰碑”巨构身份由主机核对解锁条件与空框架后切换并同步，客户端不自行修改。</summary>
 public static class MonumentNetwork {
+    private const string Id = DspCoreSync.Prefix + "monument-star";
+
+    internal static void Register() {
+        DspCoreSync.RegisterRequest(Id, (reader, sender) => {
+            MonumentStarPacket packet = Read(reader);
+            if (packet.Reply || packet.World != ChallengeNetwork.WorldId) { return; }
+            packet.Requester = sender;
+            Execute(packet);
+        });
+        DspCoreSync.RegisterUpdate(Id, reader => {
+            MonumentStarPacket packet = Read(reader);
+            if (packet.Reply && packet.World == ChallengeNetwork.WorldId) { Apply(packet); }
+        });
+    }
+
+    private static MonumentStarPacket Read(BinaryReader reader) => new() {
+        World = reader.ReadString(), Star = reader.ReadInt32(), Enabled = reader.ReadBoolean(),
+        Requester = reader.ReadInt32(), Reply = reader.ReadBoolean(), Success = reader.ReadBoolean(),
+        ErrorKey = reader.ReadString(),
+    };
+
+    private static void Write(BinaryWriter writer, MonumentStarPacket packet) {
+        writer.Write(packet.World);
+        writer.Write(packet.Star);
+        writer.Write(packet.Enabled);
+        writer.Write(packet.Requester);
+        writer.Write(packet.Reply);
+        writer.Write(packet.Success);
+        writer.Write(packet.ErrorKey ?? "");
+    }
+
     public static void RequestMonumentStar(int starId, bool enabled) {
         if (starId <= 0) { return; }
         var packet = new MonumentStarPacket {
@@ -16,7 +46,7 @@ public static class MonumentNetwork {
             Enabled = enabled,
             Requester = NebulaMultiplayerModAPI.LocalOwner,
         };
-        if (NebulaMultiplayerModAPI.IsClient) { NebulaMultiplayerModAPI.Send(packet); }
+        if (Multiplayer.IsClient) { Multiplayer.SendHostRelay(Id, w => Write(w, packet)); }
         else { Execute(packet); }
     }
 
@@ -25,7 +55,7 @@ public static class MonumentNetwork {
         packet.ErrorKey = errorKey ?? "";
         packet.Reply = true;
         Apply(packet);
-        if (NebulaMultiplayerModAPI.IsMultiplayerActive) { NebulaMultiplayerModAPI.Send(packet); }
+        if (Multiplayer.IsHost) { Multiplayer.SendPacket(Id, w => Write(w, packet)); }
     }
 
     internal static void Apply(MonumentStarPacket packet) {
@@ -51,20 +81,3 @@ public sealed class MonumentStarPacket {
     public bool Success { get; set; }
     public string ErrorKey { get; set; }
 }
-
-#if !FE_STANDALONE
-[RegisterPacketProcessor]
-public sealed class MonumentStarProcessor : BasePacketProcessor<MonumentStarPacket> {
-    public override void ProcessPacket(MonumentStarPacket packet, INebulaConnection connection) {
-        if (packet == null || packet.World != ChallengeNetwork.WorldId) { return; }
-        if (IsHost) {
-            var player = NebulaMultiplayerModAPI.GetPlayer(connection);
-            if (packet.Reply || player == null) { return; }
-            packet.Requester = player.PlayerId;
-            MonumentNetwork.Execute(packet);
-        } else if (packet.Reply) {
-            MonumentNetwork.Apply(packet);
-        }
-    }
-}
-#endif
