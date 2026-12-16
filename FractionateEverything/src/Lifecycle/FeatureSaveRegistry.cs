@@ -1,4 +1,7 @@
-﻿using System.IO;
+﻿global using static DSPCore.SaveBlockFormat;
+
+using System.IO;
+using DSPCore;
 using FE.Logic.Civilization;
 using FE.Logic.DataCenter;
 using FE.Logic.Enhancements.Stacking;
@@ -19,14 +22,17 @@ public static class FeatureSaveRegistry {
     public const int CurrentVersion = 10;
 
     public static void Import(BinaryReader r) {
-        r.ReadBlocks(
-            ("Stacking", StackingManager.Import),
-            ("Building", FractionatorManager.Import),
-            ("Item", DataCenterInventory.Import),
-            ("Civilization3", CivilizationModule.Import),
-            ("UI", MainWindow.Import),
-            ("Station", StationManager.Import)
+        var status = r.ReadBlocks(
+            SaveField.Read("Stacking", StackingManager.Import),
+            SaveField.Read("Building", FractionatorManager.Import),
+            SaveField.Read("Item", DataCenterInventory.Import),
+            SaveField.Read("Civilization3", CivilizationModule.Import),
+            SaveField.Read("UI", MainWindow.Import),
+            SaveField.Read("Station", StationManager.Import)
         );
+        if (status != SaveRecoveryStatus.Complete) {
+            LogWarning($"FE 顶层存档块未能完整恢复（{status}），继续同步可用数据。");
+        }
         CivilizationModule.AfterImport();
         VanillaRecipeManager.SyncRuntimeStateAfterImport();
     }
