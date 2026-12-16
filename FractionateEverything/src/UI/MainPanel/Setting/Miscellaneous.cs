@@ -6,7 +6,6 @@ using BepInEx.Configuration;
 using DSPCore;
 using FE.Compatibility.Nebula;
 using FE.Configuration;
-using FE.UI.Foundation;
 using UnityEngine;
 using UnityEngine.UI;
 using static DSPCore.GridDsl;
@@ -70,8 +69,8 @@ public static class Miscellaneous {
                 onSliderBuilt: s => { UploadThresholdSlider = s; s.slider.wholeNumbers = true; }, pos: (6, 0)),
         ];
         children.Add(CardTitleNode("界面与兼容", pos: (children.Count, 0)));
-        children.Add(OptionControls.CheckBox(wnd, EnableConfirmationDialogEntry, "启用确认弹窗", pos: (children.Count, 0)));
-        children.Add(OptionControls.CheckBox(wnd, EnablePackageLogisticEntry, "PackageLogistic兼容亚空间", pos: (children.Count, 0)));
+        children.Add(CheckBoxNode(EnableConfirmationDialogEntry, "启用确认弹窗", pos: (children.Count, 0)));
+        children.Add(CheckBoxNode(EnablePackageLogisticEntry, "PackageLogistic兼容亚空间", pos: (children.Count, 0)));
         children.Add(ButtonNode(MainWindow.GetSwitchMainPanelButtonLabel(),
             onClick: () => MainWindow.SwitchMainPanelFrom(MainWindow.GetCurrentMainPanelType()),
             onBuilt: btn => {
@@ -81,7 +80,7 @@ public static class Miscellaneous {
                 RefreshSwitchMainPanelButtonLabel();
             }, pos: (children.Count, 0)));
         CreateSettingsLayout(wnd, trans, "设置", "FE.Settings.Summary".Translate(), children);
-        UiTextStyle.ApplyGrid(trans);
+        UiTextStyle.ApplyTree(trans);
     }
 
     /// <summary>按组标题与设置行排版，沿用既有控件与文字样式。</summary>

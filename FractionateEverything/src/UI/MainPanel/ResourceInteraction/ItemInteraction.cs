@@ -7,7 +7,6 @@ using DSPCore;
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
 using FE.Logic.DataCenter;
-using FE.UI.Foundation;
 using UnityEngine;
 using UnityEngine.UI;
 using static DSPCore.GridDsl;
@@ -88,7 +87,7 @@ public static class ItemInteraction {
     public static void CreateUI(UiWindow wnd, RectTransform trans) {
         tab = trans;
         CreateUIInternal(wnd, trans);
-        UiTextStyle.ApplyGrid(trans);
+        UiTextStyle.ApplyTree(trans);
         Array.Clear(renderedCounts, 0, renderedCounts.Length);
         nextRefresh = 0f;
         Array.Clear(renderedExpansionTiers, 0, renderedExpansionTiers.Length);
@@ -116,7 +115,7 @@ public static class ItemInteraction {
                                 cols: [1, 1, 1, 1],
                                 rowGap: 4f,
                                 columnGap: UiPageLayout.InnerGap,
-                                children: BuildFilterNodes(wnd)),
+                                children: BuildFilterNodes()),
                         ]),
                     ContentCard(
                         pos: (2, 0),
@@ -130,7 +129,7 @@ public static class ItemInteraction {
                                 cols: [1, Px(330f), Px(28f), Px(28f)],
                                 columnGap: 8f,
                                 children: [
-                                    TextNode("", wrap: true,
+                                    TextNode("", UiTextTone.Body, wrap: true,
                                         onBuilt: text => {
                                             _capacityText = text;
                                             text.supportRichText = true;
@@ -158,7 +157,7 @@ public static class ItemInteraction {
                         children: [
                             ButtonNode("上一页", onClick: PrevPage, onBuilt: btn => _prevPageButton = btn,
                                 pos: (0, 0), objectName: "item-interaction-footer-prev"),
-                            TextNode("", anchor: TextAnchor.MiddleCenter, onBuilt: text => _pageIndicator = text,
+                            TextNode("", UiTextTone.Body, anchor: TextAnchor.MiddleCenter, onBuilt: text => _pageIndicator = text,
                                 pos: (0, 1), objectName: "item-interaction-page-indicator"),
                             ButtonNode("下一页", onClick: NextPage, onBuilt: btn => _nextPageButton = btn,
                                 pos: (0, 2), objectName: "item-interaction-footer-next"),
@@ -179,17 +178,17 @@ public static class ItemInteraction {
                         button.uiButton.tips.itemId = 0;
                     },
                     pos: (0, 0), objectName: $"expansion-matrix-{i}"),
-                TextNode("", fontSize: 10, anchor: TextAnchor.MiddleCenter,
+                TextNode("", UiTextTone.Body, fontSize: 10, anchor: TextAnchor.MiddleCenter,
                     onBuilt: text => expansionLabels[index] = text, pos: (1, 0), objectName: $"expansion-state-{i}"),
             ]));
         }
         return nodes;
     }
 
-    private static IReadOnlyList<LayoutNode> BuildFilterNodes(UiWindow wnd) {
+    private static IReadOnlyList<LayoutNode> BuildFilterNodes() {
         var nodes = new List<LayoutNode> {
-            OptionControls.CheckBox(wnd, ShowNotStoredItemEntry, "显示未存储的物品",
-                onChanged: () => RefreshUI(force: true),
+            CheckBoxNode(ShowNotStoredItemEntry, "显示未存储的物品",
+                onChanged: _ => RefreshUI(force: true),
                 pos: (0, 0), span: (1, 2), objectName: "item-interaction-show-empty"),
             ButtonNode("FE.Metadata.Exchange", onClick: () => {
                 MetadataExchangeSync.Request();

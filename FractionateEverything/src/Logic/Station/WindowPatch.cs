@@ -63,7 +63,7 @@ public static partial class StationWindowPresentation {
         var button = parent.Find(name)?.GetComponent<UiFlatButton>();
         if (button == null) {
             UiFlatButton.InitBaseObject();
-            button = UiFlatButton.CreateFlatButton(0, 0, parent, "");
+            button = UiFlatButton.CreateFlatButton(0, 0, parent);
             button.name = name;
             var source = (RectTransform)template.transform;
             button.rectTrans.anchorMin = source.anchorMin;

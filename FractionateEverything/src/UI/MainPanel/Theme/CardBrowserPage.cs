@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
 using DSPCore;
-using FE.UI.Foundation;
 using UnityEngine;
 using UnityEngine.UI;
 using static FE.Utils.Utils;
@@ -42,7 +41,7 @@ public abstract class CardBrowserPage {
     private const int PageSize = 8;
     private const float ListWidth = 270f;
     private const float DetailWidth = 796f;
-    private readonly List<(RectTransform Root, Text Title, Text Status, Image Icon, Image Progress, Image Border)> slots = [];
+    private readonly List<(RectTransform Root, Text Title, Text Status, Image Icon, UiProgressBar Progress, Image Border)> slots = [];
     private readonly List<UiImageButton> detailIcons = [];
     private RectTransform root;
     private RectTransform detailRoot;
@@ -123,14 +122,14 @@ public abstract class CardBrowserPage {
                 Render();
             }, 69);
             Image icon = CreateIcon(card, 8, 12, 36);
-            Text title = PageLayout.AddCenteredText(card, "", 14, UiTextTone.Body, TextAnchor.MiddleLeft, 52, 4, 188, 34, "title", true);
-            Text status = PageLayout.AddCenteredText(card, "", 12, UiTextTone.Body, TextAnchor.MiddleLeft, 52, 37, 188, 24, "status", true);
-            Image progress = PageLayout.CreateProgressBar(card, "progress", 8, 63, ListWidth - 36, 3);
+            Text title = UiPageLayout.AddCenteredText(card, "", 14, UiTextTone.Body, TextAnchor.MiddleLeft, 52, 4, 188, 34, "title", true);
+            Text status = UiPageLayout.AddCenteredText(card, "", 12, UiTextTone.Body, TextAnchor.MiddleLeft, 52, 37, 188, 24, "status", true);
+            var progress = UiProgressBar.CreateProgressBar(card, "progress", 8, 63, ListWidth - 36, 3);
             slots.Add((card, title, status, icon, progress, FindBorder(card)));
         }
         AddButton(list, "上一页", 10, 622, 80, () => { pageIndex = Math.Max(0, pageIndex - 1); Render(); });
         AddButton(list, "下一页", 180, 622, 80, () => { pageIndex = Math.Min(Math.Max(0, (cards.Count - 1) / PageSize), pageIndex + 1); Render(); });
-        pagerText = PageLayout.AddCenteredText(list, "", 13, UiTextTone.Body, TextAnchor.MiddleCenter, 90, 622, 90, 36, "page-count");
+        pagerText = UiPageLayout.AddCenteredText(list, "", 13, UiTextTone.Body, TextAnchor.MiddleCenter, 90, 622, 90, 36, "page-count");
         for (int i = 0; i < 10; i++) {
             var icon = UiImageButton.CreateImageButton(22 + i * 46, 40, detail, null);
             icon.uiButton.transitions = [];
@@ -139,15 +138,13 @@ public abstract class CardBrowserPage {
             icon.gameObject.SetActive(false);
             detailIcons.Add(icon);
         }
-        detailRoot = PageLayout.CreateScrollableArea(detail, "description-scroll", 22, 22, DetailWidth - 44, 635, 635);
+        detailRoot = UiPageLayout.CreateScrollableArea(detail, "description-scroll", 22, 22, DetailWidth - 44, 635, 635);
         scrollRoot = (RectTransform)detailRoot.parent.parent;
-        detailTitle = PageLayout.AddCenteredText(detailRoot, "", 16, UiTextTone.Body, TextAnchor.UpperLeft, 0, 0, DetailWidth - 57, 24, "description-title", true);
+        detailTitle = UiPageLayout.AddCenteredText(detailRoot, "", 16, UiTextTone.Body, TextAnchor.UpperLeft, 0, 0, DetailWidth - 57, 24, "description-title", true);
         detailTitle.fontStyle = FontStyle.Bold;
         detailTitle.supportRichText = false;
-        detailTitle.raycastTarget = false;
         detailTitle.resizeTextForBestFit = false;
-        detailText = PageLayout.AddCenteredText(detailRoot, "", 16, UiTextTone.Body, TextAnchor.UpperLeft, 0, 0, DetailWidth - 57, 635, "description", true);
-        detailText.raycastTarget = false;
+        detailText = UiPageLayout.AddCenteredText(detailRoot, "", 16, UiTextTone.Body, TextAnchor.UpperLeft, 0, 0, DetailWidth - 57, 635, "description", true);
         detailText.resizeTextForBestFit = false;
         actionButton = AddButton(detail, "", 22, 622, DetailWidth - 44, () => {
             foreach (PageCard card in cards) {
@@ -208,9 +205,9 @@ public abstract class CardBrowserPage {
             slot.Icon.enabled = card.ShowIcon;
             slot.Icon.color = card.Tint ?? Color.white;
             slot.Status.color = card.Tint ?? UiTextStyle.ResolveColor(UiTextTone.Body);
-            slot.Progress.color = card.Tint ?? PageLayout.ProgressFillColor;
-            slot.Progress.transform.parent.gameObject.SetActive(card.Progress >= 0);
-            PageLayout.SetProgress(slot.Progress, card.Progress);
+            slot.Progress.SetFillColor(card.Tint ?? UiPageLayout.ProgressFillColor);
+            slot.Progress.gameObject.SetActive(card.Progress >= 0);
+            slot.Progress.SetProgress(card.Progress);
             SetBorder(slot.Border, card.Key == selectedKey);
         }
         pagerText.text = $"{pageIndex + 1} / {Math.Max(1, (cards.Count + PageSize - 1) / PageSize)}";
@@ -269,7 +266,7 @@ public abstract class CardBrowserPage {
                 Mathf.Max(detailHeight, bodyTop + bodyHeight + 20f));
         }
         if (renderedKey != selectedKey) {
-            PageLayout.ScrollToTop(detailRoot);
+            UiPageLayout.ScrollToTop(detailRoot);
             renderedKey = selectedKey;
         }
         for (int i = 0; i < detailIcons.Count; i++) {
@@ -326,7 +323,7 @@ public abstract class CardBrowserPage {
     private static RectTransform AddButton(RectTransform parent, string label, float x, float y, float width,
         Action action, float height = 36f) {
         RectTransform card = UiPageLayout.CreateContentCard(parent, "action", x, y, width, height);
-        var button = UiFlatButton.CreateFlatButton(0, 0, card, label, 15, _ => action());
+        var button = UiFlatButton.CreateFlatButton(0, 0, card, label, onClick: _ => action());
         UiRectTransformUtils.NormalizeRectWithMargin(button, 0, 0, 0, 0);
         // 卡片负责圆角和选中描边，扁平按钮负责点击和文字。
         button.uiButton.transitions = [];

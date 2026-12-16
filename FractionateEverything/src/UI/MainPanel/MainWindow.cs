@@ -271,7 +271,7 @@ public static class MainWindow {
         _legacyConfigWinInitialized = false;
 
         if (_analysisMainWindow != null) {
-            AnalysisMainPanelWindow.DestroyInstance(_analysisMainWindow);
+            UiWindowManager.DestroyWindow(_analysisMainWindow);
             _analysisMainWindow = null;
         }
         _analysisMainWindowInitialized = false;
@@ -300,7 +300,7 @@ public static class MainWindow {
         if (!CanReuseMainPanelWindow(FEMainPanelType.Analysis)) {
             RecreateAnalysisMainPanelWindow();
         }
-        _analysisMainWindow?.OpenWindow();
+        _analysisMainWindow?.Open();
     }
 
     /// <summary>
@@ -324,7 +324,7 @@ public static class MainWindow {
         DestroyCachedMainPanelWindows();
 
         _analysisMainWindowInitialized = true;
-        _analysisMainWindow = AnalysisMainPanelWindow.CreateInstance("FEAnalysisMainWindow", "分馏数据中心");
+        _analysisMainWindow = UiWindowManager.CreateWindow<AnalysisMainPanelWindow>("FEAnalysisMainWindow", "分馏数据中心");
         if (_analysisMainWindow != null) {
             _analysisMainWindow.OnFree += () => OnMainPanelWindowFreed(FEMainPanelType.Analysis);
             RecordMainPanelBuildContext(FEMainPanelType.Analysis);
@@ -354,7 +354,7 @@ public static class MainWindow {
         }
 
         if (_analysisMainWindow != null && _analysisMainWindow.active) {
-            _analysisMainWindow.CloseWindow();
+            _analysisMainWindow.Close();
         }
     }
 

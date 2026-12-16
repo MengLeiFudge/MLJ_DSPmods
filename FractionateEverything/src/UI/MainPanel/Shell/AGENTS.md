@@ -9,16 +9,11 @@ Shell/
 ├── MessageBox/
 │   └── MessageBoxMainPanelWindow.cs
 └── Analysis/
-    └── AnalysisMainPanelWindow/
-        ├── AnalysisMainPanelWindow.cs
-        ├── ButtonStyle.cs
-        ├── Layout.cs
-        ├── NativeShell.cs
-        └── Navigation.cs
+    └── AnalysisMainPanelWindow.cs
 ```
 
 ## Rules
 
 - `MessageBox/` 是消息框风格主面板窗口。
-- `Analysis/` 是分析面板风格主面板窗口。
+- `AnalysisMainPanelWindow.GetCategories` 将 `MainWindow.AnalysisPageCategories` 映射到 `UiStatCategory` 和 `UiStatPage`。窗口重建时重新读取可见目录。
 - Shell 可以依赖 `MainPanel` 路由契约，但不要直接写具体页面业务。

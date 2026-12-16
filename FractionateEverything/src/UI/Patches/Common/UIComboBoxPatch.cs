@@ -1,4 +1,5 @@
 ﻿using System.Collections.Generic;
+using FE.UI.MainPanel.Shell.Analysis;
 using HarmonyLib;
 using UnityEngine;
 
@@ -101,9 +102,8 @@ public static class UIComboBoxPatch {
     private static RectTransform FindPageRoot(Transform source) {
         Transform cursor = source;
         while (cursor != null) {
-            string name = cursor.name;
-            if (name.StartsWith("tab-")
-                || name.StartsWith("analysis-content-") && name != "analysis-content-root") {
+            if (cursor.name.StartsWith("tab-")
+                || cursor.parent?.name == "stat-content-root" && cursor.GetComponentInParent<AnalysisMainPanelWindow>() != null) {
                 return cursor as RectTransform;
             }
 
