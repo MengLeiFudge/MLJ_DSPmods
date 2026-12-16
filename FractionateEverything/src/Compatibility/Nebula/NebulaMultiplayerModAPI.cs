@@ -128,38 +128,39 @@ public static class NebulaMultiplayerModAPI {
     }
 
     internal static void RegisterActions() {
+        var mod = Lifecycle.FeatureBootstrap.Mod;
         DspCoreSync.RegisterRequest(ActionId, ReceiveAction);
         DspCoreSync.RegisterUpdate(RecoveryId, ReceiveRecovery);
-        DspCoreSync.RegisterChange(ItemId, r => {
+        mod.RegisterStateChange(ItemId, r => {
             int item = r.ReadInt32(), count = r.ReadInt32(), inc = r.ReadInt32();
             if (Multiplayer.IsHost && count < 0) { return false; }
             CenterItemChangeApply.Apply(item, count, inc);
             return true;
         });
-        DspCoreSync.RegisterChange(LongItemId, r => {
+        mod.RegisterStateChange(LongItemId, r => {
             int item = r.ReadInt32();
             long count = r.ReadInt64(), inc = r.ReadInt64();
             if (Multiplayer.IsHost && count < 0) { return false; }
             CenterItemChangeApply.Apply(item, count, inc);
             return true;
         });
-        DspCoreSync.RegisterChange(BuildingId, ReceiveBuildingChange);
+        mod.RegisterStateChange(BuildingId, ReceiveBuildingChange);
     }
 
-    internal static void SendItemChange(int item, int count, int inc) => DspCoreSync.SendChange(ItemId, w => {
+    internal static void SendItemChange(int item, int count, int inc) => Multiplayer.SendStateChange(ItemId, w => {
         w.Write(item);
         w.Write(count);
         w.Write(inc);
     });
 
-    internal static void SendItemChange(int item, long count, long inc) => DspCoreSync.SendChange(LongItemId, w => {
+    internal static void SendItemChange(int item, long count, long inc) => Multiplayer.SendStateChange(LongItemId, w => {
         w.Write(item);
         w.Write(count);
         w.Write(inc);
     });
 
     internal static void SendBuildingChange(int building, int type, int planet, int entity, int item) =>
-        DspCoreSync.SendChange(BuildingId, w => {
+        Multiplayer.SendStateChange(BuildingId, w => {
             w.Write(building);
             w.Write(type);
             w.Write(planet);
@@ -189,16 +190,16 @@ public static class NebulaMultiplayerModAPI {
     private static void ReceiveAction(BinaryReader reader, ushort playerId) {
         var action = (ActionType)reader.ReadInt32();
         int markId = reader.ReadInt32();
-        if (!RemotePlayers.TryGet(playerId, out var player)) { return; }
+        if (!Multiplayer.TryGetPlayerLocation(playerId, out int planet, out var position)) { return; }
         switch (action) {
             case ActionType.DiscoverExploration:
-                ExplorationManager.DiscoverNearby(player.Position, player.Planet);
+                ExplorationManager.DiscoverNearby(position, planet);
                 break;
             case ActionType.ClaimExploration:
-                ExplorationManager.TryClaimFromClient(markId, player.Position, player.Planet);
+                ExplorationManager.TryClaimFromClient(markId, position, planet);
                 break;
             case ActionType.ClaimRelic:
-                RelicManager.TryClaimFromClient(markId, player.Position, player.Planet);
+                RelicManager.TryClaimFromClient(markId, position, planet);
                 break;
         }
     }

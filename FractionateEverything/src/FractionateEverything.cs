@@ -4,6 +4,7 @@ using System.IO;
 using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
+using DSPCore;
 using FE.Lifecycle;
 using FE.Compatibility;
 using FE.Compatibility.Mods;
@@ -72,27 +73,31 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler {
 
     public void Awake() {
         InitLogger(Logger);
+        var mod = DspCore.Bind(this);
+        FeatureBootstrap.Mod = mod;
+        mod.BlockCompetitiveUpload();
 
         LoadTranslationsFromJson();
 
         LoadConfig();
 
-        DSPCore.Icons.FromResources("FE.TabIcon", PluginInfo.PLUGIN_GUID, Tech1134IconPath);
-        tab分馏 = DSPCore.Tabs.Add("FE.Tab", PluginInfo.PLUGIN_GUID, "分馏页面", "FE.TabIcon").Value;
-        DSPCore.Saves.Register(PluginInfo.PLUGIN_GUID, this,
+        DSPCore.Icons.FromResources("FE.TabIcon", mod.Guid, Tech1134IconPath);
+        tab分馏 = mod.AddTab("FE.Tab", "分馏页面", "FE.TabIcon").Value;
+        mod.Save(this,
             legacyDspModSaveImport: new DSPCore.DspModSaveImport(Import) {
                 BeforeGameImport = FE.Compatibility.LegacySave.LegacyProtoMigration.InspectLegacyBlock,
                 MaxBlockBytes = 64L * 1024 * 1024,
             });
 
-        var executingAssembly = Assembly.GetExecutingAssembly();
-        ModPath = Path.GetDirectoryName(executingAssembly.Location);
-        IconResources.Load(ModPath);
+        var executingAssembly = mod.Assembly;
+        ModPath = mod.RootPath;
+        IconResources.Load(mod);
 
+        NebulaMultiplayerModAPI.Compatible();
         RegisterMultiplayerSync();
 
-        DSPCore.Protos.Data(PluginInfo.PLUGIN_GUID, FeatureBootstrap.PreAddData);
-        DSPCore.Protos.DataFinalFixes(PluginInfo.PLUGIN_GUID, FE.Logic.Civilization.Monument.MonumentCatalog.RegisterSails);
+        mod.Data(FeatureBootstrap.PreAddData);
+        mod.DataFinalFixes(FE.Logic.Civilization.Monument.MonumentCatalog.RegisterSails);
 
         harmony.PatchAll(typeof(FE.Compatibility.LegacySave.LegacyProtoMigration));
         string CheckPluginsNamespace = typeof(CheckPlugins).Namespace;
@@ -110,18 +115,11 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler {
             }
         }
         // 在 DSPCore 及兼容模组完成原型修改后，读取最终科技成本与配方基线。
-        harmony.Patch(
-            AccessTools.Method(typeof(VFPreload), nameof(VFPreload.InvokeOnLoadWorkEnded)),
-            null,
-            new(typeof(FeatureBootstrap), nameof(FeatureBootstrap.FinalAction)) {
-                after = [DSPCore.DSPCorePlugin.PluginGuid, "org.ProfessorCat305.OrbitalRing",
-                    "Gnimaerd.DSP.plugin.MoreMegaStructure",
-                    "ProjectOrbitalRing.Compatibility.Gnimaerd.DSP.plugin.MoreMegaStructure"],
-                priority = Priority.Last
-            }
-        );
-        Logic.DataCenter.Patches.ItemCountRedirectPatch.RegisterInventoryDisplay();
-        MainWindow.Init();
+        mod.DataPostLoad(_ => FeatureBootstrap.FinalAction(),
+            after: [OrbitalRing.GUID, MoreMegaStructure.GUID,
+                "ProjectOrbitalRing.Compatibility.Gnimaerd.DSP.plugin.MoreMegaStructure"]);
+        Logic.DataCenter.Patches.ItemCountRedirectPatch.RegisterInventoryDisplay(mod);
+        MainWindow.Init(mod);
         productionRegistration = Logic.Fractionation.FractionationProduction.Register();
         Config.SettingChanged += OnSettingChanged;
     }
@@ -159,7 +157,8 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler {
         Config.SettingChanged -= OnSettingChanged;
         productionRegistration?.Dispose();
         productionRegistration = null;
-        DSPCore.InventoryDisplay.Unregister(PluginInfo.PLUGIN_GUID);
+        NebulaMultiplayerModAPI.Unsubscribe();
+        DSPCore.InventoryDisplay.Unregister(FeatureBootstrap.Mod.Guid);
         MyWindowManager.Enable(false);
     }
 
@@ -208,7 +207,6 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler {
     /// 新建存档或载入没有 FE 数据的存档时执行。
     /// </summary>
     public void IntoOtherSave() {
-        // 联机时客户端会先执行Import（源于Nebula），再执行IntoOtherSave（源于 DSPCore），所以客户端需要跳过
         if (NebulaMultiplayerModAPI.IsClient) {
             return;
         }
@@ -217,7 +215,7 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler {
     }
 
     private void RegisterMultiplayerSync() {
-        DSPCore.Multiplayer.RegisterModSync(PluginInfo.PLUGIN_GUID, PluginInfo.PLUGIN_VERSION, Export, Import);
+        FeatureBootstrap.Mod.RegisterModSync(PluginInfo.PLUGIN_VERSION, Export, Import);
 
         // 丰碑帆映射在原型加载完成后才确定，入房时校验协议和映射，磁盘存档保持原格式。
         void Export(BinaryWriter writer) {

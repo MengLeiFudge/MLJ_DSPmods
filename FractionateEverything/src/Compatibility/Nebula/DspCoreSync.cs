@@ -44,32 +44,16 @@ internal static class DspCoreSync {
     }
 
     internal static void RegisterRequest(string id, Action<BinaryReader, ushort> receive) {
-        Multiplayer.RegisterHostRelay(id, PluginInfo.PLUGIN_GUID, (bytes, ctx) => {
+        Lifecycle.FeatureBootstrap.Mod.RegisterHostRelay(id, (bytes, ctx) => {
             if (!IsRemoteClient(ctx)) { return; }
             Multiplayer.Read(bytes, reader => receive(reader, ctx.SenderPlayerId));
         });
     }
 
     internal static void RegisterUpdate(string id, Action<BinaryReader> receive) {
-        Multiplayer.RegisterPacket(id, PluginInfo.PLUGIN_GUID, (bytes, ctx) => {
+        Lifecycle.FeatureBootstrap.Mod.RegisterPacket(id, (bytes, ctx) => {
             if (Multiplayer.IsClient && ctx.SenderIsHost && !ctx.IsLocalEcho) { Multiplayer.Read(bytes, receive); }
         });
-    }
-
-    /// <summary>发起端已应用的变更由主机复核，通过后只转发给其他客户端。</summary>
-    internal static void RegisterChange(string id, Func<BinaryReader, bool> apply) {
-        RegisterUpdate(id, reader => apply(reader));
-        Multiplayer.RegisterHostRelay(id, PluginInfo.PLUGIN_GUID, (bytes, ctx) => {
-            if (!IsRemoteClient(ctx)) { return; }
-            Multiplayer.Read(bytes, reader => {
-                if (apply(reader)) { Multiplayer.SendPacketToOthers(ctx.SenderPlayerId, id, bytes); }
-            });
-        });
-    }
-
-    internal static void SendChange(string id, Action<BinaryWriter> write) {
-        if (Multiplayer.IsClient) { Multiplayer.SendHostRelay(id, write); }
-        else if (Multiplayer.IsHost) { Multiplayer.SendPacket(id, write); }
     }
 
     internal static void WriteBytes(BinaryWriter writer, byte[] data) {

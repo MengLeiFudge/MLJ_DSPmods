@@ -77,7 +77,7 @@ public static class AdvancedRecipeCatalog {
             ResultCounts = recipe.ProductArray.Select(output => (int)output.Count).ToArray(),
             GridIndex = grid, Handcraft = false, Explicit = true, NonProductive = true, IconPath = "",
         };
-        Protos.RegisterRecipe(proto, PluginInfo.PLUGIN_GUID, CoreDataPhase.DataFinalFixes);
+        Protos.RegisterRecipe(proto, FE.Lifecycle.FeatureBootstrap.Mod.Guid, CoreDataPhase.DataFinalFixes);
         if (proto.ID != id) { throw new InvalidOperationException("丰碑展示配方不能重映射稳定身份。"); }
         PersistentIds.Add(id, recipe.PersistentId);
     }

@@ -18,10 +18,11 @@ internal static class MonumentLoading {
     /// <summary>登记 DSPCore 高优先级弹药路由，并在旧版第三方巨构/星环存在时挂接兼容保护。</summary>
     internal static void Initialize() {
         sails = LDB.items.dataArray.Where(item => item != null && MonumentCatalog.IsSail(item.ID)).Select(item => item.ID).ToArray();
-        MegaStructures.RegisterSiloAmmoOverride(PluginInfo.PLUGIN_GUID + ":monument_silo", ResolveMonumentSiloAmmo, priority: 1000);
-        MegaStructures.RegisterEjectorAmmoOverride(PluginInfo.PLUGIN_GUID + ":monument_ejector", ResolveMonumentEjectorAmmo, priority: 1000);
+        var mod = Lifecycle.FeatureBootstrap.Mod;
+        mod.RegisterSiloAmmoOverride("monument_silo", ResolveMonumentSiloAmmo, priority: 1000);
+        mod.RegisterEjectorAmmoOverride("monument_ejector", ResolveMonumentEjectorAmmo, priority: 1000);
 
-        var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".MonumentLaunchers");
+        var harmony = new Harmony(mod.Guid + ".MonumentLaunchers");
         foreach ((Assembly assembly, string name) in new[] {
             (OrbitalRing.assembly, "ProjectOrbitalRing.Patches.Logic.MathematicalRateEngine.SiloAndEjector"),
             (MoreMegaStructure.assembly, "MoreMegaStructure.MoreMegaStructure"),

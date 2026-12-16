@@ -14,6 +14,13 @@ namespace FE.Lifecycle;
 /// </summary>
 public static class FeatureBootstrap {
     private static bool finished;
+    private static DSPCore.ModContext mod;
+
+    // 离线目录和协议检查没有插件实例，使用同一标识且不初始化 Unity 和 Harmony。
+    internal static DSPCore.ModContext Mod {
+        get => mod ??= DSPCore.DspCore.Mod(PluginInfo.PLUGIN_GUID);
+        set => mod = value;
+    }
 
     internal static DSPCore.ProtoPhaseContext Content { get; private set; }
 

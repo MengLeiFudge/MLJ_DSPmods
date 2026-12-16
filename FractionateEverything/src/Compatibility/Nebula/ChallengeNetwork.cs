@@ -44,8 +44,8 @@ public static class ChallengeNetwork {
 
     internal static void Register() => DspCoreSync.RegisterRequest(RouteId, (reader, sender) => {
         int markId = reader.ReadInt32();
-        if (reader.ReadString() == WorldId && RemotePlayers.TryGet(sender, out var player)) {
-            ExplorationManager.SwitchChallengeToRoute(markId, player.Position, player.Planet);
+        if (reader.ReadString() == WorldId && Multiplayer.TryGetPlayerLocation(sender, out int planet, out var position)) {
+            ExplorationManager.SwitchChallengeToRoute(markId, position, planet);
         }
     });
 

@@ -3,6 +3,7 @@ using System.IO;
 using BepInEx;
 using BepInEx.Bootstrap;
 using BepInEx.Logging;
+using DSPCore;
 using GetDspData.Export;
 using HarmonyLib;
 using Newtonsoft.Json.Linq;
@@ -111,24 +112,11 @@ public class GetDspData : BaseUnityPlugin {
         OrbitalRingEnable = Chainloader.PluginInfos.ContainsKey(OrbitalRingGUID);
         FractionateEverythingEnable = Chainloader.PluginInfos.ContainsKey(FractionateEverythingGUID);
 
-        Harmony harmony = new(PluginInfo.PLUGIN_GUID);
-        harmony.Patch(
-            AccessTools.Method(typeof(VFPreload), nameof(VFPreload.InvokeOnLoadWorkEnded)),
-            null,
-            new(typeof(GetDspData), nameof(WriteDataToFile)) {
-                after = [
-                    DSPCore.DSPCorePlugin.PluginGuid,
-                    MoreMegaStructureGUID,
-                    TheyComeFromVoidGUID,
-                    GenesisBookGUID,
-                    GBMSHarmonyPatchID,
-                    OrbitalRingGUID,
-                    ORMSHarmonyPatchID,
-                    FractionateEverythingGUID,
-                ],
-                priority = Priority.Last,
-            }
-        );
+        var mod = DspCore.Bind(this);
+        mod.DataPostLoad(_ => WriteDataToFile(), after: [
+            MoreMegaStructureGUID, TheyComeFromVoidGUID, GenesisBookGUID, GBMSHarmonyPatchID,
+            OrbitalRingGUID, ORMSHarmonyPatchID, FractionateEverythingGUID,
+        ]);
     }
 
     /// <summary>

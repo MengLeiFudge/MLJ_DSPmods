@@ -13,8 +13,8 @@ namespace FE.Logic.DataCenter.Patches;
 /// 玩家物品数量查询重定向到统一库存访问的补丁。
 /// </summary>
 public static class ItemCountRedirectPatch {
-    internal static void RegisterInventoryDisplay() {
-        if (!DSPCore.InventoryDisplay.Register(PluginInfo.PLUGIN_GUID,
+    internal static void RegisterInventoryDisplay(DSPCore.ModContext mod) {
+        if (!mod.RegisterInventoryDisplay(
                 id => GameMain.mainPlayer?.package is { } package ? GetItemCount(package, id) : 0,
                 id => GameMain.mainPlayer != null && PlayerInventoryAccess.HasAnyItem(id))) {
             LogWarning("DSPCore 建造栏已有其他库存提供方，沿用现有显示范围。");

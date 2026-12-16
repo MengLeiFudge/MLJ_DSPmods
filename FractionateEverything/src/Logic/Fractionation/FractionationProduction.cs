@@ -21,11 +21,12 @@ internal sealed class FractionationProduction : IProductionProcessProvider {
     };
 
     internal static IDisposable Register() {
+        var mod = Lifecycle.FeatureBootstrap.Mod;
         var handles = new List<IDisposable>(CustomTowerItemIds.Length + 1) {
-            Production.RegisterProvider(PluginInfo.PLUGIN_GUID, new FractionationProduction()),
+            mod.RegisterProductionProvider(new FractionationProduction()),
         };
         foreach (int towerId in CustomTowerItemIds) {
-            handles.Add(Production.ExcludeVanillaMachine(PluginInfo.PLUGIN_GUID, towerId, ERecipeType.Fractionate));
+            handles.Add(mod.ExcludeVanillaProductionMachine(towerId, ERecipeType.Fractionate));
         }
         return new CompositeDisposable(handles);
     }
@@ -59,7 +60,7 @@ internal sealed class FractionationProduction : IProductionProcessProvider {
 
     private sealed class CrystalReceiver : IProductionProcess {
         public string ProcessId => "monument-receiver";
-        public string OwnerModGuid => PluginInfo.PLUGIN_GUID;
+        public string OwnerModGuid => Lifecycle.FeatureBootstrap.Mod.Guid;
         public string Category => "Monument";
         public string DisplayNameKey => "FE.Monument.Crystal";
         public string IconPath => "Assets/fe/monument-crystal";
@@ -130,7 +131,7 @@ internal sealed class FractionationProduction : IProductionProcessProvider {
         }
 
         public string ProcessId => recipe.StableId;
-        public string OwnerModGuid => PluginInfo.PLUGIN_GUID;
+        public string OwnerModGuid => Lifecycle.FeatureBootstrap.Mod.Guid;
         public string Category => recipe.RecipeType.ToString();
         public string DisplayNameKey { get; }
         public string IconPath { get; }

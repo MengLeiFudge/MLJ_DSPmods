@@ -5,7 +5,6 @@ using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using FE.Compatibility.Mods;
-using FE.Compatibility.Nebula;
 using HarmonyLib;
 using UnityEngine;
 using static FE.Utils.Utils;
@@ -111,7 +110,6 @@ public class CheckPlugins : BaseUnityPlugin {
         GenesisBook.Compatible();
         MoreMegaStructure.Compatible();
         Multfunction_mod.Compatible();
-        NebulaMultiplayerModAPI.Compatible();
         OrbitalRing.Compatible();
         PackageLogistic.Compatible();
         SmelterMiner.Compatible();
@@ -124,10 +122,6 @@ public class CheckPlugins : BaseUnityPlugin {
             null,
             new(typeof(CheckPlugins), nameof(OnMainMenuOpen)) { priority = Priority.Last }
         );
-    }
-
-    private void OnDestroy() {
-        NebulaMultiplayerModAPI.Unsubscribe();
     }
 
 #if !FE_STANDALONE

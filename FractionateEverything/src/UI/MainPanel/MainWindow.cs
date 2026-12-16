@@ -2,7 +2,6 @@
 using System.IO;
 using BepInEx.Configuration;
 using CoreKeyAction = DSPCore.CoreKeyAction;
-using CoreKeyBinds = DSPCore.KeyBinds;
 using FE.UI.MainPanel.Civilization;
 using FE.UI.MainPanel.ResourceInteraction;
 using FE.Configuration;
@@ -54,21 +53,19 @@ public static class MainWindow {
         ModSettings.LoadConfig(configFile);
     }
 
-    public static void Init() {
+    public static void Init(DSPCore.ModContext mod) {
         MessageBoxMainPanelWindow.OnUICreated += CreateUI;
         MessageBoxMainPanelWindow.OnUpdateUI += UpdateUI;
-        CoreKeyBinds.Register(
+        mod.KeyBind(
             id: "OpenFracCentre",
-            ownerModGuid: PluginInfo.PLUGIN_GUID,
             displayName: "KEYOpenFracCentre",
             defaultKey: "Shift+F",
             callback: RequestTogglePanel,
             action: CoreKeyAction.Press,
             conflictGroup: PanelConflictGroup);
 
-        CoreKeyBinds.Register(
+        mod.KeyBind(
             id: "SwitchFracCentreStyle",
-            ownerModGuid: PluginInfo.PLUGIN_GUID,
             displayName: "KEYSwitchFracCentreStyle",
             defaultKey: "Ctrl+Shift+F",
             callback: RequestSwitchStyle,

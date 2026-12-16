@@ -9,9 +9,8 @@ internal static class IconResources {
     private const string ResourcePrefix = "FE.Icons.";
     private const string AssemblyFileName = "FractionateEverything.Resources.dll";
 
-    internal static void Load(string modPath) {
-        var mount = DSPCore.ModResources.MountResourceAssembly(PluginInfo.PLUGIN_GUID,
-            Path.Combine(modPath, AssemblyFileName), ResourcePrefix, PathPrefix);
+    internal static void Load(DSPCore.ModContext mod) {
+        var mount = mod.MountResourceAssembly(AssemblyFileName, ResourcePrefix, PathPrefix);
         if (mount.IconCount == 0) { throw new InvalidDataException($"FE 资源程序集没有图标：{mount.SourcePath}。"); }
         foreach (string path in mount.IconPaths) {
             Texture2D texture = Resources.Load<Texture2D>(path);

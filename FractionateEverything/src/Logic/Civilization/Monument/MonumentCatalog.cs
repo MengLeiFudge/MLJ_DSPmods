@@ -95,7 +95,7 @@ internal static class MonumentCatalog {
                 Type = EItemType.Product, StackSize = 100, UnlockKey = -1, IconPath = "Assets/fe/monument-sail",
                 GridIndex = 0, DescFields = [],
             };
-            Protos.RegisterItem(item, PluginInfo.PLUGIN_GUID, CoreDataPhase.DataFinalFixes);
+            Protos.RegisterItem(item, FE.Lifecycle.FeatureBootstrap.Mod.Guid, CoreDataPhase.DataFinalFixes);
             if (item.ID != id) { throw new InvalidOperationException($"丰碑帆DSPCore重映射与FE身份表不一致：{id}→{item.ID}。"); }
             SailSources.Add(id, source.ID);
             var recipe = new WorldviewRecipe($"monument-sail:{source.ID}", 400000 + source.ID, item.Name,

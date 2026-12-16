@@ -192,7 +192,7 @@ public static class MemoryDeliverySync {
             || packet.TakePriority.Distinct().Count() != 3 || packet.TakePriority.Any(source => source is < 0 or > 2)
             || packet.SubspaceCount < 0 || packet.SubspaceCount > packet.Count
             || packet.SubspaceInc < 0 || packet.SubspaceInc > packet.SubspaceCount * 10) { return; }
-        if (!RemotePlayers.TryGet(playerId, out var player)
+        if (!RemotePlayers.TryGetDeliveryState(playerId, out var player)
             || !inventoryProperty.DeclaringType.IsInstanceOfType(player.Mecha)) { return; }
         string fingerprint = Fingerprint(packet);
         if (ExplorationManager.TryGetMemoryReceipt(packet.RequestId, out MemoryDeliveryReceipt previous)) {
