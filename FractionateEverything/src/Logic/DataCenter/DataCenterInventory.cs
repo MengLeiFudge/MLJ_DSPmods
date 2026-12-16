@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
+using DSPCore;
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
 using FE.Logic.Fractionation.Fractionators;
@@ -161,9 +162,9 @@ public static class DataCenterInventory {
         if (item == null) {
             return;
         }
-        int count = leftClick
-            ? item.StackSize * ModSettings.LeftClickTakeCount
-            : item.StackSize * ModSettings.RightClickTakeCount;
+        int stacks = leftClick ? ModSettings.LeftClickTakeCount : ModSettings.RightClickTakeCount;
+        int capacity = Stacks.GetCapacity(item, StackScope.PlayerInventory);
+        int count = (int)Math.Min(MaxIntTakeCountByInc, (long)capacity * stacks);
         if (NebulaMultiplayerModAPI.IsClient && itemId != I沙土) { MaterialLeases.RequestManual(itemId, count); return; }
         int inc;
         lock (centerItemCount) {

@@ -14,7 +14,7 @@ namespace FE.Compatibility.Nebula;
 
 /// <summary>FE 联机会话、主机快照和玩家动作入口。</summary>
 public static class NebulaMultiplayerModAPI {
-    public const int ProtocolVersion = 26;
+    public const int ProtocolVersion = 27;
     private const string ActionId = DspCoreSync.Prefix + "civilization-action";
     private const string RecoveryId = DspCoreSync.Prefix + "exploration-recovery";
     private const string ItemId = DspCoreSync.Prefix + "center-item-change";
@@ -49,12 +49,10 @@ public static class NebulaMultiplayerModAPI {
         if (sessionActive == state.IsActive) { return; }
         sessionActive = state.IsActive;
         if (state.IsActive) {
-            if (state.IsHost) { RemotePlayers.Initialize(); }
             MemoryDeliverySync.Initialize();
             return;
         }
         MemoryDeliverySync.ResetSession();
-        RemotePlayers.Clear();
         MonumentProjectiles.Clear();
         CivilizationRecoveryManager.ResetNetworkRequestThrottle();
     }

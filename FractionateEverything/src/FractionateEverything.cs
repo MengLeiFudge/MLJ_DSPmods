@@ -26,7 +26,6 @@ namespace FE;
 [BepInDependency(CheckPlugins.GUID)]
 #if !FE_STANDALONE
 [BepInDependency(TowerFactory.GUID)]
-[BepInDependency(AchievementsEnabler.GUID)]
 #endif
 public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler {
     #region 字段
@@ -74,7 +73,7 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler {
         InitLogger(Logger);
         var mod = DspCore.Bind(this);
         FeatureBootstrap.Mod = mod;
-        mod.BlockCompetitiveUpload();
+        Achievements.BlockCompetitiveUpload(PluginInfo.PLUGIN_GUID);
 
         LoadTranslationsFromJson();
 

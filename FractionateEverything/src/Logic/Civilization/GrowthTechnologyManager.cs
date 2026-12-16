@@ -350,7 +350,7 @@ public static class GrowthTechnologyManager {
         planetary.PreTechsImplicit = [T行星物流系统];
         planetary.PropertyOverrideItems = [.. planetaryVanilla.PropertyOverrideItems];
         planetary.PropertyItemCounts = [.. planetaryVanilla.PropertyItemCounts];
-        planetary.IsHiddenTech = true;
+        TechnologyTreePatch.RegisterNode(planetary);
         planetary.IconTag = "txxnjh";
 
         TechProto interstellarVanilla = LDB.techs.Select(T星际物流系统);
@@ -362,7 +362,7 @@ public static class GrowthTechnologyManager {
         interstellar.PreTechsImplicit = [T星际物流系统];
         interstellar.PropertyOverrideItems = [.. interstellarVanilla.PropertyOverrideItems];
         interstellar.PropertyItemCounts = [.. interstellarVanilla.PropertyItemCounts];
-        interstellar.IsHiddenTech = true;
+        TechnologyTreePatch.RegisterNode(interstellar);
         interstellar.IconTag = "txjjh";
     }
 
@@ -439,7 +439,7 @@ public static class GrowthTechnologyManager {
         ApplyGrowthPrerequisites(tech);
         tech.AddItems = [];
         tech.AddItemCounts = [];
-        tech.IsHiddenTech = true;
+        TechnologyTreePatch.RegisterNode(tech);
         tech.IsObsolete = false;
         return tech;
     }
@@ -565,7 +565,7 @@ public static class GrowthTechnologyManager {
             $"Assets/fe/{icon}", [], [], [], 0, [], GetGrowthTechPosition(6, column)).SetPage(TechPage.Upgrade);
         tech.Level = 1;
         tech.MaxLevel = 1;
-        tech.IsHiddenTech = true;
+        TechnologyTreePatch.RegisterNode(tech);
         GrowthTechPositions[id] = (6, column);
     }
 

@@ -269,9 +269,10 @@ internal static partial class Program {
             Console.WriteLine("未安装联机组件，跳过真实 Nebula 适配器检查。");
             return;
         }
-        Assembly.LoadFrom(Path.Combine(folder, "NebulaAPI.dll"));
         var adapter = Assembly.LoadFrom(path).GetType("DSPCore.NebulaAdapter.NebulaMultiplayerTransport", true);
         var transport = (IMultiplayerSessionTransport)Activator.CreateInstance(adapter, new BepInEx.Logging.ManualLogSource("FE.Tests"));
+        Check(transport is IMultiplayerPlayerInventoryProvider && transport is IMultiplayerPlayerStateProvider,
+            "真实适配器提供玩家位置和背包快照");
         Multiplayer.RegisterTransport(transport);
         Check(Multiplayer.HasTransport && !Multiplayer.Session.IsActive, "Nebula 离线会话");
         Multiplayer.UnregisterTransport(transport);

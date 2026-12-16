@@ -7,7 +7,7 @@ namespace FE.UI.MainPanel.Shell.MessageBox;
 /// <summary>
 /// 消息框风格 FE 主面板窗口壳。
 /// </summary>
-public class MessageBoxMainPanelWindow : UiTabbedWindow {
+public class MessageBoxMainPanelWindow : UiSidebarWindow {
     // 旧版主窗口对齐新版黑色内容区 1102x787，并额外保留左侧标签区宽度。
     private const float LegacyContentWidth = 1102f;
     private const float LegacyContentHeight = 787f;
@@ -34,7 +34,7 @@ public class MessageBoxMainPanelWindow : UiTabbedWindow {
         _windowTrans.SetParent(UIRoot.instance.uiGame.inserterWindow.transform.parent, false);
         _windowTrans.sizeDelta = new(LegacyWindowWidth, LegacyWindowHeight);
         OnUICreated?.Invoke(this, _windowTrans);
-        SetCurrentTab(0);
+        SetCurrentPage(0);
         OnUpdateUI?.Invoke();
     }
 

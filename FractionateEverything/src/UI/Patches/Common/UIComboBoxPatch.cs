@@ -102,7 +102,7 @@ public static class UIComboBoxPatch {
     private static RectTransform FindPageRoot(Transform source) {
         Transform cursor = source;
         while (cursor != null) {
-            if (cursor.name.StartsWith("tab-")
+            if (cursor.name.StartsWith("sidebar-page-", System.StringComparison.Ordinal)
                 || cursor.parent?.name == "stat-content-root" && cursor.GetComponentInParent<AnalysisMainPanelWindow>() != null) {
                 return cursor as RectTransform;
             }

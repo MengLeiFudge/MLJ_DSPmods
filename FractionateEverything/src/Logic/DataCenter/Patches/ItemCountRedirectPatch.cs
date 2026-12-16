@@ -2,6 +2,7 @@
 using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
+using DSPCore;
 using FE.Compatibility.Mods;
 using FE.Compatibility.Nebula;
 using HarmonyLib;
@@ -121,23 +122,14 @@ public static class ItemCountRedirectPatch {
         if (storage != GameMain.mainPlayer?.package) {
             return storage.GetItemCount(itemId);
         }
-        if (PackageAccessRules.ArchitectMode) {
-            ItemProto architectItem = LDB.items.Select(itemId);
-            if (architectItem == null) {
-                return 0;
-            }
-            if (architectItem.BuildMode != 0) {
-                return 999;
-            }
-            if (requestingMaterials) { MaterialLeases.Ensure(itemId, Math.Max(1, architectItem.StackSize)); }
-            return (int)Math.Min(int.MaxValue, PlayerInventoryAccess.GetItemTotalCount(itemId));
-        }
-        if (requestingMaterials) {
+        bool architect = PackageAccessRules.ArchitectMode;
+        if (architect || requestingMaterials) {
             ItemProto item = LDB.items.Select(itemId);
-            if (item == null) {
-                return 0;
+            if (item == null) { return 0; }
+            if (architect && item.BuildMode != 0) { return 999; }
+            if (requestingMaterials && NebulaMultiplayerModAPI.IsClient) {
+                MaterialLeases.Ensure(itemId, Math.Max(1, Stacks.GetCapacity(item, StackScope.PlayerInventory)));
             }
-            MaterialLeases.Ensure(itemId, Math.Max(1, item.StackSize));
         } else if (itemId != I沙土 && !FE.Logic.Items.ItemManager.IsUploadableItem(itemId)) {
             return 0;
         }

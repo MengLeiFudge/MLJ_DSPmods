@@ -4,7 +4,7 @@
         <AdapterDir Condition="'$(DSPCoreDir)' == ''">..\..\DSPCore\DSPCore.NebulaAdapter\bin\$(Configuration)</AdapterDir>
         <AdapterDir Condition="'$(AdapterDir)' == ''">$(DSPCoreDir)</AdapterDir>
         <DSPCoreDir Condition="'$(DSPCoreDir)' == ''">..\..\DSPCore\DSPCore\bin\$(Configuration)</DSPCoreDir>
-        <NebulaApiPath>$(ProfileDir)\BepInEx\plugins\nebula-NebulaMultiplayerModApi\NebulaAPI.dll</NebulaApiPath>
+        <AdapterDependencies>$(ProfileDir)\BepInEx\plugins\nebula-NebulaMultiplayerModApi</AdapterDependencies>
         <OutputType>Exe</OutputType>
         <TargetFramework>net8.0</TargetFramework>
         <ManagedDir>$(DSPGameDir)\DSPGAME_Data\Managed</ManagedDir>
@@ -22,8 +22,8 @@
         <Reference Include="UnityEngine.UI" HintPath="$(ManagedDir)\UnityEngine.UI.dll" />
     </ItemGroup>
     <!-- 真实适配器只用于可选的离线接入检查，FE 和测试程序都不引用其类型。 -->
-    <ItemGroup Condition="Exists('$(AdapterDir)\DSPCore.NebulaAdapter.dll') and Exists('$(NebulaApiPath)')">
-        <None Include="$(AdapterDir)\DSPCore.NebulaAdapter.dll;$(NebulaApiPath)" Link="Adapter\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <ItemGroup Condition="Exists('$(AdapterDir)\DSPCore.NebulaAdapter.dll') and Exists('$(AdapterDependencies)')">
+        <None Include="$(AdapterDir)\DSPCore.NebulaAdapter.dll;$(AdapterDependencies)\*.dll" Link="Adapter\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
     <!-- 测试副本只公开字段，保留 ManualBehaviour 的受保护虚方法签名，供 DSPCore.UiWindow 正常覆写。 -->
     <Target Name="PrepareGameLibrary" BeforeTargets="ResolveAssemblyReferences"

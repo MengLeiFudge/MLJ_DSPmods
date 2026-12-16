@@ -77,6 +77,7 @@ public static class MaterialLeases {
     private static void Request(int item, int count, bool manual) {
         if (!Multiplayer.IsClient || !PackageAccessRules.TechItemInteractionUnlocked || count <= 0
             || item is <= 0 or >= 12000 || item == I沙土 || !LDB.items.Exist(item) || !PackageAccessRules.CanDownloadFromDataCenter(item)) { return; }
+        int capacity = Stacks.GetCapacity(LDB.items.Select(item), StackScope.PlayerInventory);
         MaterialLeasePacket request = null;
         bool hasManual;
         lock (DataCenterInventory.centerItemCount) {
@@ -88,7 +89,7 @@ public static class MaterialLeases {
             lease.Touched = GameMain.gameTick;
             if (manual) { lease.Manual = Math.Min(MaximumQuota, count); }
             hasManual = lease.Manual > 0;
-            int desired = (int)Math.Min(MaximumQuota, lease.Spent + (long)Math.Max(count, Math.Max(1, LDB.items.Select(item).StackSize)));
+            int desired = (int)Math.Min(MaximumQuota, lease.Spent + (long)Math.Max(count, capacity));
             if (lease.Total < desired && GameMain.gameTick - lease.Sent >= 30) {
                 lease.Requested = Math.Max(lease.Requested, desired); lease.Sent = GameMain.gameTick;
                 request = Packet(lease, 0); request.Wanted = lease.Requested;

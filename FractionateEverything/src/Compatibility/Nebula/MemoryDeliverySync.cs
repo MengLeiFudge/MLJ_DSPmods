@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Security.Cryptography;
 using DSPCore;
 using FE.Configuration;
@@ -15,20 +16,34 @@ namespace FE.Compatibility.Nebula;
 
 /// <summary>统一库存交付事务；主机保存两个实体背包与实际接收结果，等待客户端确认后恢复普通库存同步。</summary>
 public static class MemoryDeliverySync {
+    private const string ReadyId = DspCoreSync.Prefix + "memory-delivery-ready";
     private const string RequestId = DspCoreSync.Prefix + "memory-delivery";
     private const string ResultId = DspCoreSync.Prefix + "memory-delivery-result";
-    private static readonly Dictionary<ushort, (string RequestId, object Connection, StorageComponent Inventory,
+    private static readonly Dictionary<ushort, (string RequestId, StorageComponent Inventory,
         DeliveryPackage Delivery)> AwaitingConfirmation = [];
+    // 快照仅用于确认当前背包归属。写回目标来自主机实际接收的机甲包，随旧背包一起回收。
+    private static ConditionalWeakTable<StorageComponent, object> mechas = new();
     private static MemoryDeliveryPacket pending;
     private static string lastConfirmed;
     private static long lastSendTick;
     private static bool guardInstalled;
+    private static bool hostInventoryReady;
     private static FieldInfo mechaDataField;
     private static PropertyInfo mechaDataProperty;
     private static bool unavailableShown;
     private static PropertyInfo inventoryProperty, deliveryProperty;
 
     internal static void Register() {
+        // 入房后首次到达交付点时确认主机已有可写的机甲记录，等待期间不暂扣任何物品。
+        DspCoreSync.RegisterRequest(ReadyId, (r, sender) => {
+            if (r.ReadString() == WorldId && RemotePlayers.TryGetActive(sender, out var player, out _, out _)
+                && TryGetMecha(player, out _)) {
+                Multiplayer.SendPacketToPlayer(sender, ReadyId, w => w.Write(WorldId));
+            }
+        });
+        DspCoreSync.RegisterUpdate(ReadyId, r => {
+            if (r.ReadString() == WorldId) { hostInventoryReady = true; }
+        });
         DspCoreSync.RegisterRequest(RequestId, (r, sender) => ReceiveRequest(ReadRequest(r), sender));
         DspCoreSync.RegisterUpdate(ResultId, r => ReceiveReceipt(new MemoryDeliveryResultPacket {
             World = r.ReadString(), RequestId = r.ReadString(), MarkId = r.ReadInt32(),
@@ -85,41 +100,59 @@ public static class MemoryDeliverySync {
         Type mecha = mechaDataField?.FieldType ?? mechaDataProperty?.PropertyType;
         inventoryProperty = mecha?.GetProperty("Inventory");
         deliveryProperty = mecha?.GetProperty("DeliveryPackage");
-        if (method == null || inventoryProperty?.CanWrite != true || deliveryProperty?.CanWrite != true
+        if (method == null || inventoryProperty is not { CanRead: true, CanWrite: true }
+            || deliveryProperty is not { CanRead: true, CanWrite: true }
             || inventoryProperty.PropertyType != typeof(StorageComponent) || deliveryProperty.PropertyType != typeof(DeliveryPackage)) {
             LogWarning("未找到Nebula背包同步入口，客户端自动交付暂不可用。");
             return;
         }
         new Harmony(PluginInfo.PLUGIN_GUID + ".MemoryDelivery").Patch(method,
-            prefix: new HarmonyMethod(typeof(MemoryDeliverySync), nameof(PreservePendingInventory)));
+            postfix: new HarmonyMethod(typeof(MemoryDeliverySync), nameof(PreservePendingInventory)));
         guardInstalled = true;
     }
 
-    /// <summary>事务等待期间保留已经结算的库存，能量和其他机甲字段仍按Nebula原有流程更新。</summary>
-    private static void PreservePendingInventory(object packet, object conn) {
-        if (AwaitingConfirmation.Count == 0) { return; }
-        foreach (var waiting in AwaitingConfirmation.Values) {
-            if (!ReferenceEquals(conn, waiting.Connection)) { continue; }
-            object incoming = mechaDataField?.GetValue(packet) ?? mechaDataProperty?.GetValue(packet);
-            if (incoming != null) { SetInventory(incoming, waiting.Inventory, waiting.Delivery); }
+    /// <summary>主机收包后按背包引用核对玩家，保留待确认的两份库存，其余机甲字段照常更新。</summary>
+    private static void PreservePendingInventory(object packet) {
+        if (!Multiplayer.IsHost) { return; }
+        object incoming = mechaDataField?.GetValue(packet) ?? mechaDataProperty?.GetValue(packet);
+        if (incoming == null || inventoryProperty.GetValue(incoming) is not StorageComponent inventory) { return; }
+        foreach (var pair in AwaitingConfirmation) {
+            if (!Multiplayer.TryGetPlayerInventory(pair.Key, out var current)
+                || current.PlayerId != pair.Key || !ReferenceEquals(current.Inventory, inventory)
+                || !ReferenceEquals(current.DeliveryPackage, deliveryProperty.GetValue(incoming))) { continue; }
+            SetInventory(incoming, pair.Value.Inventory, pair.Value.Delivery);
             return;
         }
+        mechas.GetValue(inventory, _ => incoming);
+    }
+
+    private static bool TryGetMecha(PlayerInventorySnapshot player, out object mecha) {
+        mecha = null;
+        return player.Inventory != null && player.DeliveryPackage != null
+            && mechas.TryGetValue(player.Inventory, out mecha)
+            && ReferenceEquals(inventoryProperty.GetValue(mecha), player.Inventory)
+            && ReferenceEquals(deliveryProperty.GetValue(mecha), player.DeliveryPackage);
     }
 
     private static void SetInventory(object mecha, StorageComponent inventory, DeliveryPackage delivery) {
         inventoryProperty.SetValue(mecha, inventory);
         deliveryProperty.SetValue(mecha, delivery);
+        // 确认期间机甲包会更新，下一笔交付必须写回最新记录。
+        mechas.Remove(inventory);
+        mechas.Add(inventory, mecha);
     }
 
     /// <summary>文明切档时丢弃旧世界的交付流水；背包保护补丁与取料租约由其他入口管理。</summary>
     public static void ClearSessionState() {
         AwaitingConfirmation.Clear();
+        hostInventoryReady = false;
         pending = null; lastConfirmed = null; lastSendTick = 0;
     }
 
     /// <summary>会话结束后远端背包由Nebula持久状态恢复，不对未知结算结果盲目退款。</summary>
     public static void ResetSession() {
         ClearSessionState();
+        mechas = new();
         MaterialLeases.EndSession();
         unavailableShown = false;
     }
@@ -141,6 +174,10 @@ public static class MemoryDeliverySync {
                 unavailableShown = true;
                 CivilizationModule.QueueNotification("FE.Exploration.DeliveryUnavailable".Translate());
             }
+            return false;
+        }
+        if (!hostInventoryReady) {
+            Multiplayer.SendHostRelay(ReadyId, w => w.Write(WorldId));
             return false;
         }
         Player player = GameMain.mainPlayer;
@@ -192,8 +229,7 @@ public static class MemoryDeliverySync {
             || packet.TakePriority.Distinct().Count() != 3 || packet.TakePriority.Any(source => source is < 0 or > 2)
             || packet.SubspaceCount < 0 || packet.SubspaceCount > packet.Count
             || packet.SubspaceInc < 0 || packet.SubspaceInc > packet.SubspaceCount * 10) { return; }
-        if (!RemotePlayers.TryGetDeliveryState(playerId, out var player)
-            || !inventoryProperty.DeclaringType.IsInstanceOfType(player.Mecha)) { return; }
+        if (!RemotePlayers.TryGetActive(playerId, out var player, out int planet, out var position)) { return; }
         string fingerprint = Fingerprint(packet);
         if (ExplorationManager.TryGetMemoryReceipt(packet.RequestId, out MemoryDeliveryReceipt previous)) {
             if (previous.Owner == playerId && previous.MarkId == packet.MarkId && previous.Fingerprint == fingerprint) {
@@ -201,7 +237,7 @@ public static class MemoryDeliverySync {
             }
             return;
         }
-        if (AwaitingConfirmation.ContainsKey(playerId)) { return; }
+        if (AwaitingConfirmation.ContainsKey(playerId) || !TryGetMecha(player, out object mecha)) { return; }
         // 保留原始槽数组，复核申报时只修改副本；部分接收可在原始槽上沿相同规则重放。
         StorageComponent snapshotInventory = ReadInventory(packet.InventoryBefore);
         DeliveryPackage snapshotDelivery = ReadDelivery(packet.DeliveryBefore);
@@ -218,7 +254,7 @@ public static class MemoryDeliverySync {
         (int Count, int Inc, int Subspace, int SubspaceInc) taken = default;
         bool withdrawalAttempted = false;
         MemoryDeliveryReceipt receipt = ExplorationManager.DeliverMemory(packet.RequestId, playerId, fingerprint,
-            packet.MarkId, player.Position, player.Planet, packet.Count, packet.Inc, requested => {
+            packet.MarkId, position, planet, packet.Count, packet.Inc, requested => {
                 withdrawalAttempted = true;
                 if (requested == packet.Count) {
                     taken = offered;
@@ -232,10 +268,10 @@ public static class MemoryDeliverySync {
                 result.ReturnedSubspaceInc = packet.SubspaceInc - taken.SubspaceInc;
                 MaterialLeases.ReturnConsumed(IFE记忆源点, result.ReturnedSubspace, result.ReturnedSubspaceInc);
                 if (!withdrawalAttempted) { RestoreOriginalGrids(); }
-                SetInventory(player.Mecha, snapshotInventory, snapshotDelivery);
+                SetInventory(mecha, snapshotInventory, snapshotDelivery);
             });
         if (receipt == null) { return; }
-        AwaitingConfirmation[playerId] = (packet.RequestId, player.Connection, snapshotInventory, snapshotDelivery);
+        AwaitingConfirmation[playerId] = (packet.RequestId, snapshotInventory, snapshotDelivery);
         SendReceipt(playerId, packet, receipt);
 
         void RestoreOriginalGrids() {

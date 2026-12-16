@@ -1,9 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.Linq;
 using System.Reflection;
-using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
+using DSPCore;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.UI;
@@ -171,28 +170,14 @@ public static class TechnologyTreePatch {
         }
     }
 
-    /// <summary>
-    /// FE 科技在恢复后显示真实内容，当前直接后继资格满足时显示灰色问号。
-    /// </summary>
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(UITechNode), nameof(UITechNode.DetermineTechVisible))]
-    private static bool UITechNode_DetermineTechVisible_Prefix(UITechNode __instance,
-        ref bool __result) {
-        TechProto tech = __instance.techProto;
-        int techId = tech?.ID ?? 0;
-        if (!GrowthTechnologyManager.TryGetTechnologyContentId(techId, out _)) {
-            return true;
-        }
-
-        bool visible = IsTechnologyVisible(tech);
-        tech.IsHiddenTech = !visible;
-        __result = visible;
-        if (visible) {
-            __instance._Open();
-        } else {
-            __instance._Close();
-        }
-        return false;
+    /// <summary>节点显隐与连线共用同一判断，原型隐藏标记也供科技树以外的查询使用。</summary>
+    internal static void RegisterNode(TechProto tech) {
+        tech.IsHiddenTech = true;
+        tech.VisibleWhen(_ => {
+            bool visible = IsTechnologyVisible(tech);
+            tech.IsHiddenTech = !visible;
+            return visible;
+        }).OnNodeRefresh(RefreshPreview);
     }
 
     /// <summary>按已恢复、已完成或当前可预告的直接后继资格显示 FE 节点。</summary>
@@ -216,13 +201,12 @@ public static class TechnologyTreePatch {
         __instance.titleText2.text = $"{tech.name} ( {tech.Level} )";
     }
 
-    /// <summary>原版刷新信息或布局后重新覆盖匿名展示，恢复资格时完整还原原版节点。</summary>
+    /// <summary>DSPCore 处理动态刷新，完整重绘与缩放布局也会改写匿名展示，须在这两个阶段重新覆盖。</summary>
     /// <param name="__instance">刚完成原版刷新的科技节点。</param>
     [HarmonyPostfix]
     [HarmonyPatch(typeof(UITechNode), nameof(UITechNode.UpdateInfoComplete))]
-    [HarmonyPatch(typeof(UITechNode), nameof(UITechNode.UpdateInfoDynamic))]
     [HarmonyPatch(typeof(UITechNode), nameof(UITechNode.UpdateLayoutDynamic))]
-    private static void UITechNode_UpdatePreview_Postfix(UITechNode __instance) {
+    private static void RefreshPreview(UITechNode __instance) {
         if (__instance.techProto == null) { return; }
         if (GrowthTechnologyManager.IsTaskTechnology(__instance.techProto.ID)) {
             __instance.startGroup.gameObject.SetActive(false);

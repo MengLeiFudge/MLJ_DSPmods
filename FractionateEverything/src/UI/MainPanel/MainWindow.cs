@@ -88,9 +88,9 @@ public static class MainWindow {
 
     private static void CreateUI(MessageBoxMainPanelWindow wnd, RectTransform trans) {
         foreach (MainWindowCategoryDefinition category in GetLegacyPageCategories()) {
-            wnd.AddTabGroup(trans, category.CategoryName);
+            wnd.AddGroup(trans, category.CategoryName);
             foreach (MainWindowPageDefinition page in category.Pages) {
-                RectTransform pageRoot = wnd.AddTab(trans, page.SubpageName);
+                RectTransform pageRoot = wnd.AddPage(trans, page.SubpageName);
                 RectTransform designRoot = CreateLegacyDesignRoot(pageRoot);
                 page.CreateUI(wnd, designRoot);
             }
@@ -431,7 +431,7 @@ public static class MainWindow {
 
     private static void RememberCurrentPageRouteFromLegacy() {
         if (_legacyConfigWin != null
-            && _legacyConfigWin.TryGetCurrentTabRoute(out string categoryName, out string subpageName)) {
+            && _legacyConfigWin.TryGetCurrentPageRoute(out string categoryName, out string subpageName)) {
             RememberCurrentPageRoute(categoryName, subpageName);
         }
     }

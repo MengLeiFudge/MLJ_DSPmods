@@ -1,7 +1,8 @@
 $ErrorActionPreference = 'Stop'
 $assembly = [Reflection.Assembly]::LoadFrom((Join-Path $PSScriptRoot 'bin\Debug\FractionateEverything.dll'))
 $references = $assembly.GetReferencedAssemblies().Name
-foreach ($dependency in 'NebulaAPI', 'CommonAPI', 'LDBTool', 'DSPModSave', 'BuildBarTool', 'TowerFactory', 'AchievementsEnabler') {
+if ($references -match '^(Nebula|DSPCore\.NebulaAdapter)') { throw 'Unexpected multiplayer dependency' }
+foreach ($dependency in 'CommonAPI', 'LDBTool', 'DSPModSave', 'BuildBarTool', 'TowerFactory', 'AchievementsEnabler') {
     if ($references -contains $dependency) { throw "Unexpected standalone reference: $dependency" }
 }
 if ($references -notcontains 'DSPCore') { throw 'Missing DSPCore reference' }

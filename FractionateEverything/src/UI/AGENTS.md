@@ -21,7 +21,7 @@ UI/
 
 ## Dual Panel Contract
 
-- 窗口由 `UiWindowManager` 创建、更新和释放。MessageBox 复用 `UiTabbedWindow`，Analysis 复用 `UiStatWindow` 的双轴导航。
+- 窗口由 `UiWindowManager` 创建、更新和释放。MessageBox 复用 `UiSidebarWindow`，Analysis 复用 `UiDualNavWindow` 的双轴导航。
 - 页面复用 `DSPCore.GridDsl` 和 `UiPageLayout`。与模组设置页共享的选项直接绑定 `OptionEntry<T>`，由 DSPCore 在控件销毁或窗口释放时退订。文字亮度按仓库根目录的 UI 字体规范校准。
 
 - `FEMainPanelType = None / Legacy / Analysis`；Legacy 是 MessageBox 外壳，Analysis 是分析外壳。

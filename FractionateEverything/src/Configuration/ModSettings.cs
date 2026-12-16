@@ -81,12 +81,12 @@ public static class ModSettings {
         if (!ReferenceEquals(mod.Config, configFile)) {
             mod = DspCore.Mod(mod.Guid, config: configFile);
         }
-        var settings = mod.OptionsSection("Miscellaneous", "万物分馏");
+        var settings = mod.OptionsSection("Miscellaneous", "万物分馏").ForSettingsPage();
         EnableConfirmationDialogEntry = settings.BindBool("EnableConfirmationDialog", true, "启用确认弹窗",
             new OptionUi(DisplayName: "启用确认弹窗") { Order = 1 });
         EnablePackageLogisticEntry = settings.BindBool("PackageLogistic", false, "PackageLogistic兼容亚空间",
             new OptionUi(DisplayName: "PackageLogistic兼容亚空间") { Order = 2 });
-        ShowNotStoredItemEntry = mod.OptionsSection("Item Interaction", "万物分馏")
+        ShowNotStoredItemEntry = mod.OptionsSection("Item Interaction", "万物分馏").ForSettingsPage()
             .BindBool("Show Not Stored Item", false, "是否显示未存储的物品。",
                 new OptionUi(DisplayName: "显示未存储的物品") { Order = 3 });
     }

@@ -32,8 +32,6 @@ static partial class AfterBuildEvent {
     /// 未列入清单的软依赖会在运行时打印警告。
     /// </summary>
     private static readonly ModDecompileTarget[] ModDecompileTargets = [
-        new("nebula-NebulaMultiplayerModApi", "NebulaAPI.dll", "nebula", "NebulaMultiplayerModAPI"),
-        new("PhantomGamers-AchievementsEnabler", "AchievementsEnabler.dll", "", "AchievementsEnabler"),
         new("blacksnipebiu-Auxilaryfunction", "Auxilaryfunction.dll", "", "Auxilaryfunction"),
         new("cat_yummi-BigTower", "BigTower.dll", "", "BigTower"),
         new("starfi5h-BuildToolOpt", "BuildToolOpt.dll", @"DSP_Mod\BuildToolOpt", "BuildToolOpt"),
