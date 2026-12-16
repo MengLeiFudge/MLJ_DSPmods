@@ -4,7 +4,6 @@ using DSPCore;
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
 using FE.Logic.Fractionation.Recipes;
-using FE.UI.Controls;
 using FE.UI.Foundation;
 using HarmonyLib;
 using UnityEngine;
@@ -24,7 +23,7 @@ public static partial class FractionatorWindow {
     private const float RateDisplayInterval = 0.5f;
     private const int RateSampleCount = 4;
     private static RectTransform advancedRoot;
-    private static MyCheckBox fullStackOutputCheckBox;
+    private static UiCheckBox fullStackOutputCheckBox;
     private static UIFractionatorWindow advancedSlotTemplate;
     private static ProductSlot advancedRecipeSlot;
     private static ProductSlot advancedFoodSlot;
@@ -147,7 +146,7 @@ public static partial class FractionatorWindow {
     private static void CreateAdvancedLayout(UIFractionatorWindow window, UIFractionatorWindow vanillaWindow) {
         advancedSlotTemplate = vanillaWindow;
         advancedRoot = new GameObject("fe-fractionator-grid", typeof(RectTransform)).GetComponent<RectTransform>();
-        RectTransformUtils.NormalizeRectWithTopLeft(advancedRoot, 0f, 40f, window.transform);
+        UiRectTransformUtils.NormalizeRectWithTopLeft(advancedRoot, 0f, 40f, window.transform);
         advancedRoot.sizeDelta = new Vector2(WindowWidth, WindowHeight - 40f);
         advancedRecipeSlot = CreateAdvancedSlot(advancedRoot, 72f, 54f);
         advancedRecipeSlot.button.onClick += _ => OpenAdvancedPicker();
@@ -180,8 +179,8 @@ public static partial class FractionatorWindow {
         advancedProducts = CreateAdvancedSection(new Rect(18f, 266f, WindowWidth - 36f, 110f), ProductSlotKind.Main);
         advancedFlowArrows = CreateAdvancedArrows(vanillaWindow, false, new Vector2(WindowWidth / 2f, -230f));
         advancedProductArrows = CreateAdvancedArrows(vanillaWindow, true, new Vector2(WindowWidth / 2f, -258f));
-        MyCheckBox.InitBaseObject();
-        fullStackOutputCheckBox = MyCheckBox.CreateCheckBox(24f, 396f, advancedRoot, true,
+        UiCheckBox.InitBaseObject();
+        fullStackOutputCheckBox = UiCheckBox.CreateCheckBox(24f, 396f, advancedRoot, true,
             "FE.Tower.RequireFullStackOutput", 14).WithSmallerBox(18f);
         UiTextStyle.Apply(fullStackOutputCheckBox.labelText, UiTextTone.Body);
         UIButton button = fullStackOutputCheckBox.uiButton;
@@ -196,7 +195,7 @@ public static partial class FractionatorWindow {
 
     private static AdvancedSection CreateAdvancedSection(Rect bounds, ProductSlotKind kind) {
         RectTransform root = new GameObject($"cache-{kind}", typeof(RectTransform)).GetComponent<RectTransform>();
-        RectTransformUtils.NormalizeRectWithTopLeft(root, bounds.x, bounds.y, advancedRoot);
+        UiRectTransformUtils.NormalizeRectWithTopLeft(root, bounds.x, bounds.y, advancedRoot);
         root.sizeDelta = bounds.size;
         string title = kind switch { ProductSlotKind.Fluid => "流动输入", ProductSlotKind.Side => "流动输出", _ => "产物输出" };
         Text titleText = CreateAdvancedLabel(advancedSlotTemplate.inputTitleText, root, new Rect(12f, 6f, bounds.width - 24f, 26f));
@@ -309,7 +308,7 @@ public static partial class FractionatorWindow {
         Localizer localizer = label.GetComponent<Localizer>();
         if (localizer != null) { localizer.enabled = false; }
         label.text = string.Empty;
-        RectTransform rect = RectTransformUtils.NormalizeRectWithTopLeft(label, bounds.x, bounds.y, parent);
+        RectTransform rect = UiRectTransformUtils.NormalizeRectWithTopLeft(label, bounds.x, bounds.y, parent);
         rect.localScale = Vector3.one;
         rect.localRotation = Quaternion.identity;
         rect.sizeDelta = bounds.size;
@@ -402,7 +401,7 @@ public static partial class FractionatorWindow {
             AdvancedRecipeSelectionSync.SetSelectedRecipeAndSync(factory, entityId, selected.PersistentId, manual: true);
         };
         Pickers.OpenRecipe(Vector2.zero, advancedPickerCallback,
-            proto => AdvancedRecipeCatalog.GetRecipe(proto.ID)?.RecipeType == type, PluginInfo.PLUGIN_GUID);
+            proto => AdvancedRecipeCatalog.GetRecipe(proto.ID)?.RecipeType == type, Lifecycle.FeatureBootstrap.Mod.Guid);
         UIRecipePicker picker = UIRoot.instance?.uiGame?.recipePicker;
         if (picker != null && picker.active && picker.onReturn == advancedPickerCallback) {
             picker.OnTypeButtonClick(tab分馏);

@@ -1,17 +1,16 @@
 ﻿using System.Collections.Generic;
 using System.IO;
 using BepInEx.Configuration;
-using CoreKeyAction = DSPCore.CoreKeyAction;
+using DSPCore;
+using FE.Configuration;
+using FE.Logic.Civilization;
 using FE.UI.MainPanel.Civilization;
 using FE.UI.MainPanel.ResourceInteraction;
-using FE.Configuration;
 using FE.UI.MainPanel.Shell.Analysis;
 using FE.UI.MainPanel.Shell.MessageBox;
-using FE.UI.MainPanel.Theme;
-using FE.Logic.Civilization;
 using UnityEngine;
 using static FE.Utils.Utils;
-using static FE.UI.Foundation.RectTransformUtils;
+using static DSPCore.UiRectTransformUtils;
 
 namespace FE.UI.MainPanel;
 
@@ -53,7 +52,7 @@ public static class MainWindow {
         ModSettings.LoadConfig(configFile);
     }
 
-    public static void Init(DSPCore.ModContext mod) {
+    public static void Init(ModContext mod) {
         MessageBoxMainPanelWindow.OnUICreated += CreateUI;
         MessageBoxMainPanelWindow.OnUpdateUI += UpdateUI;
         mod.KeyBind(
@@ -71,6 +70,12 @@ public static class MainWindow {
             callback: RequestSwitchStyle,
             action: CoreKeyAction.Press,
             conflictGroup: PanelConflictGroup);
+    }
+
+    internal static void Shutdown() {
+        MessageBoxMainPanelWindow.OnUICreated -= CreateUI;
+        MessageBoxMainPanelWindow.OnUpdateUI -= UpdateUI;
+        DestroyCachedMainPanelWindows();
     }
 
     private static void RequestTogglePanel() {
@@ -96,7 +101,7 @@ public static class MainWindow {
         var obj = new GameObject("legacy-design-root", typeof(RectTransform));
         RectTransform rect = obj.GetComponent<RectTransform>();
         NormalizeRectWithTopLeft(rect, LegacyContentGap, LegacyContentGap, pageRoot);
-        rect.sizeDelta = new(PageLayout.DesignWidth, PageLayout.DesignHeight);
+        rect.sizeDelta = new(UiPageLayout.DesignWidth, UiPageLayout.DesignHeight);
         return rect;
     }
 

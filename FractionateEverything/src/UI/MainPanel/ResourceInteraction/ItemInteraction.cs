@@ -3,16 +3,14 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using BepInEx.Configuration;
+using DSPCore;
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
 using FE.Logic.DataCenter;
-using FE.UI.Controls;
-using FE.UI.Foundation.Window;
-using FE.UI.Layout;
-using FE.UI.MainPanel.Theme;
+using FE.UI.Foundation;
 using UnityEngine;
 using UnityEngine.UI;
-using static FE.UI.Layout.GridDsl;
+using static DSPCore.GridDsl;
 using static FE.Logic.Items.ItemManager;
 using static FE.Logic.DataCenter.DataCenterInventory;
 using static FE.Utils.Utils;
@@ -58,15 +56,16 @@ public static class ItemInteraction {
     private static int SelectedItemID;
     private static int _currentPage;
 
-    private static readonly MyImageButton[,] btnItems = new MyImageButton[RowCount, ColumnCount];
-    private static readonly MyCheckBox[] _typeFilterChecks = new MyCheckBox[ItemTypeFilters.Length];
-    private static MyCheckBox _fractionateGroupCheckBox;
+    private static readonly UiImageButton[,] btnItems = new UiImageButton[RowCount, ColumnCount];
+    private static readonly long?[,] renderedCounts = new long?[RowCount, ColumnCount];
+    private static readonly UiCheckBox[] _typeFilterChecks = new UiCheckBox[ItemTypeFilters.Length];
+    private static UiCheckBox _fractionateGroupCheckBox;
     private static UIButton _metadataExchangeButton;
     private static UIButton _prevPageButton;
     private static UIButton _nextPageButton;
     private static Text _pageIndicator;
     private static Text _capacityText;
-    private static readonly MyImageButton[] expansionIcons = new MyImageButton[6];
+    private static readonly UiImageButton[] expansionIcons = new UiImageButton[6];
     private static readonly Text[] expansionLabels = new Text[6];
     private static ItemProto[] sortedItems;
     private static ItemProto[] itemCatalog;
@@ -87,20 +86,22 @@ public static class ItemInteraction {
         }
     }
 
-    public static void CreateUI(MyWindow wnd, RectTransform trans) {
+    public static void CreateUI(UiWindow wnd, RectTransform trans) {
         tab = trans;
         CreateUIInternal(wnd, trans);
+        UiTextStyle.ApplyGrid(trans);
+        Array.Clear(renderedCounts, 0, renderedCounts.Length);
         nextRefresh = 0f;
         Array.Clear(renderedExpansionTiers, 0, renderedExpansionTiers.Length);
         renderedCapacity = null;
         renderedPage = null;
     }
 
-    private static void CreateUIInternal(MyWindow wnd, RectTransform parent) {
+    private static void CreateUIInternal(UiWindow wnd, RectTransform parent) {
         BuildLayout(wnd, parent,
             Grid(
-                rows: [Px(PageLayout.HeaderHeight), Px(146f), 1, Px(PageLayout.FooterHeight)],
-                rowGap: PageLayout.Gap,
+                rows: [Px(UiPageLayout.HeaderHeight), Px(146f), 1, Px(UiPageLayout.FooterHeight)],
+                rowGap: UiPageLayout.Gap,
                 children: [
                     Header("亚空间仓储", "亚空间仓储摘要", objectName: "item-interaction-header", pos: (0, 0)),
                     ContentCard(
@@ -115,7 +116,7 @@ public static class ItemInteraction {
                                 rows: [1, 1, 1, 1],
                                 cols: [1, 1, 1, 1],
                                 rowGap: 4f,
-                                columnGap: PageLayout.InnerGap,
+                                columnGap: UiPageLayout.InnerGap,
                                 children: BuildFilterNodes()),
                         ]),
                     ContentCard(
@@ -251,6 +252,7 @@ public static class ItemInteraction {
                 int c = col;
                 nodes.Add(ImageButtonNode(size: 40f,
                     onBuilt: btn => {
+                        UiTextStyle.Apply(btn.countText, UiTextTone.Accent, UiTextMaterialMode.VanillaGlow5x);
                         btnItems[r, c] = btn
                             .WithClickEvent(() => MoveItem(btn, true), () => MoveItem(btn, false))
                             .WithDeselectOnHover(true, () => SelectedItemID = 0);
@@ -262,7 +264,7 @@ public static class ItemInteraction {
         return nodes;
     }
 
-    private static void MoveItem(MyImageButton button, bool leftClick) {
+    private static void MoveItem(UiImageButton button, bool leftClick) {
         ClickToMoveModDataItem(button.ProtoID, leftClick);
         RefreshUI(force: true);
     }
@@ -295,11 +297,17 @@ public static class ItemInteraction {
             (ItemProto item, long count) = items[idx];
             int row = i / ColumnCount;
             int col = i % ColumnCount;
-            btnItems[row, col].gameObject.SetActive(true);
-            btnItems[row, col].Proto = item;
-            btnItems[row, col].SetCount(count);
-            btnItems[row, col].Selected = SelectedItemID > 0 && item.ID == SelectedItemID;
-            if (btnItems[row, col].uiButton.isPointerEnter) { hoveredItemId = item.ID; }
+            UiImageButton button = btnItems[row, col];
+            button.gameObject.SetActive(true);
+            if (!ReferenceEquals(button.Proto, item)) { button.Proto = item; }
+            if (renderedCounts[row, col] != count) {
+                renderedCounts[row, col] = count;
+                button.countText.text = count.FormatKMG();
+                button.countText.gameObject.SetActive(true);
+            }
+            bool selected = SelectedItemID > 0 && item.ID == SelectedItemID;
+            if (button.Selected != selected) { button.Selected = selected; }
+            if (button.uiButton.isPointerEnter) { hoveredItemId = item.ID; }
             i++;
         }
         for (; i < ItemsPerPage; i++) {
@@ -351,7 +359,7 @@ public static class ItemInteraction {
             if (renderedExpansionTiers[i] == tier) { continue; }
             renderedExpansionTiers[i] = tier;
 
-            MyImageButton icon = expansionIcons[i];
+            UiImageButton icon = expansionIcons[i];
             icon.Selected = active;
             string status = active ? "FE.Storage.Active".Translate() : "FE.Storage.Standby".Translate();
             string label = active ? status : string.Empty;
@@ -531,7 +539,12 @@ public static class ItemInteraction {
     public static void IntoOtherSave() {
         SelectedItemID = 0;
         _currentPage = 0;
-        ClearAllGroupFilters();
+        // 切档已释放窗口，直接清空筛选状态，避免访问旧窗口的 Unity 控件。
+        tab = null;
+        if (SelectedFilterMaskEntry != null) { SelectedFilterMaskEntry.Value = 0; }
+        _fractionateGroupCheckBox = null;
+        Array.Clear(_typeFilterChecks, 0, _typeFilterChecks.Length);
+        Array.Clear(btnItems, 0, btnItems.Length);
         nextRefresh = 0f;
         renderedCapacity = null;
         Array.Clear(renderedExpansionTiers, 0, renderedExpansionTiers.Length);

@@ -103,7 +103,7 @@ public partial class AnalysisMainPanelWindow {
                 if (t != null) t.gameObject.SetActive(false);
             }
 
-            headerCategoryHost = transform as RectTransform;
+            headerCategoryHost = windowTrans;
             contentPanelHost = ResolveContentPanelHost(stat, panelBg as RectTransform);
         }
 

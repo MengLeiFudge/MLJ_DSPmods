@@ -9,7 +9,7 @@ public partial class AnalysisMainPanelWindow {
     private void CreateContainerSkeleton() {
         RectTransform host = contentPanelHost;
         if (host == null) {
-            host = transform.Find("panel-bg") as RectTransform;
+            host = windowTrans.Find("panel-bg") as RectTransform;
         }
         if (host == null) return;
 
@@ -55,7 +55,7 @@ public partial class AnalysisMainPanelWindow {
 
         analysisWindowSize = TryGetStatWindowSize(out Vector2 statWindowSize)
             ? statWindowSize
-            : new(WindowWidth, WindowHeight);
+            : new(1366f, 768f);
         windowTrans.sizeDelta = analysisWindowSize;
     }
 

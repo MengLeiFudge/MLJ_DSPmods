@@ -1,4 +1,5 @@
-﻿using UnityEngine;
+﻿using DSPCore;
+using UnityEngine;
 using UnityEngine.UI;
 
 namespace FE.UI.Foundation;
@@ -37,6 +38,14 @@ public enum UiTextMaterialMode {
 /// 统一应用 UI 文字材质与校准颜色，避免普通文本误继承 5x 发光材质后被不透明颜色打爆 Bloom。
 /// </summary>
 public static class UiTextStyle {
+    // DSPCore 的网格标签继承原版 5x 材质，标题和正文使用 FE 校准色，控件保留各自状态色。
+    internal static void ApplyGrid(RectTransform root) {
+        foreach (Text text in root.GetComponentsInChildren<Text>(true)) {
+            if (text.color == UiStyle.Orange) { Apply(text, UiTextTone.Title); }
+            else if (text.color == UiStyle.White || text.name == "label" || text.name == "button-text") { Apply(text); }
+        }
+    }
+
     // 默认无倍增材质色板（对应原版 54.4% 使用 material = null 的 UI 文本）。
     private static readonly Color DefaultBody = new(0xE0 / 255f, 0xE0 / 255f, 0xE0 / 255f, 0xEB / 255f);
     private static readonly Color DefaultTitle = new(0xFD / 255f, 0x96 / 255f, 0x5E / 255f, 0xF2 / 255f);

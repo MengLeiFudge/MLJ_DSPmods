@@ -12,7 +12,6 @@ using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
 using FE.Logic.Enhancements.VanillaRecipes;
 using FE.Logic.Items.Presentation;
-using FE.UI.Foundation.Window;
 using FE.UI.MainPanel;
 using HarmonyLib;
 using static FE.Utils.Utils;
@@ -146,11 +145,6 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler {
         return false;
     }
 
-    private void Start() {
-        MyWindowManager.InitBaseObjects();
-        MyWindowManager.Enable(true);
-    }
-
     private static void OnSettingChanged(object sender, SettingChangedEventArgs args) => DSPCore.Production.NotifyChanged();
 
     private void OnDestroy() {
@@ -159,7 +153,7 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler {
         productionRegistration = null;
         NebulaMultiplayerModAPI.Unsubscribe();
         DSPCore.InventoryDisplay.Unregister(FeatureBootstrap.Mod.Guid);
-        MyWindowManager.Enable(false);
+        MainWindow.Shutdown();
     }
 
     private void Update() {

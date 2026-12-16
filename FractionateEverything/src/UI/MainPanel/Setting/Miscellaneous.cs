@@ -3,15 +3,13 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using BepInEx.Configuration;
+using DSPCore;
 using FE.Compatibility.Nebula;
 using FE.Configuration;
-using FE.UI.Controls;
-using FE.UI.Foundation.Window;
-using FE.UI.Layout;
-using FE.UI.MainPanel.Theme;
+using FE.UI.Foundation;
 using UnityEngine;
 using UnityEngine.UI;
-using static FE.UI.Layout.GridDsl;
+using static DSPCore.GridDsl;
 using static FE.Configuration.ModSettings;
 
 namespace FE.UI.MainPanel.Setting;
@@ -34,8 +32,8 @@ public static class Miscellaneous {
         "分馏亚空间 -> 物流背包 -> 背包",
     ];
 
-    private static MySlider DownloadThresholdSlider;
-    private static MySlider UploadThresholdSlider;
+    private static UiSlider DownloadThresholdSlider;
+    private static UiSlider UploadThresholdSlider;
 
     private static Text switchMainPanelText;
     private static Localizer switchMainPanelLocalizer;
@@ -55,7 +53,7 @@ public static class Miscellaneous {
     /// <summary>在同一页面分组展示存取、界面与兼容设置。</summary>
     /// <param name="wnd">面板外壳。</param>
     /// <param name="trans">页面父节点。</param>
-    public static void CreateUI(MyWindow wnd, RectTransform trans) {
+    public static void CreateUI(UiWindow wnd, RectTransform trans) {
         settingsTab = trans;
         List<LayoutNode> children = [
             CardTitleNode("亚空间存取", pos: (0, 0)),
@@ -83,6 +81,7 @@ public static class Miscellaneous {
                 RefreshSwitchMainPanelButtonLabel();
             }, pos: (children.Count, 0)));
         CreateSettingsLayout(wnd, trans, "设置", "FE.Settings.Summary".Translate(), children);
+        UiTextStyle.ApplyGrid(trans);
     }
 
     /// <summary>按组标题与设置行排版，沿用既有控件与文字样式。</summary>
@@ -91,9 +90,9 @@ public static class Miscellaneous {
     /// <param name="title">页面标题。</param>
     /// <param name="summary">页头提示。</param>
     /// <param name="children">按行排列的设置项。</param>
-    private static void CreateSettingsLayout(MyWindow wnd, RectTransform parent, string title, string summary,
+    private static void CreateSettingsLayout(UiWindow wnd, RectTransform parent, string title, string summary,
         IReadOnlyList<LayoutNode> children) {
-        BuildLayout(wnd, parent, Grid(rows: [Px(PageLayout.HeaderHeight), 1], rowGap: PageLayout.Gap,
+        BuildLayout(wnd, parent, Grid(rows: [Px(UiPageLayout.HeaderHeight), 1], rowGap: UiPageLayout.Gap,
             children: [
                 Header(title, pos: (0, 0), onBuilt: refs => refs.Summary.text = summary),
                 ContentCard(pos: (1, 0), rows: children.Select(_ => Px(48)).ToArray(), children: children),
@@ -136,7 +135,7 @@ public static class Miscellaneous {
     }
 
     /// <summary>物流交互站的两个阈值滑条使用同一组档位。</summary>
-    private class StationThresholdMapper() : MyWindow.RangeValueMapper<float>(1, ThresholdStepCount - 1) {
+    private class StationThresholdMapper() : UiWindow.RangeValueMapper<float>(1, ThresholdStepCount - 1) {
         public override float IndexToValue(int index) => GetThresholdValue(index);
         public override int ValueToIndex(float value) => GetThresholdStep(value);
     }

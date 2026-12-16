@@ -25,9 +25,9 @@
     <ItemGroup Condition="Exists('$(AdapterDir)\DSPCore.NebulaAdapter.dll') and Exists('$(NebulaApiPath)')">
         <None Include="$(AdapterDir)\DSPCore.NebulaAdapter.dll;$(NebulaApiPath)" Link="Adapter\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
-    <!-- NuGet 的游戏引用可能已清空方法体。只在本项目 obj 中生成可执行副本。 -->
+    <!-- 测试副本只公开字段，保留 ManualBehaviour 的受保护虚方法签名，供 DSPCore.UiWindow 正常覆写。 -->
     <Target Name="PrepareGameLibrary" BeforeTargets="ResolveAssemblyReferences"
-            Inputs="$(ManagedDir)\Assembly-CSharp.dll" Outputs="$(GameLibrary)">
-        <Exec Command="&quot;$(MSBuildProjectDirectory)\..\lib\BepInEx.AssemblyPublicizer.Cli.exe&quot; &quot;$(ManagedDir)\Assembly-CSharp.dll&quot; -o &quot;$(GameLibrary)&quot;" />
+            Inputs="$(ManagedDir)\Assembly-CSharp.dll;$(MSBuildProjectFullPath)" Outputs="$(GameLibrary)">
+        <Exec Command="&quot;$(MSBuildProjectDirectory)\..\lib\BepInEx.AssemblyPublicizer.Cli.exe&quot; &quot;$(ManagedDir)\Assembly-CSharp.dll&quot; --target Fields -o &quot;$(GameLibrary)&quot;" />
     </Target>
 </Project>

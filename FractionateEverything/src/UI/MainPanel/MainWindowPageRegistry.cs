@@ -1,8 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
+using DSPCore;
 using FE.Logic.Civilization;
 using FE.Logic.Fractionation.Recipes;
-using FE.UI.Foundation.Window;
 using FE.UI.MainPanel.Archive;
 using FE.UI.MainPanel.Civilization;
 using FE.UI.MainPanel.CoreOperate;
@@ -148,12 +148,12 @@ public sealed class MainWindowCategoryDefinition(string categoryName, IReadOnlyL
 public sealed class MainWindowPageDefinition(
     string categoryName,
     string subpageName,
-    Action<MyWindow, RectTransform> createUI,
+    Action<UiWindow, RectTransform> createUI,
     Action updateUI,
     bool sandboxOnly = false) {
     public string CategoryName { get; } = categoryName;
     public string SubpageName { get; } = subpageName;
-    public Action<MyWindow, RectTransform> CreateUI { get; } = createUI;
+    public Action<UiWindow, RectTransform> CreateUI { get; } = createUI;
     public Action UpdateUI { get; } = updateUI;
     public bool SandboxOnly { get; } = sandboxOnly;
 

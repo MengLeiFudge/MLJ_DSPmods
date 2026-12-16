@@ -1,6 +1,6 @@
 using System;
 using System.Collections.Generic;
-using FE.UI.Foundation.Window;
+using DSPCore;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
@@ -10,7 +10,7 @@ namespace FE.UI.MainPanel.Shell.Analysis;
 /// <summary>
 /// 分析面板风格 FE 主面板窗口壳。
 /// </summary>
-public partial class AnalysisMainPanelWindow : MyWindow {
+public partial class AnalysisMainPanelWindow : UiWindow {
     // Analysis 面板内容区标准：黑色底板固定为 1102x787。
     // 所有页面统一保留四边 10px gap，设计基准区为 1082x767，左上角基点为 (10,10)。
     private const float AnalysisBlackAreaWidth = 1102f;
@@ -141,30 +141,11 @@ public partial class AnalysisMainPanelWindow : MyWindow {
     private bool suppressTopCategoryClickOnce;
 
     public static AnalysisMainPanelWindow CreateInstance(string name, string title = "") {
-        UIStatisticsWindow src = UIRoot.instance?.uiGame?.statWindow;
-        if (src == null) {
-            return MyWindowManager.CreateWindow<AnalysisMainPanelWindow>(name, title);
-        }
-
-        GameObject go = Instantiate(src.gameObject, src.transform.parent);
-        go.name = name;
-        go.SetActive(false);
-
-        AnalysisMainPanelWindow win = go.AddComponent<AnalysisMainPanelWindow>();
-
-        win.SetTitle(title);
-        win._Create();
-
-        MyWindowManager.RegisterWindow(win);
-
-        if (MyWindowManager.Initialized) {
-            win._Init(win.data);
-        }
-        return win;
+        return UiWindowManager.CreateWindow<AnalysisMainPanelWindow>(name, title);
     }
 
     public static void DestroyInstance(AnalysisMainPanelWindow win) {
-        MyWindowManager.DestroyWindow(win);
+        UiWindowManager.DestroyWindow(win);
     }
 
     public void OpenWindow() {
@@ -176,10 +157,17 @@ public partial class AnalysisMainPanelWindow : MyWindow {
     }
 
     public override void _OnCreate() {
-        windowTrans = GetComponent<RectTransform>();
-
-        UIStatisticsWindow stat = GetComponent<UIStatisticsWindow>();
-        if (stat != null) {
+        RectTransform host = GetComponent<RectTransform>();
+        windowTrans = host;
+        UIStatisticsWindow source = UIRoot.instance.uiGame.statWindow;
+        if (source != null) {
+            // DSPCore 管理外层窗口，统计窗仅提供分析面板的原版外观和双轴导航。
+            transform.Find("panel-bg")?.gameObject.SetActive(false);
+            transform.Find("shadow")?.gameObject.SetActive(false);
+            host.SetParent(source.transform.parent, false);
+            host.anchoredPosition = Vector2.zero;
+            var stat = Instantiate(source, host);
+            windowTrans = stat.GetComponent<RectTransform>();
             CaptureNativeNavigationButtons(stat);
             if (stat.verticalTab != null) {
                 nativeVerticalTab = stat.verticalTab.GetComponent<RectTransform>();
@@ -191,9 +179,10 @@ public partial class AnalysisMainPanelWindow : MyWindow {
 
             HideNativeElements(stat);
             DestroyImmediate(stat);
+            windowTrans.gameObject.SetActive(true);
         }
 
-        var btn = transform.Find("panel-bg")?.gameObject.GetComponentInChildren<Button>();
+        var btn = windowTrans.Find("panel-bg")?.gameObject.GetComponentInChildren<Button>(true);
         if (btn) {
             btn.onClick.RemoveAllListeners();
             btn.onClick.AddListener(CloseWindow);
@@ -215,8 +204,7 @@ public partial class AnalysisMainPanelWindow : MyWindow {
         return true;
     }
 
-    public override void _OnOpen() {
-        base._OnOpen();
+    protected override void _OnOpen() {
         ApplyStatWindowSize();
         RefreshTopCategoryButtonLayout();
         if (selectedTopCategoryIndex == -1 && topCategoryButtons.Count > 0) {
@@ -232,10 +220,6 @@ public partial class AnalysisMainPanelWindow : MyWindow {
             EnsurePageNavigationSanitized(currentPageContent);
             currentPageDef.UpdateUI();
         }
-    }
-
-    public override void _OnFree() {
-        base._OnFree();
     }
 
     public override void _OnDestroy() {
