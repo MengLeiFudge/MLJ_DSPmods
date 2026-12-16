@@ -5,6 +5,7 @@ using System.Linq;
 using BepInEx.Configuration;
 using DSPCore;
 using FE.Compatibility.Nebula;
+using FE.Lifecycle;
 using FE.Logic.Civilization;
 using FE.Logic.DataCenter;
 using UnityEngine;
@@ -53,16 +54,15 @@ public static class ItemInteraction {
 
     private static ConfigEntry<int> SelectedFilterMaskEntry;
     private static int SelectedItemID;
-    private static int _currentPage;
 
     private static readonly UiImageButton[,] btnItems = new UiImageButton[RowCount, ColumnCount];
     private static readonly long?[,] renderedCounts = new long?[RowCount, ColumnCount];
     private static readonly UiCheckBox[] _typeFilterChecks = new UiCheckBox[ItemTypeFilters.Length];
     private static UiCheckBox _fractionateGroupCheckBox;
     private static UIButton _metadataExchangeButton;
-    private static UIButton _prevPageButton;
-    private static UIButton _nextPageButton;
-    private static Text _pageIndicator;
+    private static UIButton _searchButton;
+    private static UiPager _pager;
+    private static Text pageLabel;
     private static Text _capacityText;
     private static readonly UiImageButton[] expansionIcons = new UiImageButton[6];
     private static readonly Text[] expansionLabels = new Text[6];
@@ -85,8 +85,13 @@ public static class ItemInteraction {
     }
 
     public static void CreateUI(UiWindow wnd, RectTransform trans) {
+        var previous = _pager?.State;
         tab = trans;
         CreateUIInternal(wnd, trans);
+        if (previous != null) {
+            _pager.State.SetCount(previous.Count);
+            _pager.State.SetPage(previous.PageIndex);
+        }
         UiTextStyle.ApplyTree(trans);
         Array.Clear(renderedCounts, 0, renderedCounts.Length);
         nextRefresh = 0f;
@@ -152,16 +157,18 @@ public static class ItemInteraction {
                     FooterCard(
                         pos: (3, 0),
                         objectName: "item-interaction-footer-card",
-                        cols: [1, 1, 1],
-                        columnGap: 12f,
-                        children: [
-                            ButtonNode("上一页", onClick: PrevPage, onBuilt: btn => _prevPageButton = btn,
-                                pos: (0, 0), objectName: "item-interaction-footer-prev"),
-                            TextNode("", UiTextTone.Body, anchor: TextAnchor.MiddleCenter, onBuilt: text => _pageIndicator = text,
-                                pos: (0, 1), objectName: "item-interaction-page-indicator"),
-                            ButtonNode("下一页", onClick: NextPage, onBuilt: btn => _nextPageButton = btn,
-                                pos: (0, 2), objectName: "item-interaction-footer-next"),
-                        ]),
+                        onBuilt: area => {
+                            const string name = "item-interaction-pager";
+                            _pager = Ui.Pager(area, 10f, 10f, area.sizeDelta.x - 20f, ItemsPerPage, name);
+                            _pager.PageChanged = _ => RefreshUI(force: true);
+                            // Core 暂未开放页码格式，沿用当前语言的完整页码文案。
+                            pageLabel = _pager.Root.Find(name + "-label")?.GetComponent<Text>();
+                            if (pageLabel != null) {
+                                var rect = pageLabel.rectTransform;
+                                rect.anchoredPosition = new Vector2((_pager.Root.sizeDelta.x - 330f) / 2f, 0f);
+                                rect.sizeDelta = new Vector2(330f, 36f);
+                            }
+                        }),
                 ]));
     }
 
@@ -196,11 +203,13 @@ public static class ItemInteraction {
             },
                 onBuilt: button => {
                     _metadataExchangeButton = button;
-                    button.tips.tipTitle = "FE.Metadata.Exchange".Translate();
-                    button.tips.tipText = "FE.Metadata.ExchangeHelp".Translate();
+                    button.BindTooltip(btn => {
+                        btn.tips.tipTitle = "FE.Metadata.Exchange".Translate();
+                        btn.tips.tipText = "FE.Metadata.ExchangeHelp".Translate();
+                    });
                 }, pos: (0, 2)),
-            ButtonNode("查找指定物品", onClick: () => { SearchSpecifiedItem(150f); },
-                pos: (0, 3), objectName: "item-interaction-search"),
+            ButtonNode("查找指定物品", onClick: SearchSpecifiedItem,
+                onBuilt: button => _searchButton = button, pos: (0, 3), objectName: "item-interaction-search"),
         };
 
         for (int i = 0; i < ItemTypeFilters.Length; i++) {
@@ -212,7 +221,7 @@ public static class ItemInteraction {
                     _typeFilterChecks[filterIndex] = cb;
                     cb.OnChecked += () => {
                         SaveSelectedFilterMask();
-                        _currentPage = 0;
+                        _pager?.State.SetPage(0);
                         RefreshUI(force: true);
                     };
                 },
@@ -224,7 +233,7 @@ public static class ItemInteraction {
                 _fractionateGroupCheckBox = cb;
                 cb.OnChecked += () => {
                     SaveSelectedFilterMask();
-                    _currentPage = 0;
+                    _pager?.State.SetPage(0);
                     RefreshUI(force: true);
                 };
             },
@@ -280,15 +289,13 @@ public static class ItemInteraction {
         nextRefresh = now + RefreshInterval;
 
         _metadataExchangeButton.button.interactable = GetModDataItemCount(IFE实体元数据) > 0;
+        if (_pager == null) { return; }
         List<(ItemProto item, long count)> items = GetDisplayItems();
-        int totalPages = Math.Max(1, (items.Count + ItemsPerPage - 1) / ItemsPerPage);
-        if (_currentPage >= totalPages) {
-            _currentPage = totalPages - 1;
-        }
+        _pager.SetCount(items.Count);
 
-        int startIndex = _currentPage * ItemsPerPage;
-        int endIndex = Math.Min(startIndex + ItemsPerPage, items.Count);
-
+        var state = _pager.State;
+        int startIndex = state.FirstIndex;
+        int endIndex = startIndex + state.VisibleCount;
         int i = 0;
         int hoveredItemId = 0;
         for (int idx = startIndex; idx < endIndex; idx++) {
@@ -315,7 +322,11 @@ public static class ItemInteraction {
         }
 
         UpdateSummary(hoveredItemId, language);
-        UpdatePagination(totalPages, language);
+        var page = (state.PageIndex, state.PageCount, language);
+        if (pageLabel != null && renderedPage != page) {
+            pageLabel.text = string.Format("第{0}页 / 共{1}页".Translate(), state.PageIndex + 1, Math.Max(1, state.PageCount));
+        }
+        renderedPage = page;
     }
 
     private static void UpdateSummary(int hoveredItemId, int language) {
@@ -369,16 +380,15 @@ public static class ItemInteraction {
         }
     }
 
-    private static void SearchSpecifiedItem(float y) {
+    private static void SearchSpecifiedItem() {
         ClearAllGroupFilters();
         RefreshUI(force: true);
 
-        //物品选取窗口左上角的X值（anchoredPosition是中心点）
-        float popupX = tab.anchoredPosition.x - tab.rect.width / 2;
-        //物品选取窗口左上角的Y值（anchoredPosition是中心点）
-        float popupY = tab.anchoredPosition.y + tab.rect.height / 2 - y;
-        DSPCore.Pickers.OpenItem(new(popupX, popupY), item => {
-            if (item == null) return;
+        var picker = UIRoot.instance?.uiGame?.itemPicker;
+        if (picker == null || picker.active || _searchButton == null) { return; }
+        var anchor = _searchButton;
+        FeatureBootstrap.Mod.PickItem().Anchor(anchor).OnSelected(item => {
+            if (item == null || anchor == null || anchor != _searchButton || !anchor.gameObject.activeInHierarchy) { return; }
             if (GetModDataItemCount(item.ID) == 0) {
                 ShowNotStoredItemEntry.Value = true;
             }
@@ -387,10 +397,17 @@ public static class ItemInteraction {
             List<(ItemProto item, long count)> items = GetDisplayItems();
             int index = items.FindIndex(tuple => tuple.item.ID == item.ID);
             if (index >= 0) {
-                _currentPage = index / ItemsPerPage;
+                _pager.State.SetCount(items.Count);
+                _pager.State.SetPage(index / ItemsPerPage);
             }
             RefreshUI(force: true);
-        }, showLocked: true);
+        }).Open();
+        // 流式选择器默认隐藏未解锁物品，仓储查询需要展示完整目录。
+        if (picker.active && !UIItemPicker.showAll) {
+            UIItemPicker.showAll = true;
+            picker.RefreshIcons();
+            picker.SetBufferData();
+        }
     }
 
     private static List<(ItemProto item, long count)> GetDisplayItems() {
@@ -493,35 +510,7 @@ public static class ItemInteraction {
             _fractionateGroupCheckBox.Checked = false;
         }
         SaveSelectedFilterMask();
-        _currentPage = 0;
-    }
-
-    private static void PrevPage() {
-        if (_currentPage <= 0) {
-            return;
-        }
-        _currentPage--;
-        RefreshUI(force: true);
-    }
-
-    private static void NextPage() {
-        _currentPage++;
-        RefreshUI(force: true);
-    }
-
-    private static void UpdatePagination(int totalPages, int language) {
-        var page = (_currentPage, totalPages, language);
-        if (renderedPage == page) { return; }
-        renderedPage = page;
-        if (_pageIndicator != null) {
-            _pageIndicator.text = string.Format("第{0}页 / 共{1}页".Translate(), _currentPage + 1, totalPages);
-        }
-        if (_prevPageButton != null) {
-            _prevPageButton.button.interactable = _currentPage > 0;
-        }
-        if (_nextPageButton != null) {
-            _nextPageButton.button.interactable = _currentPage < totalPages - 1;
-        }
+        _pager?.State.SetPage(0);
     }
 
     #region 模组存档接口实现
@@ -536,9 +525,11 @@ public static class ItemInteraction {
 
     public static void IntoOtherSave() {
         SelectedItemID = 0;
-        _currentPage = 0;
         // 切档已释放窗口，直接清空筛选状态，避免访问旧窗口的 Unity 控件。
         tab = null;
+        _pager = null;
+        pageLabel = null;
+        _searchButton = null;
         if (SelectedFilterMaskEntry != null) { SelectedFilterMaskEntry.Value = 0; }
         _fractionateGroupCheckBox = null;
         Array.Clear(_typeFilterChecks, 0, _typeFilterChecks.Length);

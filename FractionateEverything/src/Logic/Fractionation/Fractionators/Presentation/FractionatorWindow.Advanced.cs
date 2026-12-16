@@ -8,7 +8,6 @@ using HarmonyLib;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
-using static FE.FractionateEverything;
 using static FE.Logic.Fractionation.Fractionators.ProcessManager;
 using static FE.Utils.Utils;
 
@@ -388,7 +387,15 @@ public static partial class FractionatorWindow {
         if (!FractionatorTowerCatalog.IsAdvancedTower(buildingId)) { return; }
         ERecipe type = FractionatorTowerCatalog.GetRecipeType(buildingId);
         AdvancedRecipeCatalog.SyncUnlocks();
-        advancedPickerCallback = proto => {
+        var picker = UIRoot.instance?.uiGame?.recipePicker;
+        if (picker == null || picker.active) { return; }
+        Lifecycle.FeatureBootstrap.Mod.PickRecipe().Anchor(advancedRecipeSlot.button).InitialTab("FE.Tab")
+            .Filter(proto => AdvancedRecipeCatalog.GetRecipe(proto.ID)?.RecipeType == type)
+            .OnSelected(SelectRecipe).Open();
+        // 同一原版窗口内切换实体时锚点仍可见，只允许取消本次打开的选择器。
+        if (picker.active) { advancedPickerCallback = picker.onReturn; }
+
+        void SelectRecipe(RecipeProto proto) {
             advancedPickerCallback = null;
             if (proto == null || sourceWindow == null || !sourceWindow.active
                 || !ReferenceEquals(sourceWindow.factory, factory) || sourceWindow.fractionatorId != id
@@ -398,41 +405,7 @@ public static partial class FractionatorWindow {
             WorldviewRecipe selected = AdvancedRecipeCatalog.GetRecipe(proto.ID);
             if (selected?.RecipeType != type) { return; }
             AdvancedRecipeSelectionSync.SetSelectedRecipeAndSync(factory, entityId, selected.PersistentId, manual: true);
-        };
-        Pickers.OpenRecipe(Vector2.zero, advancedPickerCallback,
-            proto => AdvancedRecipeCatalog.GetRecipe(proto.ID)?.RecipeType == type, Lifecycle.FeatureBootstrap.Mod.Guid);
-        UIRecipePicker picker = UIRoot.instance?.uiGame?.recipePicker;
-        if (picker != null && picker.active && picker.onReturn == advancedPickerCallback) {
-            picker.OnTypeButtonClick(tab分馏);
-            PositionAdvancedPicker(picker.pickerTrans);
         }
-    }
-
-    private static void PositionAdvancedPicker(RectTransform picker) {
-        if (picker == null || picker.parent is not RectTransform parent) { return; }
-        Canvas canvas = picker.GetComponentInParent<Canvas>()?.rootCanvas;
-        Camera camera = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
-        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, Vector2.zero, camera, out Vector2 bottomLeft)
-            || !RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, new Vector2(Screen.width, Screen.height),
-                camera, out Vector2 topRight)) { return; }
-
-        Rect windowBounds = GetWindowBoundsInParent(modRootRect, parent);
-        Rect pickerBounds = GetWindowBoundsInParent(picker, parent);
-        const float gap = 12f;
-        float leftSpace = windowBounds.xMin - bottomLeft.x;
-        float rightSpace = topRight.x - windowBounds.xMax;
-        bool openLeft = leftSpace >= pickerBounds.width + gap || leftSpace >= rightSpace;
-        float left = openLeft ? windowBounds.xMin - gap - pickerBounds.width : windowBounds.xMax + gap;
-        left = Mathf.Clamp(left, bottomLeft.x, Mathf.Max(bottomLeft.x, topRight.x - pickerBounds.width));
-        float top = Mathf.Clamp(windowBounds.yMax, Mathf.Min(topRight.y, bottomLeft.y + pickerBounds.height), topRight.y);
-        picker.anchoredPosition += new Vector2(left - pickerBounds.xMin, top - pickerBounds.yMax);
-    }
-
-    private static Rect GetWindowBoundsInParent(RectTransform window, RectTransform parent) {
-        window.GetWorldCorners(worldCorners);
-        Vector2 bottomLeft = parent.InverseTransformPoint(worldCorners[0]);
-        Vector2 topRight = parent.InverseTransformPoint(worldCorners[2]);
-        return Rect.MinMaxRect(bottomLeft.x, bottomLeft.y, topRight.x, topRight.y);
     }
 
     private static void ClearAdvancedRecipe() {
