@@ -2,14 +2,7 @@
 
 `UI/Patches` 只保留与具体功能域无关的通用 Unity/DSP UI 控件 patch。
 
-## Structure
-
-```
-Patches/
-└── Common/
-    ├── UIButtonPatch.cs
-    └── UIComboBoxPatch.cs
-```
+下拉框浮层、悬浮提示置顶和选择器生命周期由 DSPCore 管理。非滚动页面若需在展开时置顶整行，设置原版 `UIComboBox.parentSibling`。
 
 ## Rules
 

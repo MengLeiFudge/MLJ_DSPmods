@@ -16,7 +16,7 @@ UI/
 │   ├── ResourceInteraction/ # 亚空间仓储
 │   ├── Archive/             # 开发日记
 │   └── Setting/             # 杂项设置
-└── Patches/Common/          # 与业务域无关的通用控件 patch
+└── Patches/                 # 通用控件补丁的归属规则
 ```
 
 ## Dual Panel Contract

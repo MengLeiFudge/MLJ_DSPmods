@@ -5,9 +5,8 @@
 ## Files
 
 - `ProtoID.cs`：原版与 FE Item/Recipe/Model/Tech 稳定 ID。
-- `SaveUtils.cs`：`WriteBlocks` / `ReadBlocks` 标签化存档和集合读写。
 - `PackageUtils.cs`：背包/亚空间访问共享 flag、翻译入口和增产点拆分 helper。
-- `I18NUtils.cs`：翻译注册、`Translate()` 和位置 helper。
+- `I18NUtils.cs`：通过 `LoadEmbedded` 注册内嵌翻译表。
 - `RichTextUtils.cs` / `FormatUtils.cs`：显示格式 helper。
 - `PatchImpl.cs`：Harmony patch 开关基础设施。
 - `LogUtils.cs`、`RandomUtils.cs`、`GridIndexUtils.cs`：日志、随机和坐标工具。
@@ -26,13 +25,13 @@
 - 研究、探索、成长科技：`Logic/Civilization`。
 - 高级塔状态与配方身份：`Logic/Fractionation`。
 - UI 矩形布局：`UI/Foundation` / `UI/Layout`。
-- 结构化存档使用 `SaveUtils`，不要为新状态自行拼接无标签字节；稳定块 owner 仍在业务域。3.x 顶层版本遵循[仓库存档规则](../../../AGENTS.md#fe-存档兼容边界强制)。
+- 结构化存档使用 `DSPCore.SaveBlockFormat`，不要为新状态自行拼接无标签字节；稳定块 owner 仍在业务域。3.x 顶层版本遵循[仓库存档规则](../../../AGENTS.md#fe-存档兼容边界强制)。
 
 ## 保存数据的名称与类型
 
 - 每个独立保存的变量、数组、集合或字典都对应一个具名保存块。名称是稳定的持久化标识，不必随代码变量重命名；保留原标签即可保持存档身份，需要改标签时再声明历史别名。
 - 数组、集合和字典的块名标识整份数据，块内保存元素数量与内容。字典通过键标识条目；需要跨顺序或成员调整恢复的数组通过稳定身份标识元素，不为每个元素另造字符串名称。复杂元素内可独立增删的字段继续使用具名子块。
-- 保持按名称定位、由调用方显式读写类型的模式。`SaveUtils` 负责名称匹配、历史别名、长度边界、未知数据跳过和读取失败隔离；不自动识别载荷类型，也不推断数据转换。
+- 保持按名称定位、由调用方显式读写类型的模式。`DSPCore.SaveBlockFormat` 负责名称匹配、历史别名、长度边界、未知数据跳过和读取失败隔离；不自动识别载荷类型，也不推断数据转换。
 - `Import` / `Export` 明确约定实际类型和内部布局，所属业务负责默认值、校验、必要转换以及恢复后的状态一致性。只改名字且含义与载荷不变时使用别名；类型或布局改变时，使用新标签，并由业务明确选择保留旧读取器转换或跳过旧数据，不能仅凭别名把旧字节按新类型解释。
 
 ## 保存块的独立增删
