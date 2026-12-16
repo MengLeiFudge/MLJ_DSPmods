@@ -29,20 +29,20 @@ internal static class MonumentCatalog {
 
     /// <summary>固定物品随预注册添加，来源帆等最终外部矩阵进入LDB后再添加。</summary>
     internal static void PreAdd() {
-        ItemProto rocket = FE.Lifecycle.FeatureBootstrap.Content.AddItem(IFE丰碑火箭, "FE.Monument.Rocket", "FE.Monument.RocketDescription",
-            "Assets/fe/monument-rocket", tab分馏 * 1000 + 112, 100, EItemType.Product,
-            new Color(0.8f, 0.65f, 1f), Color.gray);
-        rocket.UnlockKey = -1;
+        FE.Lifecycle.FeatureBootstrap.Content.AddItem(IFE丰碑火箭, "FE.Monument.Rocket", "FE.Monument.RocketDescription",
+            "Assets/fe/monument-rocket", GridIndexes.From(tab分馏, 1, 12), 100, EItemType.Product,
+            new Color(0.8f, 0.65f, 1f), Color.gray).UnlockAlways();
         ItemProto material = FE.Lifecycle.FeatureBootstrap.Content.AddItem(IFE丰碑结晶, "FE.Monument.Crystal", "FE.Monument.CrystalDescription",
-            "Assets/fe/monument-crystal", tab分馏 * 1000 + 113, 100, EItemType.Material,
-            new Color(1f, 0.8f, 0.3f), Color.black);
-        material.UnlockKey = -1;
+            "Assets/fe/monument-crystal", GridIndexes.From(tab分馏, 1, 13), 100, EItemType.Material,
+            new Color(1f, 0.8f, 0.3f), Color.black).UnlockAlways();
         material.DescFields = [];
         ItemAvailability.RegisterExternalSource(IFE丰碑结晶);
     }
 
-    /// <summary>PostAdd阶段已包含其他模组预注册的矩阵；通过DSPCore正式后注册入口加入原型。</summary>
-    private static void PostAdd(ItemProto[] allItems, HashSet<int> recipeIds) {
+    /// <summary>按最终修正阶段可见的矩阵目录注册丰碑帆，包含尚未合入 LDB 的原型。</summary>
+    internal static void RegisterSails(ProtoPhaseContext data) {
+        var allItems = data.Access.Items();
+        var recipeIds = new HashSet<int>(data.Access.Recipes().Select(recipe => recipe.ID));
         Dictionary<int, int> saved = [];
         foreach (string part in identityConfig.Value.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)) {
             string[] pair = part.Split(':');
@@ -75,7 +75,7 @@ internal static class MonumentCatalog {
         foreach (ItemProto existing in allItems) { if (existing != null) { used.Add(existing.ID); } }
         ItemProto[] matrices = allItems.Where(item => item != null && (item.Type == EItemType.Matrix || item.ID == 5201)
                 && !(GenesisBook.Enable && item.ID is 6278 or 6279 or 6280))
-            .GroupBy(item => item.ID).Select(group => group.First()).OrderBy(item => item.ID).ToArray();
+            .ToArray();
         int column = 0;
         foreach (ItemProto source in matrices) {
             if (known.TryGetValue(source.ID, out int id)) {
@@ -95,7 +95,7 @@ internal static class MonumentCatalog {
                 Type = EItemType.Product, StackSize = 100, UnlockKey = -1, IconPath = "Assets/fe/monument-sail",
                 GridIndex = 0, DescFields = [],
             };
-            Protos.RegisterItem(item, FE.Lifecycle.FeatureBootstrap.Mod.Guid, CoreDataPhase.DataFinalFixes);
+            data.RegisterItem(item);
             if (item.ID != id) { throw new InvalidOperationException($"丰碑帆DSPCore重映射与FE身份表不一致：{id}→{item.ID}。"); }
             SailSources.Add(id, source.ID);
             var recipe = new WorldviewRecipe($"monument-sail:{source.ID}", 400000 + source.ID, item.Name,
@@ -103,8 +103,8 @@ internal static class MonumentCatalog {
                 [new(source.ID, 1), new(I太阳帆, matrices.Length)], [new(id, matrices.Length)]) { ResearchStage = 6, AnalysisItemId = source.ID };
             Recipes.Add(recipe);
             RecipeSources.Add(recipeId, source.ID);
-            AdvancedRecipeCatalog.RegisterPostProto(recipe, recipeId,
-                tab分馏 * 1000 + (8 + column / 14) * 100 + column % 14 + 1);
+            AdvancedRecipeCatalog.RegisterPostProto(data, recipe, recipeId,
+                GridIndexes.From(tab分馏, 8 + column / 14, column % 14 + 1));
             column++;
         }
         identityConfig.Value = string.Join(";", saved.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key}:{pair.Value}"));
@@ -115,15 +115,7 @@ internal static class MonumentCatalog {
             [new(IFE实体元数据, 1), new(I小型运载火箭, 1)], [new(IFE丰碑火箭, 1)]) { ResearchStage = 6, AnalysisItemId = IFE实体元数据 };
         Recipes.Add(rocketRecipe);
         if (recipeIds.Contains(1170)) { throw new InvalidOperationException("丰碑火箭配方身份冲突：1170。"); }
-        AdvancedRecipeCatalog.RegisterPostProto(rocketRecipe, 1170, tab分馏 * 1000 + 714);
-    }
-
-    internal static void RegisterSails(ProtoPhaseContext data) {
-        ItemProto[] items = LDB.items.dataArray.Concat(Protos.GetByPhase(data.Phase)
-            .Select(entry => entry.Proto).OfType<ItemProto>()).ToArray();
-        var recipeIds = new HashSet<int>(LDB.recipes.dataArray.Select(recipe => recipe.ID));
-        recipeIds.UnionWith(Protos.GetByPhase(data.Phase).Select(entry => entry.Proto).OfType<RecipeProto>().Select(recipe => recipe.ID));
-        PostAdd(items, recipeIds);
+        AdvancedRecipeCatalog.RegisterPostProto(data, rocketRecipe, 1170, GridIndexes.From(tab分馏, 7, 14));
     }
 
     internal static void FinalizeSails() {

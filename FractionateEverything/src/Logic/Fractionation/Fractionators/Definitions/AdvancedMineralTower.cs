@@ -55,12 +55,11 @@ public static class AdvancedMineralTower {
     /// </summary>
     public static void Create() {
         item = FE.Lifecycle.FeatureBootstrap.Content.AddItem(IFE高级矿物塔, "高级矿物塔", "I高级矿物塔",
-            "Assets/fe/advanced-mineral-tower", tab分馏 * 1000 + 103, 30, EItemType.Production,
+            "Assets/fe/advanced-mineral-tower", GridIndexes.From(tab分馏, 1, 3), 30, EItemType.Production,
             Color.white, color);
         // 高级塔由高级交互塔培育，制造来源沿用其物品名的本地化键。
         item.ProduceFrom = "培养塔";
-        item.UnlockKey = -1;
-        item.IconTag = "gjkwt";
+        item.UnlockAlways().SetIconTag("gjkwt");
         model = FE.Lifecycle.FeatureBootstrap.Content.AddBuildingModel(item, MFE高级矿物塔,
             "Entities/Prefabs/fractionator", [53, 1, 40]);
         item.SetBuildBar(OrbitalRing.Enable ? 6 : 5, 2, item.GridIndex % 10);

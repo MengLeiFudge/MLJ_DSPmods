@@ -60,7 +60,7 @@ internal static class FractionationTabLayout {
         }
     }
 
-    private static int Grid(int row, int column) => tab分馏 * 1000 + row * 100 + column;
+    private static int Grid(int row, int column) => DSPCore.GridIndexes.From(tab分馏, row, column);
 
     private static void PlaceItem(int itemId, int grid) {
         ItemProto item = LDB.items.Select(itemId);

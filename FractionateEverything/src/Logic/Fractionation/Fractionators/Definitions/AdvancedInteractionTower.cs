@@ -49,12 +49,11 @@ public static class AdvancedInteractionTower {
     /// </summary>
     public static void Create() {
         item = FE.Lifecycle.FeatureBootstrap.Content.AddItem(IFE高级交互塔, "培养塔", "I培养塔",
-            "Assets/fe/interaction-tower", tab分馏 * 1000 + 101, 30, EItemType.Production,
+            "Assets/fe/interaction-tower", GridIndexes.From(tab分馏, 1, 1), 30, EItemType.Production,
             Color.white, color);
         // 高级塔由高级交互塔培育，制造来源沿用其物品名的本地化键。
         item.ProduceFrom = "培养塔";
-        item.UnlockKey = -1;
-        item.IconTag = "pyt";
+        item.UnlockAlways().SetIconTag("pyt");
         model = FE.Lifecycle.FeatureBootstrap.Content.AddBuildingModel(item, MFE高级交互塔,
             "Entities/Prefabs/fractionator", [53, 1, 40]);
         item.SetBuildBar(OrbitalRing.Enable ? 6 : 5, 2, item.GridIndex % 10);

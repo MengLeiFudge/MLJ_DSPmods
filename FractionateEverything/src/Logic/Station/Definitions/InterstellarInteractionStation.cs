@@ -30,15 +30,12 @@ public static class InterstellarInteractionStation {
 
     public static void Create() {
         item = FE.Lifecycle.FeatureBootstrap.Content.AddItem(IFE星际物流交互站, "星际物流交互站", "I星际物流交互站",
-            "Assets/fe/interstellar-interaction-station", tab分馏 * 1000 + 307, 10, EItemType.Production,
-            Color.white, color);
+            "Assets/fe/interstellar-interaction-station", GridIndexes.From(tab分馏, 3, 7), 10, EItemType.Production,
+            Color.white, color).SetIconTag("xjjhz");
         recipe = FE.Lifecycle.FeatureBootstrap.Content.AddRecipe(RFE星际物流交互站,
             ERecipeType.Assemble, 1800, [I星际物流运输站, IFE基础矿物塔, IFE基础解析塔], [1, 4, 4],
             [IFE星际物流交互站], [1],
-            "I星际物流交互站", item.GridIndex, item.Name);
-        recipe.NonProductive = true;
-        item.IconTag = "xjjhz";
-        recipe.IconTag = "xjjhz";
+            "I星际物流交互站", item.GridIndex, item.Name).SetNonProductive().SetIconTag(item.IconTag);
         model = FE.Lifecycle.FeatureBootstrap.Content.AddBuildingModel(item, MFE星际物流交互站,
             "Entities/Prefabs/interstellar-logistic-station", [53, 24, 38, 12, 10, 1, 40]);
         item.SetBuildBar(OrbitalRing.Enable ? 6 : 5, 2, item.GridIndex % 10);
@@ -51,17 +48,7 @@ public static class InterstellarInteractionStation {
         item.Grade = 2;
     }
 
-    public static void SetMaterial() {
-        Material m_main = new(model.prefabDesc.lodMaterials[0][0]) { color = color };
-        Material m_black = model.prefabDesc.lodMaterials[0][1];
-        model.prefabDesc.materials = [m_main];
-        model.prefabDesc.lodMaterials = [
-            [m_main, m_black],
-            null,
-            null,
-            null,
-        ];
-    }
+    public static void SetMaterial() => StationManager.ApplyStationMaterial(model, color);
 
     public static void UpdateHpAndEnergy() {
         ModelProto stationModel = LDB.models.Select(M星际物流运输站);

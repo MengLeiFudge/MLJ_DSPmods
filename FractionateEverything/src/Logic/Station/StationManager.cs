@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using FE.Logic.Station.Definitions;
+using UnityEngine;
 using static FE.Utils.Utils;
 
 namespace FE.Logic.Station;
@@ -29,6 +30,15 @@ public static partial class StationManager {
     public static void SetStationMaterial() {
         PlanetaryInteractionStation.SetMaterial();
         InterstellarInteractionStation.SetMaterial();
+    }
+
+    // 两种交互站共用原版预制体，单独构建材质数组以免改动原站。
+    internal static void ApplyStationMaterial(ModelProto model, Color color) {
+        var prefab = model.prefabDesc;
+        Material[] source = prefab.lodMaterials[0];
+        Material main = new(source[0]) { color = color };
+        prefab.materials = [main];
+        prefab.lodMaterials = [[main, source[1]], null, null, null];
     }
 
     /// <summary>

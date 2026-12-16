@@ -18,82 +18,29 @@ public static class ItemManager {
     #region 添加新物品
 
     /// <summary>
-    /// 添加部分物品
+    /// 注册分馏页的基础资源与通用原胚。
     /// </summary>
     public static void AddCoreItemsAndPrototypes() {
-        // EItemType
-        // Unknown,
-        // Resource,   原矿（铁矿、铜矿等）
-        // Material,   原矿熔炼的材料（铁板、铜板、增产剂、钛合金等）
-        // Component,  材料加工的产物（磁线圈、电路板等）
-        // Product,    消耗品（弹药、燃料棒、无人机等）
-        // Logistics,  运输相关（传送带、分拣器、储物仓、电线杆等）
-        // Production, 实体机器（发电机、制作台等）
-        // Decoration, 地基
-        // Turret,     进攻建筑
-        // Defense,    防御建筑
-        // DarkFog,    黑雾掉落
-        // Matrix,     矩阵
+        var data = FE.Lifecycle.FeatureBootstrap.Content;
+        var fragment = data.AddItem(IFE残片, "残片", "I残片", "Assets/fe/fragment",
+            GridIndexes.From(tab分馏, 1, 8), 100, EItemType.DarkFog, Color.gray, Color.black)
+            .UnlockByEnemyDrop().SetIconTag("cpfragment");
+        fragment.DescFields = [];
 
-        // item.UnlockKey 未设置的话，为正数，表示物品解锁需要看配方是否解锁
-        // item.UnlockKey = -1 表示物品直接解锁
-        // item.UnlockKey = -2 表示黑雾物品
-        // recipe.IconPath = "" 表示配方不需要独有图标，直接使用产物[0]的图标
-        // recipe.Handcraft = false 表示配方禁止手动制造
-        // recipe.NonProductive = true 表示增产剂仅能加速，不能增产
-        // RecipeUnlocked Patch 用于调整配方解锁状态（Item直接用UnlockKey=-1，就不需要patch item的）
+        var metadata = data.AddItem(IFE实体元数据, "FE.Metadata.Item", "FE.Metadata.ItemDescription", "Assets/fe/metadata",
+            GridIndexes.From(tab分馏, 1, 11), 100, EItemType.Material, new Color(0.9f, 0.7f, 1f), new Color(0.16f, 0.05f, 0.24f))
+            .UnlockAlways().SetIconTag("metadata");
+        metadata.DescFields = [];
 
-        RegisterFrag();
-        RegisterInternalItem(IFE实体元数据, "FE.Metadata.Item", "FE.Metadata.ItemDescription", 111, 100,
-            new Color(0.9f, 0.7f, 1f), new Color(0.16f, 0.05f, 0.24f), "metadata");
-        RegisterInternalItem(IFE记忆源点, "记忆源点", "I记忆源点", 109, 100,
-            new Color(0.55f, 0.82f, 1f), new Color(0.08f, 0.18f, 0.34f), "memory-core");
-        RegisterTowerProto(IFE通用原胚, "通用原胚", "I通用原胚", 110,
-            "Assets/fe/frac-proto-directional", Color.red, "common-proto");
-    }
+        var memory = data.AddItem(IFE记忆源点, "记忆源点", "I记忆源点", "Assets/fe/memory-core",
+            GridIndexes.From(tab分馏, 1, 9), 100, EItemType.Material, new Color(0.55f, 0.82f, 1f), new Color(0.08f, 0.18f, 0.34f))
+            .UnlockAlways().SetIconTag("memory-core");
+        memory.DescFields = [];
 
-    /// <summary>
-    /// 注册分馏塔原胚物品原型。
-    /// </summary>
-    /// <param name="itemId">物品原型 ID。</param>
-    /// <param name="name">本地化名称键。</param>
-    /// <param name="description">本地化描述键。</param>
-    /// <param name="gridOffset">分馏页内网格偏移。</param>
-    /// <param name="iconPath">图标资源路径。</param>
-    /// <param name="color">默认图标主色。</param>
-    /// <param name="iconTag">图标资源标签。</param>
-    /// <returns>已注册的原胚物品原型。</returns>
-    private static ItemProto RegisterTowerProto(int itemId, string name, string description, int gridOffset,
-        string iconPath, Color color, string iconTag) {
-        ItemProto item = FE.Lifecycle.FeatureBootstrap.Content.AddItem(itemId, name, description, iconPath,
-            tab分馏 * 1000 + gridOffset, 30, EItemType.Material,
-            color, Color.gray);
-        item.UnlockKey = -1;
-        item.IconTag = iconTag;
-        item.DescFields = [];
-        return item;
-    }
-
-    private static void RegisterFrag() {
-        ItemProto item = FE.Lifecycle.FeatureBootstrap.Content.AddItem(IFE残片, "残片", "I残片",
-            "Assets/fe/fragment", tab分馏 * 1000 + 108, 100, EItemType.DarkFog,
-            Color.gray, Color.black);
-        item.UnlockKey = -2;
-        item.IconTag = "cpfragment";
-        item.DescFields = [];
-    }
-
-    /// <summary>
-    /// 注册 Memory 内部资源；类型为 Material，UnlockKey=-1。
-    /// </summary>
-    private static void RegisterInternalItem(int itemId, string name, string description, int gridOffset,
-        int stackSize, Color iconColor, Color iconBackgroundColor, string iconTag) {
-        ItemProto item = FE.Lifecycle.FeatureBootstrap.Content.AddItem(itemId, name, description,
-            $"Assets/fe/{iconTag}", tab分馏 * 1000 + gridOffset, stackSize, EItemType.Material,
-            iconColor, iconBackgroundColor);
-        item.UnlockKey = -1;
-        item.IconTag = iconTag;
-        item.DescFields = [];
+        var embryo = data.AddItem(IFE通用原胚, "通用原胚", "I通用原胚", "Assets/fe/frac-proto-directional",
+            GridIndexes.From(tab分馏, 1, 10), 30, EItemType.Material, Color.red, Color.gray)
+            .UnlockAlways().SetIconTag("common-proto");
+        embryo.DescFields = [];
     }
 
     #endregion

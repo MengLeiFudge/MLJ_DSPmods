@@ -50,15 +50,13 @@ public static class BasicAnalysisTower {
     /// </summary>
     public static void Create() {
         item = FE.Lifecycle.FeatureBootstrap.Content.AddItem(IFE基础解析塔, "解析塔", "I解析塔",
-            "Assets/fe/deconstruction-tower", tab分馏 * 1000 + 105, 30, EItemType.Production,
+            "Assets/fe/deconstruction-tower", GridIndexes.From(tab分馏, 1, 5), 30, EItemType.Production,
             Color.white, color);
         recipe = FE.Lifecycle.FeatureBootstrap.Content.AddRecipe(RFE基础解析塔,
             ERecipeType.Assemble, 240, [I铁块, I棱镜, OrbitalRing.Enable ? IOR电路控制元件 : I电路板],
             [20, 10, 5], [IFE基础解析塔], [1],
-            "I解析塔", item.GridIndex, item.Name);
-        recipe.NonProductive = true;
-        item.UnlockKey = -1;
-        item.IconTag = "jlt";
+            "I解析塔", item.GridIndex, item.Name).SetNonProductive();
+        item.UnlockAlways().SetIconTag("jlt");
         model = FE.Lifecycle.FeatureBootstrap.Content.AddBuildingModel(item, MFE基础解析塔,
             "Entities/Prefabs/fractionator", [53, 11, 12, 1, 40]);
         item.SetBuildBar(OrbitalRing.Enable ? 6 : 5, 2, item.GridIndex % 10);

@@ -50,15 +50,13 @@ public static class BasicMineralTower {
     /// </summary>
     public static void Create() {
         item = FE.Lifecycle.FeatureBootstrap.Content.AddItem(IFE基础矿物塔, "复制塔", "I复制塔",
-            "Assets/fe/mineral-copy-tower", tab分馏 * 1000 + 102, 30, EItemType.Production,
+            "Assets/fe/mineral-copy-tower", GridIndexes.From(tab分馏, 1, 2), 30, EItemType.Production,
             Color.white, color);
         recipe = FE.Lifecycle.FeatureBootstrap.Content.AddRecipe(RFE基础矿物塔,
             ERecipeType.Assemble, 240, [I石材, I铁块, OrbitalRing.Enable ? IOR电路控制元件 : I电路板],
             [10, 20, 5], [IFE基础矿物塔], [1],
-            "I复制塔", item.GridIndex, item.Name);
-        recipe.NonProductive = true;
-        item.UnlockKey = -1;
-        item.IconTag = "fzt";
+            "I复制塔", item.GridIndex, item.Name).SetNonProductive();
+        item.UnlockAlways().SetIconTag("fzt");
         model = FE.Lifecycle.FeatureBootstrap.Content.AddBuildingModel(item, MFE基础矿物塔,
             "Entities/Prefabs/fractionator", [53, 11, 12, 1, 40]);
         item.SetBuildBar(OrbitalRing.Enable ? 6 : 5, 2, item.GridIndex % 10);
