@@ -41,7 +41,7 @@ public abstract class CardBrowserPage {
     private const int PageSize = 8;
     private const float ListWidth = 270f;
     private const float DetailWidth = 796f;
-    private readonly List<(RectTransform Root, Text Title, Text Status, Image Icon, UiProgressBar Progress, Image Border)> slots = [];
+    private readonly List<(RectTransform Root, Text Title, Text Status, Image Icon, UiProgressBar Progress)> slots = [];
     private readonly List<UiImageButton> detailIcons = [];
     private RectTransform root;
     private RectTransform detailRoot;
@@ -69,7 +69,9 @@ public abstract class CardBrowserPage {
     private int renderedDetailLanguage = -1;
     private int pageIndex;
     private float nextRefresh;
-    private readonly List<Image> filterBorders = [];
+    private readonly List<RectTransform> filterButtons = [];
+    private int renderedFilter = -1;
+    private int renderedSlot = -1;
     private GameData world;
     /// <summary>页内分类或状态索引，只影响展示。</summary>
     protected int SelectedFilter { get; private set; }
@@ -90,11 +92,12 @@ public abstract class CardBrowserPage {
     /// <param name="window">当前外壳。</param>
     /// <param name="parent">页面父节点。</param>
     public void CreateUI(UiWindow window, RectTransform parent) {
-        slots.Clear(); detailIcons.Clear(); filterBorders.Clear();
+        slots.Clear(); detailIcons.Clear(); filterButtons.Clear();
+        renderedFilter = renderedSlot = -1;
         renderedKey = renderedTitleText = renderedBodyText = null;
         renderedHasSecondary = false;
         renderedDetailLanguage = -1;
-        root = UiPageLayout.CreateCard(parent, "card-browser", 0, 0, 1082, 767,
+        root = UiPageLayout.CreateCard(parent, "card-browser", 0, 0, UiPageLayout.DesignWidth, UiPageLayout.DesignHeight,
             UiPageLayout.TransparentColor, UiPageLayout.TransparentColor);
         var header = UiPageLayout.CreatePageHeader(window, root, Title, Summary);
         UiTextStyle.Apply(header.Title, UiTextTone.Title);
@@ -102,14 +105,14 @@ public abstract class CardBrowserPage {
         summaryText = header.Summary;
         for (int i = 0; i < Filters.Count; i++) {
             int index = i;
-            RectTransform filterButton = AddButton(root, Filters[i].Translate(), 1082 - Filters.Count * 150 + i * 150, 0, 142, () => {
+            RectTransform filterButton = AddButton(root, Filters[i].Translate(), UiPageLayout.DesignWidth - Filters.Count * 150 + i * 150, 0, 142, () => {
                 SelectedFilter = index;
                 selectedKey = null;
                 pageIndex = 0;
                 nextRefresh = 0;
                 UpdateUI();
             });
-            filterBorders.Add(FindBorder(filterButton));
+            filterButtons.Add(filterButton);
         }
         RectTransform list = UiPageLayout.CreateContentCard(root, "cards", 0, 88, ListWidth, 679);
         RectTransform detail = UiPageLayout.CreateContentCard(root, "detail", ListWidth + 16, 88, DetailWidth, 679);
@@ -125,7 +128,7 @@ public abstract class CardBrowserPage {
             Text title = UiPageLayout.AddCenteredText(card, "", 14, UiTextTone.Body, TextAnchor.MiddleLeft, 52, 4, 188, 34, "title", true);
             Text status = UiPageLayout.AddCenteredText(card, "", 12, UiTextTone.Body, TextAnchor.MiddleLeft, 52, 37, 188, 24, "status", true);
             var progress = UiProgressBar.CreateProgressBar(card, "progress", 8, 63, ListWidth - 36, 3);
-            slots.Add((card, title, status, icon, progress, FindBorder(card)));
+            slots.Add((card, title, status, icon, progress));
         }
         AddButton(list, "上一页", 10, 622, 80, () => { pageIndex = Math.Max(0, pageIndex - 1); Render(); });
         AddButton(list, "下一页", 180, 622, 80, () => { pageIndex = Math.Min(Math.Max(0, (cards.Count - 1) / PageSize), pageIndex + 1); Render(); });
@@ -188,9 +191,13 @@ public abstract class CardBrowserPage {
 
     /// <summary>重用现有卡片对象绘制列表及选中详情。</summary>
     private void Render() {
-        for (int i = 0; i < filterBorders.Count; i++) {
-            SetBorder(filterBorders[i], i == SelectedFilter);
+        if (renderedFilter != SelectedFilter) {
+            for (int i = 0; i < filterButtons.Count; i++) {
+                UiPageLayout.SetCardState(filterButtons[i], i == SelectedFilter ? CardVisualState.Selected : CardVisualState.Normal);
+            }
+            renderedFilter = SelectedFilter;
         }
+        int selectedSlot = -1;
         PageCard selected = null;
         foreach (PageCard card in cards) { if (card.Key == selectedKey) { selected = card; break; } }
         for (int i = 0; i < slots.Count; i++) {
@@ -208,7 +215,12 @@ public abstract class CardBrowserPage {
             slot.Progress.SetFillColor(card.Tint ?? UiPageLayout.ProgressFillColor);
             slot.Progress.gameObject.SetActive(card.Progress >= 0);
             slot.Progress.SetProgress(card.Progress);
-            SetBorder(slot.Border, card.Key == selectedKey);
+            if (card.Key == selectedKey) { selectedSlot = i; }
+        }
+        if (renderedSlot != selectedSlot) {
+            if (renderedSlot >= 0) { UiPageLayout.SetCardState(slots[renderedSlot].Root, CardVisualState.Normal); }
+            if (selectedSlot >= 0) { UiPageLayout.SetCardState(slots[selectedSlot].Root, CardVisualState.Selected); }
+            renderedSlot = selectedSlot;
         }
         pagerText.text = $"{pageIndex + 1} / {Math.Max(1, (cards.Count + PageSize - 1) / PageSize)}";
         // 游戏不解析加粗标签，标题使用独立 Text 的字体样式。
@@ -277,22 +289,6 @@ public abstract class CardBrowserPage {
             int itemId = detailItems[i];
             // 悬停说明只在物品身份变化时更新，保留原版物品提示外观。
             if (icon.ProtoID != itemId) { icon.Proto = LDB.items.Select(itemId); }
-        }
-    }
-
-    /// <summary>缓存卡片描边图像，避免每次刷新按名字查找子节点。</summary>
-    /// <param name="card">卡片根节点。</param>
-    /// <returns>描边图像；缺失时为null。</returns>
-    private static Image FindBorder(RectTransform card) {
-        return card != null && card.Find("border") is Transform border ? border.GetComponent<Image>() : null;
-    }
-
-    /// <summary>按选中态写入已缓存的描边颜色。</summary>
-    /// <param name="border">创建时缓存的描边图像。</param>
-    /// <param name="selected">是否为选中态。</param>
-    private static void SetBorder(Image border, bool selected) {
-        if (border != null) {
-            border.color = selected ? UiPageLayout.CardBorderColorSelected : UiPageLayout.CardBorderColor;
         }
     }
 

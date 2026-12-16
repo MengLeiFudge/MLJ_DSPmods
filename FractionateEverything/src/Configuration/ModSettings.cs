@@ -12,9 +12,9 @@ namespace FE.Configuration;
 /// <summary>共享玩家偏好与物流阈值；业务和界面读取同一份配置，不依赖页面生命周期。</summary>
 public static class ModSettings {
     internal static readonly int[] ClickTakeCounts = [1, 3, 5, 10, 30, 50, 100];
-    internal static ConfigEntry<int> LeftClickTakeCountEntry;
-    internal static ConfigEntry<int> RightClickTakeCountEntry;
-    internal static ConfigEntry<int> ExtractTargetEntry;
+    internal static OptionEntry<int> LeftClickTakeCountEntry;
+    internal static OptionEntry<int> RightClickTakeCountEntry;
+    internal static OptionEntry<int> ExtractTargetEntry;
 
     private static readonly int[][] TakeItemPriorityArr = [
         [0, 1, 2],
@@ -24,7 +24,7 @@ public static class ModSettings {
         [2, 0, 1],
         [2, 1, 0],
     ];
-    internal static ConfigEntry<int> TakeItemPriorityEntry;
+    internal static OptionEntry<int> TakeItemPriorityEntry;
 
     internal const int ThresholdStepCount = 20;
     private const float DefaultDownloadThreshold = 0.2f;
@@ -33,8 +33,11 @@ public static class ModSettings {
 
     internal const string DownloadThresholdTitle = "物流交互站开始下载阈值";
     internal const string UploadThresholdTitle = "物流交互站开始上传阈值";
-    internal static ConfigEntry<float> DownloadThresholdEntry;
-    internal static ConfigEntry<float> UploadThresholdEntry;
+    // 物流站每帧读取原始数值，避免在热路径序列化和解析配置。
+    private static ConfigEntry<float> downloadThreshold;
+    private static ConfigEntry<float> uploadThreshold;
+    internal static OptionEntry<float> DownloadThresholdEntry;
+    internal static OptionEntry<float> UploadThresholdEntry;
     internal static OptionEntry<bool> EnableConfirmationDialogEntry;
     internal static OptionEntry<bool> EnablePackageLogisticEntry;
     internal static OptionEntry<bool> ShowNotStoredItemEntry;
@@ -42,46 +45,40 @@ public static class ModSettings {
     public static int RightClickTakeCount => ClickTakeCounts[Mathf.Clamp(RightClickTakeCountEntry.Value, 0, ClickTakeCounts.Length - 1)];
     public static bool ExtractToHand => ExtractTargetEntry.Value == 0;
     public static int[] TakeItemPriority => TakeItemPriorityArr[Mathf.Clamp(TakeItemPriorityEntry.Value, 0, TakeItemPriorityArr.Length - 1)];
-    public static float DownloadThreshold => DownloadThresholdEntry.Value;
-    public static float UploadThreshold => UploadThresholdEntry.Value;
+    public static float DownloadThreshold => downloadThreshold.Value;
+    public static float UploadThreshold => uploadThreshold.Value;
     public static bool EnableConfirmationDialog => EnableConfirmationDialogEntry.Value;
     public static bool EnablePackageLogistic => EnablePackageLogisticEntry.Value;
 
     /// <summary>绑定既有 Miscellaneous 配置键，并校正物流阈值。</summary>
     /// <param name="configFile">插件配置文件。</param>
     public static void LoadConfig(ConfigFile configFile) {
-        LeftClickTakeCountEntry = configFile.Bind("Miscellaneous", "LeftClickTakeCount", 0, "左键单击时提取几组物品");
-        if (LeftClickTakeCountEntry.Value < 0 || LeftClickTakeCountEntry.Value >= ClickTakeCounts.Length) {
-            LeftClickTakeCountEntry.Value = 0;
-        }
-        RightClickTakeCountEntry = configFile.Bind("Miscellaneous", "RightClickTakeCount", 3, "右键单击时提取几组物品");
-        if (RightClickTakeCountEntry.Value < 0 || RightClickTakeCountEntry.Value >= ClickTakeCounts.Length) {
-            RightClickTakeCountEntry.Value = 3;
-        }
-        ExtractTargetEntry = configFile.Bind("Miscellaneous", "ExtractTarget", 0, "物品提取目标");
-        if (ExtractTargetEntry.Value < 0 || ExtractTargetEntry.Value >= 2) {
-            ExtractTargetEntry.Value = 0;
-        }
-
-        TakeItemPriorityEntry = configFile.Bind("Miscellaneous", "TakeItemPriority", 1, "物品消耗顺序");
-        if (TakeItemPriorityEntry.Value < 0 || TakeItemPriorityEntry.Value >= TakeItemPriorityArr.Length) {
-            TakeItemPriorityEntry.Value = 1;
-        }
-
-        DownloadThresholdEntry = configFile.Bind("Miscellaneous", "DownloadThreshold",
-            DefaultDownloadThreshold, DownloadThresholdTitle);
-        UploadThresholdEntry = configFile.Bind("Miscellaneous", "UploadThreshold",
-            DefaultUploadThreshold, UploadThresholdTitle);
-        ApplyThresholds(DownloadThreshold, UploadThreshold);
-        DownloadThresholdEntry.SettingChanged += (_, _) => ApplyThresholds(DownloadThreshold, UploadThreshold, keepDownload: true);
-        UploadThresholdEntry.SettingChanged += (_, _) => ApplyThresholds(DownloadThreshold, UploadThreshold);
-
-        // DSPCore 在原配置文件内保存这些键，两个界面共用同一个句柄。
         var mod = FeatureBootstrap.Mod;
         if (!ReferenceEquals(mod.Config, configFile)) {
             mod = DspCore.Mod(mod.Guid, config: configFile);
         }
-        var settings = mod.OptionsSection("Miscellaneous", "万物分馏").ForSettingsPage();
+        var section = mod.OptionsSection("Miscellaneous", "万物分馏");
+        OptionEntry<int> BindIndex(string key, int defaultIndex, int length, string description) {
+            var entry = section.BindInt(key, defaultIndex, description);
+            if ((uint)entry.Value >= (uint)length) { entry.Reset(); }
+            return entry;
+        }
+
+        LeftClickTakeCountEntry = BindIndex("LeftClickTakeCount", 0, ClickTakeCounts.Length, "左键单击时提取几组物品");
+        RightClickTakeCountEntry = BindIndex("RightClickTakeCount", 3, ClickTakeCounts.Length, "右键单击时提取几组物品");
+        ExtractTargetEntry = BindIndex("ExtractTarget", 0, 2, "物品提取目标");
+        TakeItemPriorityEntry = BindIndex("TakeItemPriority", 1, TakeItemPriorityArr.Length, "物品消耗顺序");
+
+        downloadThreshold = configFile.Bind(section.SectionName, "DownloadThreshold", DefaultDownloadThreshold, DownloadThresholdTitle);
+        uploadThreshold = configFile.Bind(section.SectionName, "UploadThreshold", DefaultUploadThreshold, UploadThresholdTitle);
+        ApplyThresholds(DownloadThreshold, UploadThreshold);
+        downloadThreshold.SettingChanged += (_, _) => ApplyThresholds(DownloadThreshold, UploadThreshold, keepDownload: true);
+        uploadThreshold.SettingChanged += (_, _) => ApplyThresholds(DownloadThreshold, UploadThreshold);
+        DownloadThresholdEntry = section.BindExisting(downloadThreshold);
+        UploadThresholdEntry = section.BindExisting(uploadThreshold);
+
+        // 原版设置页只公开两处界面都能完整表达的选项。
+        var settings = section.ForSettingsPage();
         EnableConfirmationDialogEntry = settings.BindBool("EnableConfirmationDialog", true, "启用确认弹窗",
             new OptionUi(DisplayName: "启用确认弹窗") { Order = 1 });
         EnablePackageLogisticEntry = settings.BindBool("PackageLogistic", false, "PackageLogistic兼容亚空间",
@@ -110,8 +107,8 @@ public static class ModSettings {
         // 联动写入会触发另一条滑块的刷新，但本次调整方向只取决于先动的滑块。
         updatingThresholds = true;
         try {
-            DownloadThresholdEntry.Value = download;
-            UploadThresholdEntry.Value = upload;
+            downloadThreshold.Value = download;
+            uploadThreshold.Value = upload;
         } finally {
             updatingThresholds = false;
         }

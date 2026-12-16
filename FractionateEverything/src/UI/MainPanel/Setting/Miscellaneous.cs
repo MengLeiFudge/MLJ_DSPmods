@@ -7,7 +7,6 @@ using DSPCore;
 using FE.Compatibility.Nebula;
 using FE.Configuration;
 using UnityEngine;
-using UnityEngine.UI;
 using static DSPCore.GridDsl;
 using static FE.Configuration.ModSettings;
 
@@ -34,8 +33,7 @@ public static class Miscellaneous {
     private static UiSlider DownloadThresholdSlider;
     private static UiSlider UploadThresholdSlider;
 
-    private static Text switchMainPanelText;
-    private static Localizer switchMainPanelLocalizer;
+    private static UIButton switchMainPanelButton;
     private static int switchMainPanelLanguage;
     public static int LeftClickTakeCount => ModSettings.LeftClickTakeCount;
     public static int RightClickTakeCount => ModSettings.RightClickTakeCount;
@@ -74,28 +72,15 @@ public static class Miscellaneous {
         children.Add(ButtonNode(MainWindow.GetSwitchMainPanelButtonLabel(),
             onClick: () => MainWindow.SwitchMainPanelFrom(MainWindow.GetCurrentMainPanelType()),
             onBuilt: btn => {
-                Transform label = btn.transform.Find("button-text");
-                switchMainPanelText = label?.GetComponent<Text>();
-                switchMainPanelLocalizer = label?.GetComponent<Localizer>();
+                switchMainPanelButton = btn;
                 RefreshSwitchMainPanelButtonLabel();
             }, pos: (children.Count, 0)));
-        CreateSettingsLayout(wnd, trans, "设置", "FE.Settings.Summary".Translate(), children);
-        UiTextStyle.ApplyTree(trans);
-    }
-
-    /// <summary>按组标题与设置行排版，沿用既有控件与文字样式。</summary>
-    /// <param name="wnd">外壳。</param>
-    /// <param name="parent">页面父节点。</param>
-    /// <param name="title">页面标题。</param>
-    /// <param name="summary">页头提示。</param>
-    /// <param name="children">按行排列的设置项。</param>
-    private static void CreateSettingsLayout(UiWindow wnd, RectTransform parent, string title, string summary,
-        IReadOnlyList<LayoutNode> children) {
-        BuildLayout(wnd, parent, Grid(rows: [Px(UiPageLayout.HeaderHeight), 1], rowGap: UiPageLayout.Gap,
+        BuildLayout(wnd, trans, Grid(rows: [Px(UiPageLayout.HeaderHeight), 1], rowGap: UiPageLayout.Gap,
             children: [
-                Header(title, pos: (0, 0), onBuilt: refs => refs.Summary.text = summary),
+                Header("设置", "FE.Settings.Summary", pos: (0, 0)),
                 ContentCard(pos: (1, 0), rows: children.Select(_ => Px(48)).ToArray(), children: children),
             ]));
+        UiTextStyle.ApplyTree(trans);
     }
 
     /// <summary>仅刷新正在显示的设置页。</summary>
@@ -122,15 +107,7 @@ public static class Miscellaneous {
 
     private static void RefreshSwitchMainPanelButtonLabel() {
         switchMainPanelLanguage = Localization.CurrentLanguageIndex;
-        string label = MainWindow.GetSwitchMainPanelButtonLabel();
-        string translation = label.Translate();
-        if (switchMainPanelLocalizer != null) {
-            switchMainPanelLocalizer.stringKey = label;
-            switchMainPanelLocalizer.translation = translation;
-        }
-        if (switchMainPanelText != null) {
-            switchMainPanelText.text = translation;
-        }
+        switchMainPanelButton.SetText(MainWindow.GetSwitchMainPanelButtonLabel());
     }
 
     /// <summary>物流交互站的两个阈值滑条使用同一组档位。</summary>
