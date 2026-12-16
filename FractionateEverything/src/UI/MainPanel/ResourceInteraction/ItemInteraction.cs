@@ -11,6 +11,7 @@ using FE.UI.Foundation;
 using UnityEngine;
 using UnityEngine.UI;
 using static DSPCore.GridDsl;
+using static FE.Configuration.ModSettings;
 using static FE.Logic.Items.ItemManager;
 using static FE.Logic.DataCenter.DataCenterInventory;
 using static FE.Utils.Utils;
@@ -51,7 +52,6 @@ public static class ItemInteraction {
 
     private static RectTransform tab;
 
-    private static ConfigEntry<bool> ShowNotStoredItemEntry;
     private static ConfigEntry<int> SelectedFilterMaskEntry;
     private static int SelectedItemID;
     private static int _currentPage;
@@ -78,7 +78,6 @@ public static class ItemInteraction {
     private static bool ShowNotStoredItem => ShowNotStoredItemEntry.Value;
 
     public static void LoadConfig(ConfigFile configFile) {
-        ShowNotStoredItemEntry = configFile.Bind("Item Interaction", "Show Not Stored Item", false, "是否显示未存储的物品。");
         SelectedFilterMaskEntry = configFile.Bind("Item Interaction", "Selected Filter Mask", 0,
             "物品交互页面的类型筛选位掩码。");
         if (SelectedFilterMaskEntry.Value < 0) {
@@ -117,7 +116,7 @@ public static class ItemInteraction {
                                 cols: [1, 1, 1, 1],
                                 rowGap: 4f,
                                 columnGap: UiPageLayout.InnerGap,
-                                children: BuildFilterNodes()),
+                                children: BuildFilterNodes(wnd)),
                         ]),
                     ContentCard(
                         pos: (2, 0),
@@ -187,10 +186,10 @@ public static class ItemInteraction {
         return nodes;
     }
 
-    private static IReadOnlyList<LayoutNode> BuildFilterNodes() {
+    private static IReadOnlyList<LayoutNode> BuildFilterNodes(UiWindow wnd) {
         var nodes = new List<LayoutNode> {
-            CheckBoxNode(ShowNotStoredItemEntry, "显示未存储的物品",
-                onBuilt: cb => cb.OnChecked += () => RefreshUI(force: true),
+            OptionControls.CheckBox(wnd, ShowNotStoredItemEntry, "显示未存储的物品",
+                onChanged: () => RefreshUI(force: true),
                 pos: (0, 0), span: (1, 2), objectName: "item-interaction-show-empty"),
             ButtonNode("FE.Metadata.Exchange", onClick: () => {
                 MetadataExchangeSync.Request();

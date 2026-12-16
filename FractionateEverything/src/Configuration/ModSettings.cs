@@ -1,7 +1,9 @@
 ﻿using System;
 using System.IO;
 using BepInEx.Configuration;
+using DSPCore;
 using FE.Compatibility.Nebula;
+using FE.Lifecycle;
 using UnityEngine;
 using static FE.Utils.Utils;
 
@@ -33,8 +35,9 @@ public static class ModSettings {
     internal const string UploadThresholdTitle = "物流交互站开始上传阈值";
     internal static ConfigEntry<float> DownloadThresholdEntry;
     internal static ConfigEntry<float> UploadThresholdEntry;
-    internal static ConfigEntry<bool> EnableConfirmationDialogEntry;
-    internal static ConfigEntry<bool> EnablePackageLogisticEntry;
+    internal static OptionEntry<bool> EnableConfirmationDialogEntry;
+    internal static OptionEntry<bool> EnablePackageLogisticEntry;
+    internal static OptionEntry<bool> ShowNotStoredItemEntry;
     public static int LeftClickTakeCount => ClickTakeCounts[Mathf.Clamp(LeftClickTakeCountEntry.Value, 0, ClickTakeCounts.Length - 1)];
     public static int RightClickTakeCount => ClickTakeCounts[Mathf.Clamp(RightClickTakeCountEntry.Value, 0, ClickTakeCounts.Length - 1)];
     public static bool ExtractToHand => ExtractTargetEntry.Value == 0;
@@ -73,11 +76,19 @@ public static class ModSettings {
         DownloadThresholdEntry.SettingChanged += (_, _) => ApplyThresholds(DownloadThreshold, UploadThreshold, keepDownload: true);
         UploadThresholdEntry.SettingChanged += (_, _) => ApplyThresholds(DownloadThreshold, UploadThreshold);
 
-        EnableConfirmationDialogEntry =
-            configFile.Bind("Miscellaneous", "EnableConfirmationDialog", true, "启用确认弹窗");
-
-        EnablePackageLogisticEntry =
-            configFile.Bind("Miscellaneous", "PackageLogistic", false, "PackageLogistic兼容亚空间");
+        // DSPCore 在原配置文件内保存这些键，两个界面共用同一个句柄。
+        var mod = FeatureBootstrap.Mod;
+        if (!ReferenceEquals(mod.Config, configFile)) {
+            mod = DspCore.Mod(mod.Guid, config: configFile);
+        }
+        var settings = mod.OptionsSection("Miscellaneous", "万物分馏");
+        EnableConfirmationDialogEntry = settings.BindBool("EnableConfirmationDialog", true, "启用确认弹窗",
+            new OptionUi(DisplayName: "启用确认弹窗") { Order = 1 });
+        EnablePackageLogisticEntry = settings.BindBool("PackageLogistic", false, "PackageLogistic兼容亚空间",
+            new OptionUi(DisplayName: "PackageLogistic兼容亚空间") { Order = 2 });
+        ShowNotStoredItemEntry = mod.OptionsSection("Item Interaction", "万物分馏")
+            .BindBool("Show Not Stored Item", false, "是否显示未存储的物品。",
+                new OptionUi(DisplayName: "显示未存储的物品") { Order = 3 });
     }
 
     internal static int GetThresholdStep(float value) =>

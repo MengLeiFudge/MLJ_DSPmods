@@ -70,8 +70,8 @@ public static class Miscellaneous {
                 onSliderBuilt: s => { UploadThresholdSlider = s; s.slider.wholeNumbers = true; }, pos: (6, 0)),
         ];
         children.Add(CardTitleNode("界面与兼容", pos: (children.Count, 0)));
-        children.Add(CheckBoxNode(EnableConfirmationDialogEntry, "启用确认弹窗", pos: (children.Count, 0)));
-        children.Add(CheckBoxNode(EnablePackageLogisticEntry, "PackageLogistic兼容亚空间", pos: (children.Count, 0)));
+        children.Add(OptionControls.CheckBox(wnd, EnableConfirmationDialogEntry, "启用确认弹窗", pos: (children.Count, 0)));
+        children.Add(OptionControls.CheckBox(wnd, EnablePackageLogisticEntry, "PackageLogistic兼容亚空间", pos: (children.Count, 0)));
         children.Add(ButtonNode(MainWindow.GetSwitchMainPanelButtonLabel(),
             onClick: () => MainWindow.SwitchMainPanelFrom(MainWindow.GetCurrentMainPanelType()),
             onBuilt: btn => {
