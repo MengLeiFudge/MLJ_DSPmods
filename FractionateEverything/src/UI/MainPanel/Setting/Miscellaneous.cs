@@ -4,7 +4,6 @@ using System.IO;
 using System.Linq;
 using BepInEx.Configuration;
 using DSPCore;
-using FE.Compatibility.Nebula;
 using FE.Configuration;
 using UnityEngine;
 using static DSPCore.GridDsl;
@@ -17,18 +16,6 @@ namespace FE.UI.MainPanel.Setting;
 /// </summary>
 public static class Miscellaneous {
     private static RectTransform settingsTab;
-
-    private static string[] ClickTakeCountsStr = ClickTakeCounts.Select(count => count.ToString()).ToArray();
-    private static readonly string[] ExtractTargetStrs = ["提取到手上", "提取到背包"];
-
-    private static readonly string[] TakeItemPriorityStrs = [
-        "背包 -> 物流背包 -> 分馏亚空间",
-        "背包 -> 分馏亚空间 -> 物流背包",
-        "物流背包 -> 背包 -> 分馏亚空间",
-        "物流背包 -> 分馏亚空间 -> 背包",
-        "分馏亚空间 -> 背包 -> 物流背包",
-        "分馏亚空间 -> 物流背包 -> 背包",
-    ];
 
     private static UiSlider DownloadThresholdSlider;
     private static UiSlider UploadThresholdSlider;
@@ -54,16 +41,15 @@ public static class Miscellaneous {
         settingsTab = trans;
         List<LayoutNode> children = [
             CardTitleNode("亚空间存取", pos: (0, 0)),
-            LabeledComboBoxNode("左键单击时提取几组物品", ClickTakeCountsStr, LeftClickTakeCountEntry, pos: (1, 0)),
-            LabeledComboBoxNode("右键单击时提取几组物品", ClickTakeCountsStr, RightClickTakeCountEntry, pos: (2, 0)),
-            LabeledComboBoxNode("物品提取目标", ExtractTargetStrs, ExtractTargetEntry, pos: (3, 0)),
-            LabeledComboBoxNode("物品消耗顺序", TakeItemPriorityStrs, TakeItemPriorityEntry,
-                tipTitle: "物品消耗顺序", tipContent: "物品消耗顺序说明", pos: (4, 0)),
-            LabeledSliderNode(DownloadThresholdTitle, DownloadThresholdEntry, new StationThresholdMapper(), "P0",
-                tipTitle: DownloadThresholdTitle, tipContent: "物流交互站开始下载阈值说明",
+            ChoiceComboBoxNode(LeftClickTakeCountEntry, pos: (1, 0)),
+            ChoiceComboBoxNode(RightClickTakeCountEntry, pos: (2, 0)),
+            ChoiceComboBoxNode(ExtractTargetEntry, pos: (3, 0)),
+            ChoiceComboBoxNode(TakeItemPriorityEntry, pos: (4, 0)),
+            LabeledSliderNode(DownloadThresholdTitle, DownloadThresholdEntry, new StationThresholdMapper(),
+                tipTitle: DownloadThresholdTitle, tipContent: DownloadThresholdEntry.Tooltip,
                 onSliderBuilt: s => { DownloadThresholdSlider = s; s.slider.wholeNumbers = true; }, pos: (5, 0)),
-            LabeledSliderNode(UploadThresholdTitle, UploadThresholdEntry, new StationThresholdMapper(), "P0",
-                tipTitle: UploadThresholdTitle, tipContent: "物流交互站开始上传阈值说明",
+            LabeledSliderNode(UploadThresholdTitle, UploadThresholdEntry, new StationThresholdMapper(),
+                tipTitle: UploadThresholdTitle, tipContent: UploadThresholdEntry.Tooltip,
                 onSliderBuilt: s => { UploadThresholdSlider = s; s.slider.wholeNumbers = true; }, pos: (6, 0)),
         ];
         children.Add(CardTitleNode("界面与兼容", pos: (children.Count, 0)));
@@ -86,9 +72,8 @@ public static class Miscellaneous {
     /// <summary>仅刷新正在显示的设置页。</summary>
     public static void UpdateUI() {
         if (settingsTab != null && settingsTab.gameObject.activeInHierarchy) {
-            bool isMultiplayer = NebulaMultiplayerModAPI.IsMultiplayerActive;
-            DownloadThresholdSlider.slider.interactable = !isMultiplayer;
-            UploadThresholdSlider.slider.interactable = !isMultiplayer;
+            DownloadThresholdSlider.slider.interactable = DownloadThresholdEntry.EnabledWhen();
+            UploadThresholdSlider.slider.interactable = UploadThresholdEntry.EnabledWhen();
 
             if (switchMainPanelLanguage != Localization.CurrentLanguageIndex) {
                 RefreshSwitchMainPanelButtonLabel();
@@ -108,6 +93,27 @@ public static class Miscellaneous {
     private static void RefreshSwitchMainPanelButtonLabel() {
         switchMainPanelLanguage = Localization.CurrentLanguageIndex;
         switchMainPanelButton.SetText(MainWindow.GetSwitchMainPanelButtonLabel());
+    }
+
+    /// <summary>标签与下拉框共享选项元数据，候选项和提示来自 ModSettings。</summary>
+    private static LayoutLeaf ChoiceComboBoxNode(OptionEntry<string> option, (int, int)? pos = null) {
+        return new LayoutLeaf {
+            Pos = pos,
+            ObjectName = "labeled-combo-node",
+            BuildAction = (wnd, root) => {
+                float cy = root.sizeDelta.y * 0.5f;
+                var label = wnd.AddText2(0f, cy, root, option.DisplayName, UiPageLayout.BodyFontSize);
+                float left = label.preferredWidth + 16f;
+                float width = root.sizeDelta.x - left;
+                if (!string.IsNullOrEmpty(option.Tooltip)) {
+                    wnd.AddTipsButton2(root.sizeDelta.x - 24f, cy, root, option.DisplayName, option.Tooltip);
+                    width -= 30f;
+                }
+                var combo = wnd.AddComboBox(left, cy, root, UiPageLayout.BodyFontSize).WithSize(width, 0).WithOptionEntry(option);
+                // 非滚动页展开下拉框时，由原版置顶整行。
+                combo.GetComponent<UIComboBox>().parentSibling = true;
+            },
+        };
     }
 
     /// <summary>物流交互站的两个阈值滑条使用同一组档位。</summary>
