@@ -613,5 +613,8 @@
   "FE.Relics.ThemeIce.Name": "영구동토 휴면 캡슐",
   "FE.Relics.ThemeIce.Clue": "극한의 빙원 동토 행성 얼음층 아래에서 저온 생명 휴면 캡슐 하나가 여전히 미약한 활성을 유지하고 있습니다.",
   "FE.Relics.ThemeIce.Background": "고대 문명이 범용 원배를 저온 봉인하던 휴면 캡슐로, 고급 상호작용탑의 원배 역번식 평균 산출량을 높여 줍니다.",
-  "FE.Relics.ThemeIce.Bonus": "고급 상호작용탑 원배 번식 평균 산출량 +0.10"
+  "FE.Relics.ThemeIce.Bonus": "고급 상호작용탑 원배 번식 평균 산출량 +0.10",
+  "上一页": "이전 페이지",
+  "下一页": "다음 페이지",
+  "暂无内容": "내용 없음"
 }

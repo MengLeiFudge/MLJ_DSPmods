@@ -613,5 +613,8 @@
   "FE.Relics.ThemeIce.Name": "Permafrost Stasis Chamber",
   "FE.Relics.ThemeIce.Clue": "A cryogenic preservation beacon glows softly on an icefield or frozen world.",
   "FE.Relics.ThemeIce.Background": "A cryogenic embryo vault that preserves delicate living templates during reverse breeding.",
-  "FE.Relics.ThemeIce.Bonus": "Advanced Interaction Tower embryo breeding average output +0.10"
+  "FE.Relics.ThemeIce.Bonus": "Advanced Interaction Tower embryo breeding average output +0.10",
+  "上一页": "Previous page",
+  "下一页": "Next page",
+  "暂无内容": "No content yet"
 }

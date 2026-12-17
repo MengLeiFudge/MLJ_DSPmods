@@ -613,5 +613,8 @@
   "FE.Relics.ThemeIce.Name": "Chambre de stase du pergélisol",
   "FE.Relics.ThemeIce.Clue": "Une balise cryogénique brille doucement sur un monde glacé ou de pergélisol.",
   "FE.Relics.ThemeIce.Background": "Une chambre cryogénique qui préserve les embryons lors de l'élevage inverse.",
-  "FE.Relics.ThemeIce.Bonus": "Production moyenne d'embryons de la tour d'interaction avancée +0,10"
+  "FE.Relics.ThemeIce.Bonus": "Production moyenne d'embryons de la tour d'interaction avancée +0,10",
+  "上一页": "Page précédente",
+  "下一页": "Page suivante",
+  "暂无内容": "Aucun contenu"
 }

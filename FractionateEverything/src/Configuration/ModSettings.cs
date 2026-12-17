@@ -59,7 +59,7 @@ public static class ModSettings {
         if (!ReferenceEquals(mod.Config, configFile)) {
             mod = DspCore.Mod(mod.Guid, config: configFile);
         }
-        var settings = mod.OptionsSection("Miscellaneous", "FE.ModTitle").ForSettingsPage();
+        var settings = mod.OptionsSection("Miscellaneous", "FE.ModTitle");
         OptionEntry<string> Choice(string key, int initial, string label, int order, string[] labels, out ConfigEntry<int> index) {
             index = configFile.Bind(settings.SectionName, key, initial, label);
             if ((uint)index.Value >= (uint)labels.Length) { index.Value = initial; }
@@ -97,7 +97,7 @@ public static class ModSettings {
             new OptionUi(DisplayName: "启用确认弹窗") { Order = 7 });
         EnablePackageLogisticEntry = settings.BindBool("PackageLogistic", false, "PackageLogistic兼容亚空间",
             new OptionUi(DisplayName: "PackageLogistic兼容亚空间") { Order = 8 });
-        ShowNotStoredItemEntry = mod.OptionsSection("Item Interaction", "FE.ModTitle").ForSettingsPage()
+        ShowNotStoredItemEntry = mod.OptionsSection("Item Interaction", "FE.ModTitle")
             .BindBool("Show Not Stored Item", false, "是否显示未存储的物品。",
                 new OptionUi(DisplayName: "显示未存储的物品") { Order = 9 });
     }

@@ -613,5 +613,8 @@
   "FE.Relics.ThemeIce.Name": "Permafrost-Stasekammer",
   "FE.Relics.ThemeIce.Clue": "Auf einer Eis- oder Permafrostwelt glimmt leise eine kryogene Konservierungsbake.",
   "FE.Relics.ThemeIce.Background": "Eine Kryokammer, die empfindliche Embryonen bei der Rückzucht stabilisiert.",
-  "FE.Relics.ThemeIce.Bonus": "Durchschnittlicher Embryo-Ertrag des fortgeschrittenen Interaktionsturms +0,10"
+  "FE.Relics.ThemeIce.Bonus": "Durchschnittlicher Embryo-Ertrag des fortgeschrittenen Interaktionsturms +0,10",
+  "上一页": "Vorherige Seite",
+  "下一页": "Nächste Seite",
+  "暂无内容": "Noch kein Inhalt"
 }

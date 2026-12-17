@@ -123,6 +123,17 @@ internal static class MonumentCatalog {
             ItemProto item = LDB.items.Select(pair.Key);
             item._iconSprite = MonumentIcons.GetSailIcon(LDB.items.Select(pair.Value));
         }
+        foreach (WorldviewRecipe recipe in Recipes) {
+            RecipeProto proto = LDB.recipes.Select(AdvancedRecipeCatalog.GetProtoId(recipe.PersistentId));
+            if (proto != null) {
+                proto._iconSprite = null;
+                proto.Preload(Array.IndexOf(LDB.recipes.dataArray, proto));
+            }
+        }
+        if (SailSources.Count > 0 && GameMain.iconSet != null) {
+            GameMain.iconSet.Destroy();
+            GameMain.iconSet.Create();
+        }
         RefreshNames();
     }
 

@@ -613,5 +613,8 @@
   "FE.Relics.ThemeIce.Name": "永冻休眠仓",
   "FE.Relics.ThemeIce.Clue": "极寒冰原冻土星球的冰层之下，一座低温生命休眠仓仍在维持着微弱活性。",
   "FE.Relics.ThemeIce.Background": "古文明用来低温封存通用原胚的休眠仓，可提升高级交互塔反向繁育时的平均原胚产出。",
-  "FE.Relics.ThemeIce.Bonus": "高级交互塔原胚繁育平均产出 +0.10"
+  "FE.Relics.ThemeIce.Bonus": "高级交互塔原胚繁育平均产出 +0.10",
+  "上一页": "上一页",
+  "下一页": "下一页",
+  "暂无内容": "暂无内容"
 }

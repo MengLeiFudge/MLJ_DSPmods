@@ -61,14 +61,15 @@ internal static partial class Program {
         // 入房数据包含物流阈值。离线测试只绑定默认配置，不读写玩家配置。
         FE.Configuration.ModSettings.LoadConfig(new BepInEx.Configuration.ConfigFile(
             Path.Combine(AppContext.BaseDirectory, "MultiplayerChecks.cfg"), false) { SaveOnConfigSet = false });
-        var visible = Options.Scope(Owner).GetAll().Where(o => o.ShowInSettingsPage).OrderBy(o => o.Order);
-        Check(visible.Select(o => (o.Section, o.Key)).SequenceEqual(new[] {
+        var registered = Options.Scope(Owner).GetAll().OrderBy(o => o.Order).ToArray();
+        Check(registered.Select(o => (o.Section, o.Key)).SequenceEqual(new[] {
             ("Miscellaneous", "LeftClickTakeCount"), ("Miscellaneous", "RightClickTakeCount"),
             ("Miscellaneous", "ExtractTarget"), ("Miscellaneous", "TakeItemPriority"),
             ("Miscellaneous", "DownloadThreshold"), ("Miscellaneous", "UploadThreshold"),
             ("Miscellaneous", "EnableConfirmationDialog"), ("Miscellaneous", "PackageLogistic"),
             ("Item Interaction", "Show Not Stored Item"),
-        }), "原版模组设置显示全部九项共享偏好");
+        }), "共享偏好保留全部九项注册");
+        Check(registered.All(o => !o.ShowInSettingsPage), "FE 自有面板承载设置，不向原版模组设置页重复暴露");
         var plugin = Empty<FE.FractionateEverything>();
         typeof(FE.FractionateEverything).GetMethod("RegisterMultiplayerSync", BindingFlags.NonPublic | BindingFlags.Instance)
             .Invoke(plugin, null);

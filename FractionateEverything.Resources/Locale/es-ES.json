@@ -613,5 +613,8 @@
   "FE.Relics.ThemeIce.Name": "Cámara criogénica de permafrost",
   "FE.Relics.ThemeIce.Clue": "Bajo la capa de hielo de un gélido planeta glacial o de tundra helada, una cámara de estasis criogénica aún conserva una débil actividad vital.",
   "FE.Relics.ThemeIce.Background": "Cámara criogénica empleada por la civilización antigua para preservar Embriones de torre universal a bajas temperaturas, aumentando el rendimiento medio de embriones en la cría inversa de la Torre de interacción avanzada.",
-  "FE.Relics.ThemeIce.Bonus": "Producción media de embriones en cría de Torre de interacción avanzada +0,10"
+  "FE.Relics.ThemeIce.Bonus": "Producción media de embriones en cría de Torre de interacción avanzada +0,10",
+  "上一页": "Página anterior",
+  "下一页": "Página siguiente",
+  "暂无内容": "Sin contenido"
 }
