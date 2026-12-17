@@ -246,12 +246,8 @@ static partial class AfterBuildEvent {
                 fileList.Add(projectIcon);
             }
             //额外文件
-            if (projectName == "GetDspData") {
-                //Newtonsoft.Json.dll
-                string jsonDll = $@"{SolutionDir}\lib\Newtonsoft.Json.dll";
-                fileList.Add(jsonDll);
-            } else if (projectName == "FractionateEverything") {
-                fileList.Add(GetProjectOutputPath(projectName, BuildConfiguration, "FractionateEverything.Resources.dll"));
+            if (projectName == "FractionateEverything") {
+                fileList.Add(GetProjectOutputPath(projectName, BuildConfiguration, "FractionateEverything.Resource.dll"));
             }
             //打包
             if (!Directory.Exists(r2ModDir)) {

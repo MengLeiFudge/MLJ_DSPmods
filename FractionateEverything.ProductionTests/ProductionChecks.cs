@@ -252,6 +252,10 @@ internal static partial class Program {
             "俄语批量注册");
         Check(DspCore.Resources.TryTranslate("fixture", out string ru, "ruRU") && ru == "Тест", "俄语别名");
         Check(DspCore.Resources.TryTranslate("FE.Production.Food", out string food, "en-US") && food == "Food matrix", "参数翻译");
+        foreach (string lang in LocalizationTable.OfficialLanguages) {
+            Check(DspCore.Resources.TryTranslate("FE.ModTitle", out string title, lang) && !string.IsNullOrWhiteSpace(title), "8 语标题 " + lang);
+            Check(DspCore.Resources.TryTranslate("FE.Production.Food", out string localizedFood, lang) && !string.IsNullOrWhiteSpace(localizedFood), "8 语参数翻译 " + lang);
+        }
         var sync = Mod.GetType("FE.Compatibility.Nebula.DspCoreSync", true);
         sync.GetMethod("Register", Static).Invoke(null, null);
         foreach (string id in new[] { "civilization-state", "advanced-tower-state" }) {

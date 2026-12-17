@@ -63,9 +63,12 @@ internal static partial class Program {
             Path.Combine(AppContext.BaseDirectory, "MultiplayerChecks.cfg"), false) { SaveOnConfigSet = false });
         var visible = Options.Scope(Owner).GetAll().Where(o => o.ShowInSettingsPage).OrderBy(o => o.Order);
         Check(visible.Select(o => (o.Section, o.Key)).SequenceEqual(new[] {
+            ("Miscellaneous", "LeftClickTakeCount"), ("Miscellaneous", "RightClickTakeCount"),
+            ("Miscellaneous", "ExtractTarget"), ("Miscellaneous", "TakeItemPriority"),
+            ("Miscellaneous", "DownloadThreshold"), ("Miscellaneous", "UploadThreshold"),
             ("Miscellaneous", "EnableConfirmationDialog"), ("Miscellaneous", "PackageLogistic"),
             ("Item Interaction", "Show Not Stored Item"),
-        }), "原版模组设置仅显示三项共享偏好");
+        }), "原版模组设置显示全部九项共享偏好");
         var plugin = Empty<FE.FractionateEverything>();
         typeof(FE.FractionateEverything).GetMethod("RegisterMultiplayerSync", BindingFlags.NonPublic | BindingFlags.Instance)
             .Invoke(plugin, null);

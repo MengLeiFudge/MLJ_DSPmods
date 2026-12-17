@@ -30,4 +30,8 @@
             Inputs="$(ManagedDir)\Assembly-CSharp.dll;$(MSBuildProjectFullPath)" Outputs="$(GameLibrary)">
         <Exec Command="&quot;$(MSBuildProjectDirectory)\..\lib\BepInEx.AssemblyPublicizer.Cli.exe&quot; &quot;$(ManagedDir)\Assembly-CSharp.dll&quot; --target Fields -o &quot;$(GameLibrary)&quot;" />
     </Target>
+    <Target Name="CopyFeResourceAssembly" AfterTargets="Build">
+        <Copy SourceFiles="..\FractionateEverything\bin\$(Configuration)\FractionateEverything.Resource.dll"
+              DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true"/>
+    </Target>
 </Project>

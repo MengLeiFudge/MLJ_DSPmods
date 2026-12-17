@@ -73,9 +73,11 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler {
         InitLogger(Logger);
         var mod = DspCore.Bind(this);
         FeatureBootstrap.Mod = mod;
+        mod.SetDisplayName("FE.ModTitle");
         Achievements.BlockCompetitiveUpload(PluginInfo.PLUGIN_GUID);
 
-        LoadTranslationsFromJson();
+        var res = mod.LoadResourceAssembly(IconResources.AssemblyFileName);
+        LoadTranslationsFromJson(res);
 
         LoadConfig();
 
@@ -89,7 +91,7 @@ public class FractionateEverything : BaseUnityPlugin, DSPCore.ICoreSaveHandler {
 
         var executingAssembly = mod.Assembly;
         ModPath = mod.RootPath;
-        IconResources.Load(mod);
+        IconResources.Load(mod, res);
 
         NebulaMultiplayerModAPI.Compatible();
         RegisterMultiplayerSync();

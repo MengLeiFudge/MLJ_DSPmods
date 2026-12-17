@@ -378,10 +378,7 @@ static partial class AfterBuildEvent {
 
     private static void SyncGetDspDataToR2ForIconExport() {
         string sourceDll = GetProjectOutputPath("GetDspData", BuildConfiguration, "GetDspData.dll");
-        string sourceJsonDll = Path.Combine(SolutionFullDir, "lib", "Newtonsoft.Json.dll");
         CopyToR2RespectingOld(sourceDll, Path.Combine(R2PluginsDir, "MengLei-GetDspData", "GetDspData.dll"));
-        CopyToR2RespectingOld(sourceJsonDll, Path.Combine(R2PluginsDir, "MengLei-GetDspData", "Newtonsoft.Json.dll"),
-            false);
         Console.WriteLine("已同步图标导出用 GetDspData 到 R2");
     }
 

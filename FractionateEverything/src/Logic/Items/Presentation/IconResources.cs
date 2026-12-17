@@ -1,4 +1,5 @@
 ﻿using System.IO;
+using System.Reflection;
 using UnityEngine;
 
 namespace FE.Logic.Items.Presentation;
@@ -7,10 +8,11 @@ namespace FE.Logic.Items.Presentation;
 internal static class IconResources {
     private const string PathPrefix = "Assets/fe/";
     private const string ResourcePrefix = "FE.Icons.";
-    private const string AssemblyFileName = "FractionateEverything.Resources.dll";
+    internal const string AssemblyFileName = "FractionateEverything.Resource.dll";
 
-    internal static void Load(DSPCore.ModContext mod) {
-        var mount = mod.MountResourceAssembly(AssemblyFileName, ResourcePrefix, PathPrefix);
+    internal static void Load(DSPCore.ModContext mod, Assembly resourceAssembly = null) {
+        resourceAssembly ??= mod.LoadResourceAssembly(AssemblyFileName);
+        var mount = mod.MountResourceAssembly(resourceAssembly, ResourcePrefix, PathPrefix);
         if (mount.IconCount == 0) { throw new InvalidDataException($"FE 资源程序集没有图标：{mount.SourcePath}。"); }
         foreach (string path in mount.IconPaths) {
             Texture2D texture = Resources.Load<Texture2D>(path);

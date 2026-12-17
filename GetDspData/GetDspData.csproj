@@ -1,6 +1,8 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="..\DefaultPath.props" Condition="Exists('..\DefaultPath.props')"/>
     <PropertyGroup>
+        <DSPGameDir Condition="'$(DSPGameDir)' == ''">D:\Steam\steamapps\common\Dyson Sphere Program</DSPGameDir>
         <OutputType>Library</OutputType>
         <RootNamespace>GetDspData</RootNamespace>
         <AssemblyName>GetDspData</AssemblyName>
@@ -26,7 +28,8 @@
     </ItemGroup>
     <ItemGroup>
         <Reference Include="Newtonsoft.Json">
-            <HintPath>..\lib\Newtonsoft.Json.dll</HintPath>
+            <HintPath>$(DSPGameDir)\DSPGAME_Data\Managed\Newtonsoft.Json.dll</HintPath>
+            <Private>false</Private>
         </Reference>
     </ItemGroup>
 </Project>

@@ -33,8 +33,6 @@
         -->
         <PackageReference Include="DysonSphereProgram.GameLibs" Version="*-*"/>
         <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all"/>
-        <!-- 翻译表嵌入 DLL，资源名固定为 FE.Locale.translations.json -->
-        <EmbeddedResource Include="Locale\translations.json" LogicalName="FE.Locale.translations.json"/>
         <Reference Include="DSP_Battle">
             <HintPath>$(TheyComeFromVoidHintPath)</HintPath>
             <Private>false</Private>
@@ -51,7 +49,8 @@
                Text="未找到 ProjectGenesis 编译引用；请先运行 AfterBuildEvent.exe 6 生成 ExternalModReferences.generated.props，或检查 ProfileDir/R2CacheDir 与 HiddenCirno-GenesisBook。"/>
     </Target>
     <Target Name="CopyIconResources" AfterTargets="Build">
-        <Copy SourceFiles="..\FractionateEverything.Resources\bin\$(Configuration)\FractionateEverything.Resources.dll"
+        <Copy SourceFiles="..\FractionateEverything.Resources\bin\$(Configuration)\FractionateEverything.Resource.dll"
               DestinationFolder="$(TargetDir)" SkipUnchangedFiles="true"/>
+        <Delete Files="$(TargetDir)FractionateEverything.Resources.dll;$(TargetDir)Newtonsoft.Json.dll"/>
     </Target>
 </Project>

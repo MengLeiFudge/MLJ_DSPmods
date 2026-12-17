@@ -6,7 +6,7 @@
 
 - `ProtoID.cs`：原版与 FE Item/Recipe/Model/Tech 稳定 ID。
 - `PackageUtils.cs`：背包/亚空间访问共享 flag、翻译入口和增产点拆分 helper。
-- `I18NUtils.cs`：通过 `LoadEmbedded` 注册内嵌翻译表。
+- `I18NUtils.cs`：通过 `LoadEmbeddedByLanguage` 从 `FractionateEverything.Resource.dll` 加载 8 语翻译表。
 - `RichTextUtils.cs` / `FormatUtils.cs`：显示格式 helper。
 - `PatchImpl.cs`：Harmony patch 开关基础设施。
 - `LogUtils.cs`、`RandomUtils.cs`、`GridIndexUtils.cs`：日志、随机和坐标工具。

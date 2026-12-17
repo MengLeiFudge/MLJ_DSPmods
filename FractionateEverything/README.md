@@ -168,9 +168,9 @@ FE 3.x keeps top-level save version 10 and restores readable named blocks from e
 
 This private build requires the matching DSPCore plugin and preloader. See the manifest for other dependencies. Single-player requires no multiplayer components. For multiplayer, install Nebula, its dependencies and DSPCore.NebulaAdapter on the host and every client. Keep the matching .moddsv for legacy import and carry the .dspcore file alongside the game save after saving.
 
-手动安装或更新时，请将发布包内的 `FractionateEverything.dll` 和 `FractionateEverything.Resources.dll` 一起放入同一插件目录。后者提供图标，缺失时模组无法完整加载。旧 `fe` 图标包已不再使用。
+手动安装或更新时，请将发布包内的 `FractionateEverything.dll` 和 `FractionateEverything.Resource.dll` 一起放入同一插件目录。后者提供图标与多语言翻译，缺失时模组无法完整加载。旧 `fe` 图标包与 `FractionateEverything.Resources.dll` 已不再使用。
 
-For manual installation or updates, place both `FractionateEverything.dll` and `FractionateEverything.Resources.dll` from the release package in the same plugin directory. The resource DLL supplies the icons and is required. The old `fe` asset bundle is no longer used.
+For manual installation or updates, place both `FractionateEverything.dll` and `FractionateEverything.Resource.dll` from the release package in the same plugin directory. The resource DLL supplies the icons and localization tables and is required. The old `fe` asset bundle and `FractionateEverything.Resources.dll` are no longer used.
 
 与 DSPCalculator 一起使用时，计算器会跳过 FE 高级塔配方；普通配方照常计算，仅由高级塔生产的物品按外部输入处理。高级塔的实际产率请查看塔窗口。
 
