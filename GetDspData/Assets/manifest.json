@@ -6,6 +6,6 @@
     "description": "一个获取游戏数据的工具。",
     "dependencies": [
         "xiaoye97-BepInEx-5.4.17",
-        "DSPModding-DSPCore-0.1.0"
+        "DSPModding-DSPCore-0.2.0"
     ]
 }
