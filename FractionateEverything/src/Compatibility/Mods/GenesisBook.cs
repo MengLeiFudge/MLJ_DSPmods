@@ -4,7 +4,6 @@ using System.Reflection.Emit;
 using BepInEx.Bootstrap;
 using FE.Logic.Civilization;
 using HarmonyLib;
-using ProjectGenesis.Patches;
 
 namespace FE.Compatibility.Mods;
 
@@ -36,23 +35,30 @@ public static class GenesisBook {
         // tab化工 = TabSystem.GetTabId($"{GUID}:{GUID}Tab2");
         // tab防御 = TabSystem.GetTabId($"{GUID}:{GUID}Tab3");
         var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.GenesisBook");
-        harmony.PatchAll(typeof(GenesisBook));
+        const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+        MethodInfo target =
+            assembly.GetType("ProjectGenesis.Patches.FastStart")?.GetMethod("Apply", flags)
+            ?? assembly.GetType("ProjectGenesis.Patches.FastStartOptionPatches")?.GetMethod("SetForNewGame", flags);
+        if (target != null) {
+            harmony.Patch(target,
+                transpiler: new HarmonyMethod(typeof(GenesisBook), nameof(FastStart_Transpiler)));
+        } else {
+            CheckPlugins.LogWarning("GenesisBook fast-start target method not found; skipping FE tech guard.");
+        }
         CheckPlugins.LogInfo("GenesisBook Compat finish.");
     }
 
-    [HarmonyTranspiler]
-    [HarmonyPatch(typeof(FastStartOptionPatches), nameof(FastStartOptionPatches.SetForNewGame))]
-    private static IEnumerable<CodeInstruction> FastStartOptionPatches_SetForNewGame_Transpiler(
+    private static IEnumerable<CodeInstruction> FastStart_Transpiler(
         IEnumerable<CodeInstruction> instructions, ILGenerator generator) {
         // 创世之书只对非 FE 科技执行快速解锁；FE 发现科技由自身流程管理。
         var matcher = new CodeMatcher(instructions);
-        // 寻找: GameMain.data.history.TechUnlocked(proto.ID)
+        // 寻找: game.history.TechUnlocked(proto.ID) 或 GameMain.data.history.TechUnlocked(proto.ID)
         var dataField = AccessTools.Field(typeof(GameMain), nameof(GameMain.data));
         var historyField = AccessTools.Field(typeof(GameData), nameof(GameData.history));
         var idField = AccessTools.Field(typeof(Proto), nameof(Proto.ID));
         var techUnlockedMethod = AccessTools.Method(typeof(GameHistoryData), nameof(GameHistoryData.TechUnlocked), [typeof(int)]);
         matcher.MatchForward(false,
-            new CodeMatch(OpCodes.Ldsfld, dataField),
+            new CodeMatch(ci => ci.IsLdarg() || ci.LoadsField(dataField)),
             new CodeMatch(OpCodes.Ldfld, historyField),
             new CodeMatch(ci => ci.IsLdloc()),
             new CodeMatch(OpCodes.Ldfld, idField),
@@ -71,7 +77,7 @@ public static class GenesisBook {
             CheckPlugins.LogError("Failed to find Brtrue opcode");
             return instructions;
         }
-        // 在 GameMain.data.history.TechUnlocked 调用之前插入我们的检查，并保留原入口跳转标签。
+        // 在 history.TechUnlocked 调用之前插入我们的检查，并保留原入口跳转标签。
         List<Label> entryLabels = matcher.Labels;
         matcher.Labels = [];
         matcher.Insert(
