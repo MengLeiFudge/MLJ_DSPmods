@@ -8,6 +8,7 @@ using FE.Logic.Fractionation.Fractionators;
 using FE.Logic.Items;
 using FE.Logic.Station;
 using UnityEngine;
+using static FE.Utils.Utils;
 
 namespace FE.Lifecycle;
 
@@ -105,6 +106,8 @@ public static class FeatureBootstrap {
     public static void PreAddData(ProtoPhaseContext data) {
         Content = data;
         try {
+            FractionateEverything.tab分馏 = Mod
+                .RegisterTab("FE.Tab", "分馏页面", data.GetTech(T重氢分馏)?.IconPath ?? "").Value;
             RegisterContent();
         } finally {
             Content = null;

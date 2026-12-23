@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
-using BepInEx.Configuration;
+using DSPCore;
 
 namespace FE.Logic.Civilization;
 
@@ -10,7 +10,7 @@ namespace FE.Logic.Civilization;
 /// 保存本地完成过丰碑终局的世界身份，重复读档不会重复增加通关次数。
 /// </summary>
 public static class PermanentProfileStore {
-    private static ConfigEntry<string> completedWorlds;
+    private static OptionEntry<string> completedWorlds;
     private static GameDesc recordedWorld;
     private static readonly HashSet<string> CompletedWorldIds = new(StringComparer.Ordinal);
 
@@ -18,8 +18,8 @@ public static class PermanentProfileStore {
     public static int CompletionCount => CompletedWorldIds.Count;
 
     /// <summary>绑定完成世界账本；账本本身是通关次数的唯一真源。</summary>
-    public static void Bind(ConfigFile config) {
-        completedWorlds = config.Bind("Progression", "CompletedWorlds", "",
+    public static void Bind(ModContext mod) {
+        completedWorlds = mod.OptionsSection("Progression").BindString("CompletedWorlds", "",
             "完成丰碑终局的世界身份；每个世界只计一次，本次更新前的游玩标记不计入通关次数。");
         recordedWorld = null;
         CompletedWorldIds.Clear();
@@ -43,7 +43,7 @@ public static class PermanentProfileStore {
         if (CompletedWorldIds.Contains(worldId)) { recordedWorld = game; return false; }
         string value = string.Join(";", CompletedWorldIds.Append(worldId).OrderBy(id => id, StringComparer.Ordinal));
         completedWorlds.Value = value;
-        completedWorlds.ConfigFile.Save();
+        FractionateEverything.SaveConfig();
         CompletedWorldIds.Add(worldId);
         recordedWorld = game;
         CivilizationModule.QueueNotification("生命工业传承已记录".Translate());

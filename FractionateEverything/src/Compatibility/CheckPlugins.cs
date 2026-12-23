@@ -1,11 +1,9 @@
 ﻿using System.IO;
 using BepInEx;
 using BepInEx.Bootstrap;
-using BepInEx.Configuration;
 using BepInEx.Logging;
 using DSPCore;
 using FE.Compatibility.Mods;
-using HarmonyLib;
 using UnityEngine;
 using static FE.Utils.Utils;
 
@@ -43,7 +41,7 @@ public class CheckPlugins : BaseUnityPlugin {
     /// <summary>
     /// 是否在游戏加载时禁用提示信息。
     /// </summary>
-    public static ConfigEntry<bool> DisableMessageBox;
+    public static OptionEntry<bool> DisableMessageBox;
 
     #region 日志
 
@@ -64,11 +62,7 @@ public class CheckPlugins : BaseUnityPlugin {
 
 #if !FE_STANDALONE
         if (!Chainloader.PluginInfos.ContainsKey(TowerFactory.GUID)) {
-            new Harmony(GUID).Patch(
-                AccessTools.Method(typeof(VFPreload), nameof(VFPreload.InvokeOnLoadWorkEnded)),
-                null,
-                new(typeof(CheckPlugins), nameof(ShowMissingModMessage)) { priority = Priority.Last }
-            );
+            checkMod.DataPostLoad(_ => ShowMissingModMessage());
             return;
         }
 #endif
@@ -77,35 +71,27 @@ public class CheckPlugins : BaseUnityPlugin {
         var bepInExVersion = typeof(Chainloader).Assembly.GetName().Version;
         if (bepInExVersion.Major != 5 || bepInExVersion.Minor != 4 || bepInExVersion.Build != 17) {
             LogWarning($"BepInEx version mismatch! Expected: 5.4.17, Actual: {bepInExVersion}");
-            new Harmony(GUID + ".BepInExVersion").Patch(
-                AccessTools.Method(typeof(VFPreload), nameof(VFPreload.InvokeOnLoadWorkEnded)),
-                null,
-                new(typeof(CheckPlugins), nameof(ShowBepInExVersionWarning)) { priority = Priority.Last }
-            );
+            checkMod.DataPostLoad(_ => ShowBepInExVersionWarning(), o => o.After(PluginInfo.PLUGIN_GUID));
         }
 
-        Auxilaryfunction.Compatible();
+        Auxilaryfunction.Compatible(checkMod);
         BuildToolOpt.Compatible();
-        CheatEnabler.Compatible();
+        CheatEnabler.Compatible(checkMod);
         CustomCreateBirthStar.Compatible();
-        DeliverySlotsTweaks.Compatible();
-        DspCalculator.Compatible();
-        DspRecipeFinder.Compatible();
-        GenesisBook.Compatible();
-        MoreMegaStructure.Compatible();
-        Multfunction_mod.Compatible();
+        DeliverySlotsTweaks.Compatible(checkMod);
+        DspCalculator.Compatible(checkMod);
+        DspRecipeFinder.Compatible(checkMod);
+        GenesisBook.Compatible(checkMod);
+        MoreMegaStructure.Compatible(checkMod);
+        Multfunction_mod.Compatible(checkMod);
         OrbitalRing.Compatible();
-        PackageLogistic.Compatible();
+        PackageLogistic.Compatible(checkMod);
         SmelterMiner.Compatible();
-        TheyComeFromVoid.Compatible();
-        TowerFactory.Compatible();
+        TheyComeFromVoid.Compatible(checkMod);
+        TowerFactory.Compatible(checkMod);
         UxAssist.Compatible();
 
-        new Harmony(GUID).Patch(
-            AccessTools.Method(typeof(VFPreload), nameof(VFPreload.InvokeOnLoadWorkEnded)),
-            null,
-            new(typeof(CheckPlugins), nameof(OnMainMenuOpen)) { priority = Priority.Last }
-        );
+        checkMod.DataPostLoad(_ => OnMainMenuOpen(), o => o.After(PluginInfo.PLUGIN_GUID));
     }
 
 #if !FE_STANDALONE

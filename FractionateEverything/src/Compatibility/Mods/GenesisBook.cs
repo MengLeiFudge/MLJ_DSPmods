@@ -2,6 +2,7 @@
 using System.Reflection;
 using System.Reflection.Emit;
 using BepInEx.Bootstrap;
+using DSPCore;
 using FE.Logic.Civilization;
 using HarmonyLib;
 
@@ -26,26 +27,26 @@ public static class GenesisBook {
 
     #endregion
 
-    public static void Compatible() {
-        Enable = Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo);
-        if (!Enable || pluginInfo == null) {
-            return;
-        }
-        assembly = pluginInfo.Instance.GetType().Assembly;
-        // tab化工 = TabSystem.GetTabId($"{GUID}:{GUID}Tab2");
-        // tab防御 = TabSystem.GetTabId($"{GUID}:{GUID}Tab3");
-        var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.GenesisBook");
-        const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
-        MethodInfo target =
-            assembly.GetType("ProjectGenesis.Patches.FastStart")?.GetMethod("Apply", flags)
-            ?? assembly.GetType("ProjectGenesis.Patches.FastStartOptionPatches")?.GetMethod("SetForNewGame", flags);
-        if (target != null) {
-            harmony.Patch(target,
-                transpiler: new HarmonyMethod(typeof(GenesisBook), nameof(FastStart_Transpiler)));
-        } else {
-            CheckPlugins.LogWarning("GenesisBook fast-start target method not found; skipping FE tech guard.");
-        }
-        CheckPlugins.LogInfo("GenesisBook Compat finish.");
+    public static void Compatible(ModContext mod) {
+        mod.Patch("compat.genesisbook", () => {
+            if (!Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo) || pluginInfo == null) {
+                return;
+            }
+            Enable = true;
+            assembly = pluginInfo.Instance.GetType().Assembly;
+            var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.GenesisBook");
+            const BindingFlags flags = BindingFlags.Static | BindingFlags.NonPublic | BindingFlags.Public;
+            MethodInfo target =
+                assembly.GetType("ProjectGenesis.Patches.FastStart")?.GetMethod("Apply", flags)
+                ?? assembly.GetType("ProjectGenesis.Patches.FastStartOptionPatches")?.GetMethod("SetForNewGame", flags);
+            if (target != null) {
+                harmony.Patch(target,
+                    transpiler: new HarmonyMethod(typeof(GenesisBook), nameof(FastStart_Transpiler)));
+            } else {
+                CheckPlugins.LogWarning("GenesisBook fast-start target method not found; skipping FE tech guard.");
+            }
+            CheckPlugins.LogInfo("GenesisBook Compat finish.");
+        }, o => o.RequirePlugin(GUID));
     }
 
     private static IEnumerable<CodeInstruction> FastStart_Transpiler(

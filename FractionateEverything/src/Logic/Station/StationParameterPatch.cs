@@ -1,20 +1,29 @@
 ﻿using System;
-using System.Collections.Generic;
+using DSPCore;
 using HarmonyLib;
 
 namespace FE.Logic.Station;
 
 /// <summary>
-/// 通过 vanilla 建筑参数通道保存物流交互站的 FE 槽位模式。
-/// 覆盖蓝图、Q 键复制建造和复制/粘贴设置，旧 2048 长度参数自然兼容。
+/// 通过 DSPCore 蓝图参数块保存物流交互站的 FE 槽位模式，覆盖蓝图、Q 键复制建造、复制/粘贴设置与预建筑落地。
 /// </summary>
 public static partial class StationManager {
-    private const int StationBaseParameterLength = 2048;
-    private const int InteractionStationParamMagic = 0x46455354;
+    private const string InteractionStationBlueprintBlockId = "fe.interaction-station";
     private const int InteractionStationParamVersion = 1;
-    private const int InteractionStationParamHeaderLength = 3;
+    private const int InteractionStationParamHeaderLength = 2;
     private const int InteractionStationParamValuesPerSlot = 2;
     private const int InteractionStationParamMaxSlotCount = 32;
+
+    /// <summary>向 DSPCore 注册物流交互站蓝图参数块。</summary>
+    internal static void RegisterBlueprints(ModContext mod) {
+        mod.RegisterBlueprint(InteractionStationBlueprintBlockId,
+            CopyInteractionStationParams,
+            ApplyInteractionStationParams,
+            options => {
+                options.CanPaste = CanPasteInteractionStationParams;
+                options.ApplyPrebuild = ApplyInteractionStationParams;
+            });
+    }
 
     private static bool IsInteractionStation(PlanetFactory factory, int entityId, out StationComponent station) {
         station = null;
@@ -39,168 +48,49 @@ public static partial class StationManager {
                && IsInteractionStation(factory.entityPool[entityId].protoId);
     }
 
-    private static int[] AppendInteractionStationParams(PlanetFactory factory, int[] parameters, StationComponent station) {
-        int[] baseParameters = TrimInteractionStationParams(parameters);
-        if (station?.storage == null) {
-            return baseParameters;
+    private static int[] CopyInteractionStationParams(PlanetFactory factory, int objectId) {
+        if (objectId <= 0 || !IsInteractionStation(factory, objectId, out StationComponent station) || station.storage == null) {
+            return null;
         }
 
-        int planetId = factory?.planetId ?? 0;
+        int planetId = factory.planetId;
         int slotCount = Math.Min(station.storage.Length, InteractionStationParamMaxSlotCount);
-        int extensionLength = InteractionStationParamHeaderLength + slotCount * 2;
-        int[] result = new int[Math.Max(StationBaseParameterLength, baseParameters.Length) + extensionLength];
-        Array.Copy(baseParameters, result, Math.Min(baseParameters.Length, result.Length));
-
-        int tailIndex = Math.Max(StationBaseParameterLength, baseParameters.Length);
-        result[tailIndex] = InteractionStationParamMagic;
-        result[tailIndex + 1] = InteractionStationParamVersion;
-        result[tailIndex + 2] = slotCount;
+        int[] data = new int[InteractionStationParamHeaderLength + slotCount * InteractionStationParamValuesPerSlot];
+        data[0] = InteractionStationParamVersion;
+        data[1] = slotCount;
         for (int i = 0; i < slotCount; i++) {
             TryGetSlotModes(planetId, station.entityId, i, out int transferMode, out int capacityMode);
-            result[tailIndex + InteractionStationParamHeaderLength + i * InteractionStationParamValuesPerSlot] =
-                transferMode;
-            result[tailIndex + InteractionStationParamHeaderLength + i * InteractionStationParamValuesPerSlot + 1] =
-                capacityMode;
+            int offset = InteractionStationParamHeaderLength + i * InteractionStationParamValuesPerSlot;
+            data[offset] = transferMode;
+            data[offset + 1] = capacityMode;
         }
-        return result;
+        return data;
     }
 
-    private static int[] TrimInteractionStationParams(int[] parameters) {
-        if (!TryGetInteractionStationParamOffset(parameters, out int offset, out _)) {
-            return parameters ?? [];
-        }
-
-        int[] result = new int[offset];
-        Array.Copy(parameters, result, offset);
-        return result;
-    }
-
-    private static bool TryGetInteractionStationParamOffset(int[] parameters, out int offset, out int slotCount) {
-        offset = 0;
-        slotCount = 0;
-        if (parameters == null || parameters.Length < StationBaseParameterLength + InteractionStationParamHeaderLength) {
+    private static bool IsValidInteractionStationParams(int[] data) {
+        if (data == null || data.Length < InteractionStationParamHeaderLength
+            || data[0] != InteractionStationParamVersion) {
             return false;
         }
-
-        for (int i = StationBaseParameterLength;
-             i <= parameters.Length - InteractionStationParamHeaderLength;
-             i++) {
-            if (parameters[i] != InteractionStationParamMagic
-                || parameters[i + 1] != InteractionStationParamVersion) {
-                continue;
-            }
-
-            int candidateSlotCount = parameters[i + 2];
-            if (candidateSlotCount < 0 || candidateSlotCount > InteractionStationParamMaxSlotCount) {
-                continue;
-            }
-
-            int expectedLength =
-                i + InteractionStationParamHeaderLength + candidateSlotCount * InteractionStationParamValuesPerSlot;
-            if (expectedLength > parameters.Length) {
-                continue;
-            }
-
-            offset = i;
-            slotCount = candidateSlotCount;
-            return true;
-        }
-        return false;
+        int slotCount = data[1];
+        return slotCount >= 0
+               && slotCount <= InteractionStationParamMaxSlotCount
+               && data.Length == InteractionStationParamHeaderLength + slotCount * InteractionStationParamValuesPerSlot;
     }
 
-    private static void ApplyInteractionStationParams(PlanetFactory factory, int entityId, int[] parameters) {
+    private static bool CanPasteInteractionStationParams(PlanetFactory factory, int entityId, int[] data) =>
+        IsInteractionStation(factory, entityId, out _) && IsValidInteractionStationParams(data);
+
+    private static void ApplyInteractionStationParams(PlanetFactory factory, int entityId, int[] data) {
         if (!IsInteractionStation(factory, entityId, out StationComponent station)
-            || !TryGetInteractionStationParamOffset(parameters, out int offset, out int slotCount)) {
+            || !IsValidInteractionStationParams(data)) {
             return;
         }
 
-        int maxSlotCount = Math.Min(slotCount, station.storage?.Length ?? 0);
+        int maxSlotCount = Math.Min(data[1], station.storage?.Length ?? 0);
         for (int i = 0; i < maxSlotCount; i++) {
-            int valueIndex = offset + InteractionStationParamHeaderLength + i * InteractionStationParamValuesPerSlot;
-            SetSlotModes(factory.planetId, station.entityId, i, parameters[valueIndex], parameters[valueIndex + 1]);
-        }
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(BuildingParameters), nameof(BuildingParameters.CopyFromFactoryObject))]
-    public static void BuildingParameters_CopyFromFactoryObject_StationParams_Postfix(ref BuildingParameters __instance,
-        int objectId, PlanetFactory factory, bool __result) {
-        if (!__result || objectId <= 0 || !IsInteractionStation(factory, objectId, out StationComponent station)) {
-            return;
-        }
-        __instance.parameters = AppendInteractionStationParams(factory, __instance.parameters, station);
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(BlueprintUtils), nameof(BlueprintUtils.GenerateBlueprintData))]
-    public static void BlueprintUtils_GenerateBlueprintData_StationParams_Postfix(BlueprintData _blueprintData,
-        PlanetData _planet, int[] _objIds, int _objCount) {
-        if (_blueprintData?.buildings == null || _planet?.factory == null || _objIds == null) {
-            return;
-        }
-
-        int count = Math.Min(_objCount, Math.Min(_objIds.Length, _blueprintData.buildings.Length));
-        for (int i = 0; i < count; i++) {
-            if (!IsInteractionStation(_planet.factory, _objIds[i], out StationComponent station)) {
-                continue;
-            }
-
-            BlueprintBuilding building = _blueprintData.buildings[i];
-            if (building == null) {
-                continue;
-            }
-            building.parameters = AppendInteractionStationParams(_planet.factory, building.parameters, station);
-        }
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(BuildingParameters), nameof(BuildingParameters.GenerateBuildPreviews))]
-    public static void BuildingParameters_GenerateBuildPreviews_StationParams_Postfix(List<BuildPreview> bplist) {
-        if (BuildingParameters.template.type != BuildingType.Station
-            || bplist == null
-            || bplist.Count == 0
-            || !TryGetInteractionStationParamOffset(BuildingParameters.template.parameters, out _, out _)) {
-            return;
-        }
-
-        foreach (BuildPreview buildPreview in bplist) {
-            if (buildPreview?.desc != null && buildPreview.desc.isStation) {
-                buildPreview.parameters = BuildingParameters.template.parameters;
-                buildPreview.paramCount = buildPreview.parameters.Length;
-                return;
-            }
-        }
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(BuildingParameters), nameof(BuildingParameters.ApplyPrebuildParametersToEntity))]
-    public static void BuildingParameters_ApplyPrebuildParametersToEntity_StationParams_Postfix(int entityId,
-        int[] parameters, PlanetFactory factory) {
-        ApplyInteractionStationParams(factory, entityId, parameters);
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(BuildingParameters), nameof(BuildingParameters.PasteToFactoryObject))]
-    public static void BuildingParameters_PasteToFactoryObject_StationParams_Postfix(BuildingParameters __instance,
-        int objectId, PlanetFactory factory, bool __result) {
-        if (__result && objectId > 0) {
-            ApplyInteractionStationParams(factory, objectId, __instance.parameters);
-        }
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(BuildTool_BlueprintPaste), nameof(BuildTool_BlueprintPaste.PasteForceDown))]
-    public static void BuildTool_BlueprintPaste_PasteForceDown_StationParams_Postfix(
-        BuildTool_BlueprintPaste __instance) {
-        if (__instance?.factory == null || __instance.bpPool == null) {
-            return;
-        }
-
-        for (int i = 0; i < __instance.bpCursor; i++) {
-            BuildPreview buildPreview = __instance.bpPool[i];
-            if (buildPreview?.coverObjId > 0) {
-                ApplyInteractionStationParams(__instance.factory, buildPreview.coverObjId, buildPreview.parameters);
-            }
+            int offset = InteractionStationParamHeaderLength + i * InteractionStationParamValuesPerSlot;
+            SetSlotModes(factory.planetId, station.entityId, i, data[offset], data[offset + 1]);
         }
     }
 

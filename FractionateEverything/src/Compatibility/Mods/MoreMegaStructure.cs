@@ -48,62 +48,64 @@ public static class MoreMegaStructure {
 
     private const BindingFlags StaticAny = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
 
-    public static void Compatible() {
-        Enable = Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo);
-        if (!Enable || pluginInfo == null) {
-            return;
-        }
-        assembly = pluginInfo.Instance.GetType().Assembly;
-        mmsType = assembly.GetType("MoreMegaStructure.MoreMegaStructure");
-        if (mmsType == null) {
-            CheckPlugins.LogWarning("MoreMegaStructure type not found; skipping soft UI integration.");
-            return;
-        }
+    public static void Compatible(ModContext mod) {
+        mod.Patch("compat.moremegastructure", () => {
+            if (!Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo) || pluginInfo == null) {
+                return;
+            }
+            Enable = true;
+            assembly = pluginInfo.Instance.GetType().Assembly;
+            mmsType = assembly.GetType("MoreMegaStructure.MoreMegaStructure");
+            if (mmsType == null) {
+                CheckPlugins.LogWarning("MoreMegaStructure type not found; skipping soft UI integration.");
+                return;
+            }
 
-        // 先用静默 Reflection 检测旧版数组字段，避免在新版 DSPCore 巨构上触发 HarmonyX MissingField 警告。
-        starMegaTypeField = mmsType.GetField("StarMegaStructureType", StaticAny);
-        if (starMegaTypeField == null) {
-            usesDspCoreMegaStructures = true;
-            CheckPlugins.LogInfo("MoreMegaStructure Compat finish (DSPCore.MegaStructures mode).");
-            return;
-        }
+            // 先用静默 Reflection 检测旧版数组字段，避免在新版 DSPCore 巨构上触发 HarmonyX MissingField 警告。
+            starMegaTypeField = mmsType.GetField("StarMegaStructureType", StaticAny);
+            if (starMegaTypeField == null) {
+                usesDspCoreMegaStructures = true;
+                CheckPlugins.LogInfo("MoreMegaStructure Compat finish (DSPCore.MegaStructures mode).");
+                return;
+            }
 
-        uiReceiverType = assembly.GetType("MoreMegaStructure.UIReceiverPatchers");
-        curStarField = mmsType.GetField("curStar", StaticAny);
-        setMegaGroupField = mmsType.GetField("setMegaGroupObj", StaticAny);
-        set2DysonButtonObjField = mmsType.GetField("set2DysonButtonObj", StaticAny);
-        set2DysonButtonTextField = mmsType.GetField("set2DysonButtonTextTrans", StaticAny);
-        set2StarCannonButtonObjField = mmsType.GetField("set2StarCannonButtonObj", StaticAny);
-        rightBarObjField = mmsType.GetField("rightBarObj", StaticAny);
-        rightDysonTitleField = mmsType.GetField("RightDysonTitle", StaticAny);
-        normalTextColorField = mmsType.GetField("normalTextColor", StaticAny);
-        currentTextColorField = mmsType.GetField("currentTextColor", StaticAny);
-        disableTextColorField = mmsType.GetField("disableTextColor", StaticAny);
-        onMegaTypeChangedMethod = mmsType.GetMethod("OnMegaTypeChanged", StaticAny);
-        refreshUILabelsMethod = mmsType.GetMethod("RefreshUILabels", StaticAny, null, [typeof(StarData), typeof(bool)], null);
+            uiReceiverType = assembly.GetType("MoreMegaStructure.UIReceiverPatchers");
+            curStarField = mmsType.GetField("curStar", StaticAny);
+            setMegaGroupField = mmsType.GetField("setMegaGroupObj", StaticAny);
+            set2DysonButtonObjField = mmsType.GetField("set2DysonButtonObj", StaticAny);
+            set2DysonButtonTextField = mmsType.GetField("set2DysonButtonTextTrans", StaticAny);
+            set2StarCannonButtonObjField = mmsType.GetField("set2StarCannonButtonObj", StaticAny);
+            rightBarObjField = mmsType.GetField("rightBarObj", StaticAny);
+            rightDysonTitleField = mmsType.GetField("RightDysonTitle", StaticAny);
+            normalTextColorField = mmsType.GetField("normalTextColor", StaticAny);
+            currentTextColorField = mmsType.GetField("currentTextColor", StaticAny);
+            disableTextColorField = mmsType.GetField("disableTextColor", StaticAny);
+            onMegaTypeChangedMethod = mmsType.GetMethod("OnMegaTypeChanged", StaticAny);
+            refreshUILabelsMethod = mmsType.GetMethod("RefreshUILabels", StaticAny, null, [typeof(StarData), typeof(bool)], null);
 
-        if (uiReceiverType != null) {
-            oriMode1ButtonObjField = uiReceiverType.GetField("oriMode1ButtonObj", StaticAny);
-            oriMode2ButtonObjField = uiReceiverType.GetField("oriMode2ButtonObj", StaticAny);
-            applyAllObj0Field = uiReceiverType.GetField("applyAllObj0", StaticAny);
-            productSetParentObjField = uiReceiverType.GetField("productSetParentObj", StaticAny);
-        }
+            if (uiReceiverType != null) {
+                oriMode1ButtonObjField = uiReceiverType.GetField("oriMode1ButtonObj", StaticAny);
+                oriMode2ButtonObjField = uiReceiverType.GetField("oriMode2ButtonObj", StaticAny);
+                applyAllObj0Field = uiReceiverType.GetField("applyAllObj0", StaticAny);
+                productSetParentObjField = uiReceiverType.GetField("productSetParentObj", StaticAny);
+            }
 
-        var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.MoreMegaStructure");
-        MethodInfo initMegaUi = mmsType.GetMethod("InitMegaSetUI", StaticAny);
-        if (initMegaUi != null) {
-            harmony.Patch(initMegaUi, postfix: new HarmonyMethod(typeof(MoreMegaStructure), nameof(InitMegaSetUI_Postfix)));
-        }
-        if (refreshUILabelsMethod != null) {
-            harmony.Patch(refreshUILabelsMethod, postfix: new HarmonyMethod(typeof(MoreMegaStructure), nameof(RefreshUILabels_Postfix)));
-        }
-        MethodInfo setMega = mmsType.GetMethod("SetMegaStructure", StaticAny, null, [typeof(int)], null);
-        if (setMega != null) {
-            harmony.Patch(setMega,
-                prefix: new HarmonyMethod(typeof(MoreMegaStructure), nameof(SetMegaStructure_Prefix)),
-                postfix: new HarmonyMethod(typeof(MoreMegaStructure), nameof(SetMegaStructure_Postfix)));
-        }
-        CheckPlugins.LogInfo("MoreMegaStructure Compat finish.");
+            var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.MoreMegaStructure");
+            MethodInfo initMegaUi = mmsType.GetMethod("InitMegaSetUI", StaticAny);
+            if (initMegaUi != null) {
+                harmony.Patch(initMegaUi, postfix: new HarmonyMethod(typeof(MoreMegaStructure), nameof(InitMegaSetUI_Postfix)));
+            }
+            if (refreshUILabelsMethod != null) {
+                harmony.Patch(refreshUILabelsMethod, postfix: new HarmonyMethod(typeof(MoreMegaStructure), nameof(RefreshUILabels_Postfix)));
+            }
+            MethodInfo setMega = mmsType.GetMethod("SetMegaStructure", StaticAny, null, [typeof(int)], null);
+            if (setMega != null) {
+                harmony.Patch(setMega,
+                    prefix: new HarmonyMethod(typeof(MoreMegaStructure), nameof(SetMegaStructure_Prefix)),
+                    postfix: new HarmonyMethod(typeof(MoreMegaStructure), nameof(SetMegaStructure_Postfix)));
+            }
+            CheckPlugins.LogInfo("MoreMegaStructure Compat finish.");
+        }, o => o.RequirePlugin(GUID));
     }
 
     internal static void RegisterDspCoreHooks(ModContext mod) {

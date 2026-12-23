@@ -1,5 +1,6 @@
 ﻿using System.Reflection;
 using BepInEx.Bootstrap;
+using DSPCore;
 using FE.Logic.Fractionation.Fractionators;
 using HarmonyLib;
 
@@ -13,25 +14,27 @@ public static class TowerFactory {
     public static bool Enable;
 
     /// <summary>通过反射安装兼容补丁，依赖缺失时由启动检测处理。</summary>
-    public static void Compatible() {
-        Enable = Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo);
-        if (!Enable || pluginInfo == null) { return; }
-        System.Type production = pluginInfo.Instance.GetType().Assembly.GetType("TowerFactory.StationProductionPatch");
-        MethodInfo match = AccessTools.Method(production, "MatchFractionatorPlan",
-            [typeof(StationStore[]), typeof(string).MakeByRefType()]);
-        MethodInfo suggest = AccessTools.Method(production, "SuggestIngredients",
-            [typeof(StationComponent), typeof(string).MakeByRefType()]);
-        MethodInfo canMake = AccessTools.Method(production, "ProductionBuildingCanMakeProduct",
-            [typeof(int), typeof(int)]);
-        if (match == null || suggest == null || canMake == null) {
-            CheckPlugins.LogWarning($"TowerFactory {pluginInfo.Metadata.Version}：兼容入口缺失，FE 分馏塔隔离补丁未安装。");
-            return;
-        }
-        var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.TowerFactory");
-        harmony.Patch(match, prefix: new(typeof(TowerFactory), nameof(MatchFractionatorPlan_Prefix)));
-        harmony.Patch(suggest, prefix: new(typeof(TowerFactory), nameof(SuggestIngredients_Prefix)));
-        harmony.Patch(canMake, prefix: new(typeof(TowerFactory), nameof(ProductionBuildingCanMakeProduct_Prefix)));
-        CheckPlugins.LogInfo("TowerFactory 兼容已启用。");
+    public static void Compatible(ModContext mod) {
+        mod.Patch("compat.towerfactory", () => {
+            if (!Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo) || pluginInfo == null) { return; }
+            Enable = true;
+            System.Type production = pluginInfo.Instance.GetType().Assembly.GetType("TowerFactory.StationProductionPatch");
+            MethodInfo match = AccessTools.Method(production, "MatchFractionatorPlan",
+                [typeof(StationStore[]), typeof(string).MakeByRefType()]);
+            MethodInfo suggest = AccessTools.Method(production, "SuggestIngredients",
+                [typeof(StationComponent), typeof(string).MakeByRefType()]);
+            MethodInfo canMake = AccessTools.Method(production, "ProductionBuildingCanMakeProduct",
+                [typeof(int), typeof(int)]);
+            if (match == null || suggest == null || canMake == null) {
+                CheckPlugins.LogWarning($"TowerFactory {pluginInfo.Metadata.Version}：兼容入口缺失，FE 分馏塔隔离补丁未安装。");
+                return;
+            }
+            var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.TowerFactory");
+            harmony.Patch(match, prefix: new(typeof(TowerFactory), nameof(MatchFractionatorPlan_Prefix)));
+            harmony.Patch(suggest, prefix: new(typeof(TowerFactory), nameof(SuggestIngredients_Prefix)));
+            harmony.Patch(canMake, prefix: new(typeof(TowerFactory), nameof(ProductionBuildingCanMakeProduct_Prefix)));
+            CheckPlugins.LogInfo("TowerFactory 兼容已启用。");
+        }, o => o.RequirePlugin(GUID));
     }
 
     /// <summary>识别塔厂第一格中的机器；交互站自身类型不影响塔厂使用。</summary>

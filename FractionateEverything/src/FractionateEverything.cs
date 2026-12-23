@@ -11,7 +11,9 @@ using FE.Compatibility.Mods;
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
 using FE.Logic.Enhancements.VanillaRecipes;
+using FE.Logic.Fractionation.Fractionators;
 using FE.Logic.Items.Presentation;
+using FE.Logic.Station;
 using FE.UI.MainPanel;
 using HarmonyLib;
 using static FE.Utils.Utils;
@@ -31,10 +33,6 @@ public class FractionateEverything : BaseUnityPlugin {
     #region 字段
 
     /// <summary>
-    /// 原版分馏科技图标，主要用于标签页。暂时无图标的新增科技也可以临时使用它作为图标路径。
-    /// </summary>
-    public const string Tech1134IconPath = "Icons/Tech/1134";
-    /// <summary>
     /// 指示分馏标签是第几页。新增物品的GridIndex需要根据页面来确定。
     /// </summary>
     public static int tab分馏;
@@ -48,13 +46,13 @@ public class FractionateEverything : BaseUnityPlugin {
     private static ConfigFile configFile;
     private IDisposable productionRegistration;
 
-    public void LoadConfig() {
+    public void LoadConfig(ModContext mod) {
         configFile = Config;
-        PermanentProfileStore.Bind(Config);
-        MetadataExtraction.Bind(Config);
-        FE.Logic.Civilization.Monument.MonumentCatalog.Bind(Config);
+        PermanentProfileStore.Bind(mod);
+        MetadataExtraction.Bind(mod);
+        FE.Logic.Civilization.Monument.MonumentCatalog.Bind(mod);
 
-        CheckPlugins.DisableMessageBox = Config.Bind("other", "DisableMessageBox", false,
+        CheckPlugins.DisableMessageBox = mod.OptionsSection("other").BindBool("DisableMessageBox", false,
             "Don't show messagebox when FractionateEverything loaded.");
         MainWindow.LoadConfig(Config);
 
@@ -77,9 +75,8 @@ public class FractionateEverything : BaseUnityPlugin {
         mod.SetCompetitiveUploadBlocked(true);
 
         LoadTranslationsFromJson(mod);
-        LoadConfig();
+        LoadConfig(mod);
 
-        tab分馏 = mod.RegisterTab("FE.Tab", "分馏页面", Tech1134IconPath).Value;
         mod.Save(Export, Import, options => {
             options.IntoOtherSave = IntoOtherSave;
             options.LegacyDspModSaveImport = new DspModSaveImport(Import) {
@@ -87,6 +84,8 @@ public class FractionateEverything : BaseUnityPlugin {
                 MaxBlockBytes = 64L * 1024 * 1024,
             };
         });
+        StationManager.RegisterBlueprints(mod);
+        AdvancedRecipeSelectionSync.RegisterBlueprints(mod);
 
         var executingAssembly = mod.Assembly;
         ModPath = mod.RootPath;
@@ -99,21 +98,8 @@ public class FractionateEverything : BaseUnityPlugin {
         mod.Data(FeatureBootstrap.PreAddData);
         mod.DataFinalFixes(FE.Logic.Civilization.Monument.MonumentCatalog.RegisterSails);
 
-        harmony.PatchAll(typeof(FE.Compatibility.LegacySave.LegacyProtoMigration));
-        string CheckPluginsNamespace = typeof(CheckPlugins).Namespace;
-        foreach (Type type in executingAssembly.GetTypes()) {
-            // Compatibility 内的类由自己 patch；PatchImpl 子类由自身 Enable 生命周期管理，避免双重打补丁。
-            if (!type.IsClass
-                || type.Namespace == null
-                || (CheckPluginsNamespace != null && type.Namespace.StartsWith(CheckPluginsNamespace))
-                || IsPatchImplSubclass(type)
-                || Attribute.IsDefined(type, typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), false)) {
-                continue;
-            }
-            if (HasHarmonyPatchAttribute(type)) {
-                harmony.PatchAll(type);
-            }
-        }
+        mod.Patch("fe.core", () => ApplyCorePatches(executingAssembly),
+            o => o.Description = "FractionateEverything 核心运行与界面补丁");
         // 在 DSPCore 及兼容模组完成原型修改后，读取最终科技成本与配方基线。
         mod.DataPostLoad(_ => FeatureBootstrap.FinalAction(),
             o => o.After(OrbitalRing.GUID, MoreMegaStructure.GUID,
@@ -122,6 +108,24 @@ public class FractionateEverything : BaseUnityPlugin {
         MainWindow.Init(mod);
         productionRegistration = Logic.Fractionation.FractionationProduction.Register(mod);
         Config.SettingChanged += OnSettingChanged;
+    }
+
+    private static void ApplyCorePatches(Assembly executingAssembly) {
+        harmony.PatchAll(typeof(FE.Compatibility.LegacySave.LegacyProtoMigration));
+        string checkPluginsNamespace = typeof(CheckPlugins).Namespace;
+        foreach (Type type in executingAssembly.GetTypes()) {
+            // Compatibility 内的类由自己 patch；PatchImpl 子类由自身 Enable 生命周期管理，避免双重打补丁。
+            if (!type.IsClass
+                || type.Namespace == null
+                || (checkPluginsNamespace != null && type.Namespace.StartsWith(checkPluginsNamespace))
+                || IsPatchImplSubclass(type)
+                || Attribute.IsDefined(type, typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), false)) {
+                continue;
+            }
+            if (HasHarmonyPatchAttribute(type)) {
+                harmony.PatchAll(type);
+            }
+        }
     }
 
     private static bool IsPatchImplSubclass(Type type) {

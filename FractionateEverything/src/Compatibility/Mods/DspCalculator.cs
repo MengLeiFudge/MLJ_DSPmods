@@ -3,6 +3,7 @@ using System.Reflection;
 using System.Reflection.Emit;
 
 using BepInEx.Bootstrap;
+using DSPCore;
 using HarmonyLib;
 
 using FE.Logic.Fractionation.Recipes;
@@ -15,16 +16,18 @@ public static class DspCalculator {
     public const string GUID = "com.GniMaerd.DSPCalculator";
 
     /// <summary>仅在安装计算器时查找其初始化入口，不引入计算器程序集的编译依赖。</summary>
-    public static void Compatible() {
-        if (!Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo)) { return; }
-        System.Type database = pluginInfo.Instance.GetType().Assembly.GetType("DSPCalculator.Logic.CalcDB");
-        MethodInfo init = AccessTools.Method(database, "TryInit", System.Type.EmptyTypes);
-        if (init == null || !init.IsStatic || init.ReturnType != typeof(void)) {
-            CheckPlugins.LogWarning($"DSPCalculator {pluginInfo.Metadata.Version}：未找到配方初始化入口，高级塔配方过滤未安装。");
-            return;
-        }
-        var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.DSPCalculator");
-        harmony.Patch(init, transpiler: new(typeof(DspCalculator), nameof(CalcDB_TryInit_Transpiler)));
+    public static void Compatible(ModContext mod) {
+        mod.Patch("compat.dspcalculator", () => {
+            if (!Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo) || pluginInfo == null) { return; }
+            System.Type database = pluginInfo.Instance.GetType().Assembly.GetType("DSPCalculator.Logic.CalcDB");
+            MethodInfo init = AccessTools.Method(database, "TryInit", System.Type.EmptyTypes);
+            if (init == null || !init.IsStatic || init.ReturnType != typeof(void)) {
+                CheckPlugins.LogWarning($"DSPCalculator {pluginInfo.Metadata.Version}：未找到配方初始化入口，高级塔配方过滤未安装。");
+                return;
+            }
+            var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.DSPCalculator");
+            harmony.Patch(init, transpiler: new(typeof(DspCalculator), nameof(CalcDB_TryInit_Transpiler)));
+        }, o => o.RequirePlugin(GUID));
     }
 
     /// <summary>在计算器创建配方和产物索引之前过滤展示原型，复用其空配方分支；不修改全局配方表。</summary>

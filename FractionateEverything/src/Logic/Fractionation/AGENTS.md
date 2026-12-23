@@ -12,10 +12,9 @@ Fractionation/
 │   ├── FractionatorRuntime.cs       # 基础塔单输入、输出、正面上传与共享参数
 │   ├── VanillaFractionatorOutput.cs # 原版塔流动物和产物补放
 │   ├── FractionatorOutputState.cs   # 基础塔扩展缓存、存档与拆除清理
-│   ├── FractionatorBlueprintParameters.cs # 共用蓝图状态块读写
 │   ├── AdvancedFractionatorRuntime.cs # 多输入/输出、食物、营养、耐久、状态
 │   ├── AdvancedFractionatorPersistence.cs # 高级塔存档及全量/增量快照
-│   ├── AdvancedRecipeSelectionSync.cs # 复制粘贴、蓝图和联机配方 ID
+│   ├── AdvancedRecipeSelectionSync.cs # 复制粘贴、DSPCore 蓝图参数块和联机配方 ID
 │   ├── LivingTowerPatches.cs        # 拆除/损毁、维修和运行接线
 │   ├── FractionatorManager.cs       # 原型入口与 Building 存档聚合
 │   └── Presentation/                # 原版分馏窗口与 brief info

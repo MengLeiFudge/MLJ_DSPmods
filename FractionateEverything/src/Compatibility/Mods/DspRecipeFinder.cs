@@ -1,6 +1,7 @@
 ﻿using System.Reflection;
 
 using BepInEx.Bootstrap;
+using DSPCore;
 using HarmonyLib;
 using UnityEngine;
 
@@ -14,18 +15,20 @@ public static class DspRecipeFinder {
     public const string GUID = "Appun.DSP.plugin.RecipeFinder";
 
     /// <summary>在 RecipeFinder 的替代提示入口安装兼容补丁，不引入其程序集的编译依赖。</summary>
-    public static void Compatible() {
-        if (!Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo)) { return; }
-        MethodInfo prefix = AccessTools.Method(pluginInfo.Instance.GetType(), "UIItemTip_SetTip_Prefix",
-            [typeof(UIItemTip), typeof(int), typeof(int), typeof(Vector2), typeof(Transform),
-                typeof(int), typeof(int), typeof(UIButton.ItemTipType), typeof(bool), typeof(bool), typeof(bool), typeof(bool)]);
-        if (prefix == null || !prefix.IsStatic || prefix.ReturnType != typeof(bool)) {
-            CheckPlugins.LogWarning($"DSPRecipeFinder {pluginInfo.Metadata.Version}：未找到兼容的物品提示入口，高级配方提示兼容未安装；请提供该版本和日志。");
-            return;
-        }
-        var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.DSPRecipeFinder");
-        harmony.Patch(prefix, prefix: new(typeof(DspRecipeFinder), nameof(RecipeFinderTooltip_Prefix)));
-        CheckPlugins.LogInfo("DSPRecipeFinder：已启用高级配方提示兼容。");
+    public static void Compatible(ModContext mod) {
+        mod.Patch("compat.dsprecipefinder", () => {
+            if (!Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo) || pluginInfo == null) { return; }
+            MethodInfo prefix = AccessTools.Method(pluginInfo.Instance.GetType(), "UIItemTip_SetTip_Prefix",
+                [typeof(UIItemTip), typeof(int), typeof(int), typeof(Vector2), typeof(Transform),
+                    typeof(int), typeof(int), typeof(UIButton.ItemTipType), typeof(bool), typeof(bool), typeof(bool), typeof(bool)]);
+            if (prefix == null || !prefix.IsStatic || prefix.ReturnType != typeof(bool)) {
+                CheckPlugins.LogWarning($"DSPRecipeFinder {pluginInfo.Metadata.Version}：未找到兼容的物品提示入口，高级配方提示兼容未安装；请提供该版本和日志。");
+                return;
+            }
+            var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.DSPRecipeFinder");
+            harmony.Patch(prefix, prefix: new(typeof(DspRecipeFinder), nameof(RecipeFinderTooltip_Prefix)));
+            CheckPlugins.LogInfo("DSPRecipeFinder：已启用高级配方提示兼容。");
+        }, o => o.RequirePlugin(GUID));
     }
 
     /// <summary>仅绕过高级配方的替代提示，让外层 UIItemTip.SetTip 继续执行原版布局及 FE 补丁。</summary>

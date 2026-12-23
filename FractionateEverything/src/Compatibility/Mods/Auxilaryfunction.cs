@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Collections.Generic;
 using BepInEx.Bootstrap;
+using DSPCore;
 using HarmonyLib;
 using UnityEngine;
 
@@ -14,14 +15,16 @@ public static class Auxilaryfunction {
     public static bool Enable;
     private static readonly HashSet<int> warnedModelIds = [];
 
-    public static void Compatible() {
-        Enable = Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo);
-        if (!Enable || pluginInfo == null) {
-            return;
-        }
-        var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.Auxilaryfunction");
-        harmony.PatchAll(typeof(Auxilaryfunction));
-        CheckPlugins.LogInfo("Auxilaryfunction Compat finish.");
+    public static void Compatible(ModContext mod) {
+        mod.Patch("compat.auxilaryfunction", () => {
+            if (!Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo) || pluginInfo == null) {
+                return;
+            }
+            Enable = true;
+            var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.Auxilaryfunction");
+            harmony.PatchAll(typeof(Auxilaryfunction));
+            CheckPlugins.LogInfo("Auxilaryfunction Compat finish.");
+        }, o => o.RequirePlugin(GUID));
     }
 
     /// <summary>

@@ -2,7 +2,7 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using BepInEx.Configuration;
+using DSPCore;
 using FE.Compatibility.Nebula;
 using FE.Logic.DataCenter;
 using FE.Logic.Items;
@@ -15,7 +15,7 @@ public static class MetadataExtraction {
     private static readonly Dictionary<int, long> Spent = [];
     private static readonly HashSet<string> Committed = [];
     private static readonly Dictionary<int, long> Peaks = [];
-    private static ConfigEntry<double> crossWorldScale;
+    private static OptionEntry<double> crossWorldScale;
     private static double externalMultiplier = 1;
     private static bool dirty;
     /// <summary>峰值身份沿用原版元数据六种矩阵，不把新增食物矩阵误当成原版生产指标。</summary>
@@ -28,9 +28,9 @@ public static class MetadataExtraction {
     private static double otherWorldProduction;
 
     /// <summary>跨星图宇宙矩阵峰值的线性尺度；只影响已建成丰碑的额外加速。</summary>
-    public static void Bind(ConfigFile config) => crossWorldScale = config.Bind("Monument", "CrossWorldMetadataScale", 1000000d,
-        new ConfigDescription("Other star charts' universe-matrix production peak per additional monument multiplier.",
-            new AcceptableValueRange<double>(1d, 1e15d)));
+    public static void Bind(ModContext mod) => crossWorldScale = mod.OptionsSection("Monument")
+        .BindDoubleRange("CrossWorldMetadataScale", 1000000d, (1d, 1e15d),
+            "Other star charts' universe-matrix production peak per additional monument multiplier.");
 
     /// <summary>声明由领域事务提供的真实来源，不虚构普通制造配方。</summary>
     public static void RegisterSources() {

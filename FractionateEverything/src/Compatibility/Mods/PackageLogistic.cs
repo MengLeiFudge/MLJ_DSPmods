@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Reflection;
 using BepInEx.Bootstrap;
+using DSPCore;
 using FE.Logic.DataCenter;
 using FE.Compatibility.Nebula;
 using FE.Configuration;
@@ -16,17 +17,19 @@ public static class PackageLogistic {
     public static bool Enable;
     public static Assembly assembly;
 
-    public static void Compatible() {
-        Enable = Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo);
-        if (!Enable || pluginInfo == null) {
-            return;
-        }
-        assembly = pluginInfo.Instance.GetType().Assembly;
-        var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.PackageLogistic");
-        if (!PatchMethods(harmony)) {
-            return;
-        }
-        CheckPlugins.LogInfo("PackageLogistic Compat finish.");
+    public static void Compatible(ModContext mod) {
+        mod.Patch("compat.packagelogistic", () => {
+            if (!Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo) || pluginInfo == null) {
+                return;
+            }
+            Enable = true;
+            assembly = pluginInfo.Instance.GetType().Assembly;
+            var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.PackageLogistic");
+            if (!PatchMethods(harmony)) {
+                return;
+            }
+            CheckPlugins.LogInfo("PackageLogistic Compat finish.");
+        }, o => o.RequirePlugin(GUID));
     }
 
     private static bool PatchMethods(Harmony harmony) {

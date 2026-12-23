@@ -4,7 +4,6 @@ using System.Linq;
 using System.IO;
 using System.Security.Cryptography;
 using System.Text;
-using BepInEx.Configuration;
 using BepInEx.Bootstrap;
 using DSPCore;
 using FE.Compatibility.Mods;
@@ -20,12 +19,12 @@ namespace FE.Logic.Civilization.Monument;
 
 /// <summary>按矩阵来源注册独立弹药；身份表保存到FE配置，增删矩阵不会重排已有弹药。</summary>
 internal static class MonumentCatalog {
-    private static ConfigEntry<string> identityConfig;
+    private static OptionEntry<string> identityConfig;
     private static readonly Dictionary<int, int> SailSources = [];
     private static readonly List<WorldviewRecipe> Recipes = [];
     private static readonly Dictionary<int, int> RecipeSources = [];
     internal static IReadOnlyList<int> MatrixIds => SailSources.Values.OrderBy(id => id).ToArray();
-    internal static void Bind(ConfigFile config) => identityConfig = config.Bind("Monument", "SailIdentities", "",
+    internal static void Bind(ModContext mod) => identityConfig = mod.OptionsSection("Monument").BindString("SailIdentities", "",
         "Stable source-matrix:item identities. Keep this mapping with saves; multiplayer peers must use the same mapping.");
 
     /// <summary>固定物品随预注册添加，来源帆等最终外部矩阵进入LDB后再添加。</summary>
@@ -108,7 +107,7 @@ internal static class MonumentCatalog {
             column++;
         }
         identityConfig.Value = string.Join(";", saved.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key}:{pair.Value}"));
-        identityConfig.ConfigFile.Save();
+        FractionateEverything.SaveConfig();
         cachedIdentityHash = null;
         var rocketRecipe = new WorldviewRecipe("monument-rocket", 399999, "FE.Monument.Rocket",
             ERecipe.AdvancedConversion, WorldviewRecipeKind.Monument, 0.08f,

@@ -5,6 +5,7 @@ using System.Reflection;
 using System.Reflection.Emit;
 using BepInEx.Bootstrap;
 using DSP_Battle;
+using DSPCore;
 using FE.Logic.DataCenter;
 using FE.Logic.DataCenter.Patches;
 using HarmonyLib;
@@ -48,18 +49,20 @@ public static class TheyComeFromVoid {
         return recorder != null && GetInstanceIntFieldValue(eventProtoIdField, recorder) > 0;
     }
 
-    public static void Compatible() {
-        Enable = Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo);
-        if (!Enable || pluginInfo == null) {
-            return;
-        }
-        assembly = pluginInfo.Instance.GetType().Assembly;
-        var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.TheyComeFromVoid");
-        harmony.PatchAll(typeof(TheyComeFromVoid));
-        //Compatible必定执行，所以此方法中不能出现深空的类，否则会报错
-        CacheApiMembers();
-        PatchMethods(harmony);
-        CheckPlugins.LogInfo("TheyComeFromVoid Compat finish.");
+    public static void Compatible(ModContext mod) {
+        mod.Patch("compat.theycomefromvoid", () => {
+            if (!Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo) || pluginInfo == null) {
+                return;
+            }
+            Enable = true;
+            assembly = pluginInfo.Instance.GetType().Assembly;
+            var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.TheyComeFromVoid");
+            harmony.PatchAll(typeof(TheyComeFromVoid));
+            //Compatible必定执行，所以此方法中不能出现深空的类，否则会报错
+            CacheApiMembers();
+            PatchMethods(harmony);
+            CheckPlugins.LogInfo("TheyComeFromVoid Compat finish.");
+        }, o => o.RequirePlugin(GUID));
     }
 
     private static void CacheApiMembers() {

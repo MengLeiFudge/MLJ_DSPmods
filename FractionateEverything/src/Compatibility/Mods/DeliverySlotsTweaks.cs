@@ -2,6 +2,7 @@
 using System.Reflection;
 using BepInEx.Bootstrap;
 using BepInEx.Configuration;
+using DSPCore;
 using HarmonyLib;
 
 namespace FE.Compatibility.Mods;
@@ -19,23 +20,21 @@ public static class DeliverySlotsTweaks {
     public static ConfigEntry<bool> UseLogisticSlotsEntry;
     public static bool UseLogisticSlots => UseLogisticSlotsEntry?.Value == true;
 
-    public static void Compatible() {
-        Enable = Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo);
-        if (!Enable || pluginInfo == null) {
-            return;
-        }
-        assembly = pluginInfo.Instance.GetType().Assembly;
-        var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.DeliverySlotsTweaks");
-        harmony.PatchAll(typeof(DeliverySlotsTweaks));
-        CheckPlugins.LogInfo("DeliverySlotsTweaks Compat finish.");
+    public static void Compatible(ModContext mod) {
+        mod.Patch("compat.deliveryslotstweaks", () => {
+            if (!Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo) || pluginInfo == null) {
+                return;
+            }
+            Enable = true;
+            assembly = pluginInfo.Instance.GetType().Assembly;
+            mod.DataPostLoad(_ => AfterCoreDataLoaded());
+            CheckPlugins.LogInfo("DeliverySlotsTweaks Compat finish.");
+        }, o => o.RequirePlugin(GUID));
     }
 
-    private static bool _finished = false;
+    private static bool _finished;
 
     /// <summary>读取兼容设置，并在外部模组完成初始化后接管整理时的物品转移。</summary>
-    [HarmonyPostfix]
-    [HarmonyAfter(DSPCore.DSPCorePlugin.PluginGuid)]
-    [HarmonyPatch(typeof(VFPreload), nameof(VFPreload.InvokeOnLoadWorkEnded))]
     private static void AfterCoreDataLoaded() {
         if (_finished) return;
         try {

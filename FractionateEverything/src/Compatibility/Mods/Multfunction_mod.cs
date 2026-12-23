@@ -2,6 +2,7 @@
 using System.Reflection;
 using BepInEx.Bootstrap;
 using BepInEx.Configuration;
+using DSPCore;
 using HarmonyLib;
 
 namespace FE.Compatibility.Mods;
@@ -17,22 +18,20 @@ public static class Multfunction_mod {
     public static ConfigEntry<bool> ArchitectModeEnabledEntry;
     public static bool ArchitectMode => ArchitectModeEnabledEntry?.Value == true;
 
-    public static void Compatible() {
-        Enable = Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo);
-        if (!Enable || pluginInfo == null) {
-            return;
-        }
-        assembly = pluginInfo.Instance.GetType().Assembly;
-        var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.Multfunction_mod");
-        harmony.PatchAll(typeof(Multfunction_mod));
-        CheckPlugins.LogInfo("Multfunction_mod Compat finish.");
+    public static void Compatible(ModContext mod) {
+        mod.Patch("compat.multfunction", () => {
+            if (!Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo) || pluginInfo == null) {
+                return;
+            }
+            Enable = true;
+            assembly = pluginInfo.Instance.GetType().Assembly;
+            mod.DataPostLoad(_ => AfterCoreDataLoaded());
+            CheckPlugins.LogInfo("Multfunction_mod Compat finish.");
+        }, o => o.RequirePlugin(GUID));
     }
 
-    private static bool _finished = false;
+    private static bool _finished;
 
-    [HarmonyPostfix]
-    [HarmonyAfter(DSPCore.DSPCorePlugin.PluginGuid)]
-    [HarmonyPatch(typeof(VFPreload), nameof(VFPreload.InvokeOnLoadWorkEnded))]
     private static void AfterCoreDataLoaded() {
         if (_finished) return;
         try {
