@@ -4,11 +4,7 @@ using System.IO;
 using System.Reflection;
 using BepInEx;
 using BepInEx.Configuration;
-using BuildBarTool;
-using CommonAPI;
-using CommonAPI.Systems;
-using CommonAPI.Systems.ModLocalization;
-using crecheng.DSPModSave;
+using DSPCore;
 using FE.Lifecycle;
 using FE.Compatibility;
 using FE.Compatibility.Mods;
@@ -16,12 +12,8 @@ using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
 using FE.Logic.Enhancements.VanillaRecipes;
 using FE.Logic.Items.Presentation;
-using FE.UI.Foundation.Window;
 using FE.UI.MainPanel;
 using HarmonyLib;
-using NebulaAPI;
-using NebulaAPI.Interfaces;
-using xiaoye97;
 using static FE.Utils.Utils;
 
 namespace FE;
@@ -30,17 +22,12 @@ namespace FE;
 /// FE 模组入口插件。
 /// </summary>
 [BepInPlugin(PluginInfo.PLUGIN_GUID, PluginInfo.PLUGIN_NAME, PluginInfo.PLUGIN_VERSION)]
-[BepInDependency(LDBToolPlugin.MODGUID)]
-[BepInDependency(DSPModSavePlugin.MODGUID)]
-[BepInDependency(CommonAPIPlugin.GUID)]
-[BepInDependency(BuildBarToolPlugin.GUID)]
-[BepInDependency(NebulaModAPI.API_GUID)]
+[BepInDependency(DSPCorePlugin.PluginGuid)]
 [BepInDependency(CheckPlugins.GUID)]
+#if !FE_STANDALONE
 [BepInDependency(TowerFactory.GUID)]
-[BepInDependency(AchievementsEnabler.GUID)]
-[CommonAPISubmoduleDependency(nameof(CustomKeyBindSystem), nameof(ProtoRegistry), nameof(TabSystem),
-    nameof(LocalizationModule), nameof(PickerExtensionsSystem))]
-public class FractionateEverything : BaseUnityPlugin, IModCanSave, IMultiplayerModWithSettings {
+#endif
+public class FractionateEverything : BaseUnityPlugin {
     #region 字段
 
     /// <summary>
@@ -59,6 +46,7 @@ public class FractionateEverything : BaseUnityPlugin, IModCanSave, IMultiplayerM
     #region 配置
 
     private static ConfigFile configFile;
+    private IDisposable productionRegistration;
 
     public void LoadConfig() {
         configFile = Config;
@@ -82,67 +70,58 @@ public class FractionateEverything : BaseUnityPlugin, IModCanSave, IMultiplayerM
     #endregion
 
     public void Awake() {
-        using (ProtoRegistry.StartModLoad(PluginInfo.PLUGIN_GUID)) {
-            InitLogger(Logger);
+        InitLogger(Logger);
+        var mod = DspCore.Bind(this);
+        FeatureBootstrap.Mod = mod;
+        mod.SetDisplayName("FE.ModTitle");
+        mod.SetCompetitiveUploadBlocked(true);
 
-            LoadTranslationsFromJson();
+        LoadTranslationsFromJson(mod);
+        LoadConfig();
 
-            LoadConfig();
+        tab分馏 = mod.RegisterTab("FE.Tab", "分馏页面", Tech1134IconPath).Value;
+        mod.Save(Export, Import, options => {
+            options.IntoOtherSave = IntoOtherSave;
+            options.LegacyDspModSaveImport = new DspModSaveImport(Import) {
+                BeforeGameImport = FE.Compatibility.LegacySave.LegacyProtoMigration.InspectLegacyBlock,
+                MaxBlockBytes = 64L * 1024 * 1024,
+            };
+        });
 
-            tab分馏 = TabSystem.RegisterTab($"{PluginInfo.PLUGIN_GUID}:{PluginInfo.PLUGIN_GUID}Tab",
-                new("分馏页面".Translate(), Tech1134IconPath));
+        var executingAssembly = mod.Assembly;
+        ModPath = mod.RootPath;
+        IconResources.Load(mod);
 
-            var executingAssembly = Assembly.GetExecutingAssembly();
-            ModPath = Path.GetDirectoryName(executingAssembly.Location);
-            IconResources.Load(ModPath);
+        NebulaMultiplayerModAPI.Compatible(mod);
+        RegisterMultiplayerSync(mod);
+        MoreMegaStructure.RegisterDspCoreHooks(mod);
 
-            NebulaModAPI.RegisterPackets(executingAssembly);
+        mod.Data(FeatureBootstrap.PreAddData);
+        mod.DataFinalFixes(FE.Logic.Civilization.Monument.MonumentCatalog.RegisterSails);
 
-            //加载顺序：
-            //LDBTool.PreAddDataAction
-            //VFPreload
-            //  模型预加载
-            //  物品预加载
-            //  配方预加载
-            //  科技预加载
-            //  物品初始化
-            //  模型初始化
-            //  配方初始化
-            //  RaycastLogic.LoadStatic
-            //  第二阶段科技预加载
-            //LDBTool.PostAddDataAction
-
-            LDBTool.PreAddDataAction += FeatureBootstrap.PreAddData;
-            LDBTool.PostAddDataAction += FeatureBootstrap.PostAddData;
-
-            harmony.PatchAll(typeof(FE.Compatibility.LegacySave.LegacyProtoMigration));
-            string CheckPluginsNamespace = typeof(CheckPlugins).Namespace;
-            foreach (Type type in executingAssembly.GetTypes()) {
-                // Compatibility 内的类由自己 patch；PatchImpl 子类由自身 Enable 生命周期管理，避免双重打补丁。
-                if (!type.IsClass
-                    || type.Namespace == null
-                    || (CheckPluginsNamespace != null && type.Namespace.StartsWith(CheckPluginsNamespace))
-                    || IsPatchImplSubclass(type)
-                    || Attribute.IsDefined(type, typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), false)) {
-                    continue;
-                }
-                if (HasHarmonyPatchAttribute(type)) {
-                    harmony.PatchAll(type);
-                }
+        harmony.PatchAll(typeof(FE.Compatibility.LegacySave.LegacyProtoMigration));
+        string CheckPluginsNamespace = typeof(CheckPlugins).Namespace;
+        foreach (Type type in executingAssembly.GetTypes()) {
+            // Compatibility 内的类由自己 patch；PatchImpl 子类由自身 Enable 生命周期管理，避免双重打补丁。
+            if (!type.IsClass
+                || type.Namespace == null
+                || (CheckPluginsNamespace != null && type.Namespace.StartsWith(CheckPluginsNamespace))
+                || IsPatchImplSubclass(type)
+                || Attribute.IsDefined(type, typeof(System.Runtime.CompilerServices.CompilerGeneratedAttribute), false)) {
+                continue;
             }
-            // 在LDBTool及兼容模组完成原型修改后，读取最终科技成本与配方基线。
-            harmony.Patch(
-                AccessTools.Method(typeof(VFPreload), nameof(VFPreload.InvokeOnLoadWorkEnded)),
-                null,
-                new(typeof(FeatureBootstrap), nameof(FeatureBootstrap.FinalAction)) {
-                    after = [LDBToolPlugin.MODGUID, "org.ProfessorCat305.OrbitalRing",
-                        "Gnimaerd.DSP.plugin.MoreMegaStructure",
-                        "ProjectOrbitalRing.Compatibility.Gnimaerd.DSP.plugin.MoreMegaStructure"],
-                    priority = Priority.Last
-                }
-            );
-            MainWindow.Init();
+            if (HasHarmonyPatchAttribute(type)) {
+                harmony.PatchAll(type);
+            }
         }
+        // 在 DSPCore 及兼容模组完成原型修改后，读取最终科技成本与配方基线。
+        mod.DataPostLoad(_ => FeatureBootstrap.FinalAction(),
+            o => o.After(OrbitalRing.GUID, MoreMegaStructure.GUID,
+                "ProjectOrbitalRing.Compatibility.Gnimaerd.DSP.plugin.MoreMegaStructure"));
+        Logic.DataCenter.Patches.ItemCountRedirectPatch.RegisterInventoryDisplay(mod);
+        MainWindow.Init(mod);
+        productionRegistration = Logic.Fractionation.FractionationProduction.Register(mod);
+        Config.SettingChanged += OnSettingChanged;
     }
 
     private static bool IsPatchImplSubclass(Type type) {
@@ -167,13 +146,17 @@ public class FractionateEverything : BaseUnityPlugin, IModCanSave, IMultiplayerM
         return false;
     }
 
-    private void Start() {
-        MyWindowManager.InitBaseObjects();
-        MyWindowManager.Enable(true);
-    }
+    private static void OnSettingChanged(object sender, SettingChangedEventArgs args) =>
+        FeatureBootstrap.NotifyProductionChanged();
 
     private void OnDestroy() {
-        MyWindowManager.Enable(false);
+        Config.SettingChanged -= OnSettingChanged;
+        productionRegistration?.Dispose();
+        productionRegistration = null;
+        NebulaMultiplayerModAPI.Unsubscribe();
+        MoreMegaStructure.UnregisterDspCoreHooks();
+        FeatureBootstrap.Mod?.UnregisterInventoryDisplay();
+        MainWindow.Shutdown();
     }
 
     private void Update() {
@@ -205,6 +188,7 @@ public class FractionateEverything : BaseUnityPlugin, IModCanSave, IMultiplayerM
             FeatureSaveRegistry.Import(r);
         } finally {
             VanillaRecipeManager.EndImportSync();
+            FeatureBootstrap.NotifyProductionChanged();
         }
     }
 
@@ -220,7 +204,6 @@ public class FractionateEverything : BaseUnityPlugin, IModCanSave, IMultiplayerM
     /// 新建存档或载入没有 FE 数据的存档时执行。
     /// </summary>
     public void IntoOtherSave() {
-        // 联机时客户端会先执行Import（源于Nebula），再执行IntoOtherSave（源于DSPModSave），所以客户端需要跳过
         if (NebulaMultiplayerModAPI.IsClient) {
             return;
         }
@@ -228,11 +211,22 @@ public class FractionateEverything : BaseUnityPlugin, IModCanSave, IMultiplayerM
         ResearchManager.InitializeGeneration3StarterState();
     }
 
-    /// <inheritdoc />
-    public string Version => $"{PluginInfo.PLUGIN_VERSION}.{NebulaMultiplayerModAPI.ProtocolVersion}.{FE.Logic.Civilization.Monument.MonumentCatalog.IdentityHash}";
-
-    public bool CheckVersion(string hostVersion, string clientVersion) {
-        return hostVersion.Equals(clientVersion);
+    private void RegisterMultiplayerSync(ModContext mod) {
+        mod.RegisterModSync(PluginInfo.PLUGIN_VERSION, options => {
+            // 丰碑帆映射在原型加载完成后才确定，入房时校验协议和映射，磁盘存档保持原格式。
+            options.ExportJoinState = writer => {
+                writer.Write(NebulaMultiplayerModAPI.ProtocolVersion);
+                writer.Write(Logic.Civilization.Monument.MonumentCatalog.IdentityHash);
+                Export(writer);
+            };
+            options.ImportJoinState = reader => {
+                if (reader.ReadInt32() != NebulaMultiplayerModAPI.ProtocolVersion
+                    || reader.ReadString() != Logic.Civilization.Monument.MonumentCatalog.IdentityHash) {
+                    throw new InvalidDataException("万物分馏联机协议或丰碑帆映射与主机不一致。请核对模组版本和矩阵配置。");
+                }
+                Import(reader);
+            };
+        });
     }
 
     #endregion

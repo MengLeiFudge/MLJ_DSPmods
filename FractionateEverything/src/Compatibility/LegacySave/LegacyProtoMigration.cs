@@ -3,14 +3,13 @@ using System.Collections.Generic;
 using System.IO;
 using System.Reflection;
 using System.Reflection.Emit;
-using System.Text;
 using HarmonyLib;
 using static FE.Utils.Utils;
 
 namespace FE.Compatibility.LegacySave;
 
 /// <summary>
-/// 仅迁移 FE 2.2.10 仍有当前对应物的 Item/Model/Recipe 物理引用，并清理无对应旧 ID。
+/// 迁移 FE 2.2.10 的物理引用并清理无对应旧 ID，按建筑身份修正历史 3.0 的载具模型冲突。
 /// 不迁移 Tech、不读写 FE 自有 DataCenter/Recipe 状态。
 /// 退休实体/预建筑须等组件与全局系统导入完成后再 Remove*WithComponents；完整读档统一在 GameData.Import 后清理。
 /// </summary>
@@ -48,12 +47,12 @@ public static class LegacyProtoMigration {
     };
 
     private static readonly Dictionary<int, int> ModelIds = new() {
-        [601] = MFE高级交互塔, // 651
-        [602] = MFE基础矿物塔, // 653
-        [606] = MFE基础解析塔, // 652
-        [607] = MFE高级转化塔, // 654
-        [608] = MFE行星内物流交互站, // 661
-        [609] = MFE星际物流交互站, // 662
+        [601] = MFE高级交互塔,
+        [602] = MFE基础矿物塔,
+        [606] = MFE基础解析塔,
+        [607] = MFE高级转化塔,
+        [608] = MFE行星内物流交互站,
+        [609] = MFE星际物流交互站,
     };
 
     private static readonly Dictionary<int, int> RecipeIds = new() {
@@ -136,53 +135,9 @@ public static class LegacyProtoMigration {
 
     private static bool WasRetiredContent(int originalId, int mappedId) => originalId > 0 && mappedId == 0;
 
-    private static bool ReadLegacySaveGeneration(string saveName) {
-        string path = Path.Combine(GameConfig.gameSaveFolder, $"{saveName}.moddsv");
-        if (!File.Exists(path)) {
-            return false;
-        }
-        try {
-            using FileStream stream = new(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            using BinaryReader reader = new(stream);
-            if (reader.ReadChar() != 'M' || reader.ReadChar() != 'O' || reader.ReadChar() != 'D') {
-                return false;
-            }
-            reader.ReadInt32();
-            for (int i = 0; i < 5; i++) {
-                reader.ReadInt64();
-            }
-            int entryCount = reader.ReadInt32();
-            if (entryCount < 0 || entryCount > 10000) {
-                return false;
-            }
-            long feDataStart = -1;
-            for (int i = 0; i < entryCount; i++) {
-                string guid = reader.ReadString();
-                long dataStart = reader.ReadInt64();
-                reader.ReadInt64();
-                if (guid == PluginInfo.PLUGIN_GUID) {
-                    feDataStart = dataStart;
-                }
-            }
-            if (feDataStart < 0 || feDataStart > stream.Length - sizeof(int)) {
-                return false;
-            }
-            stream.Position = feDataStart;
-            return reader.ReadInt32() is 1 or 2;
-        } catch (Exception ex) when (ex is IOException or UnauthorizedAccessException
-            or FormatException or DecoderFallbackException or ArgumentException or NotSupportedException) {
-            LogWarning($"[LegacySave] 无法读取 {saveName}.moddsv 的 FE 版本，已禁用 2.2 物理转换：{ex.Message}");
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// 在原版 GameData 导入前识别 2.2 的格式1/2；其他版本交给 FE 标签化读取入口。
-    /// </summary>
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(GameSave), nameof(GameSave.LoadCurrentGame))]
-    public static void GameSave_LoadCurrentGame_Prefix(string saveName) {
-        migratePendingSave = ReadLegacySaveGeneration(saveName);
+    /// <summary>DSPCore 选中旧块后，在原版实体导入前识别 2.2 的格式 1 和 2。</summary>
+    internal static void InspectLegacyBlock(BinaryReader reader) {
+        migratePendingSave = reader.ReadInt32() is 1 or 2;
     }
 
     /// <summary>
@@ -389,9 +344,22 @@ public static class LegacyProtoMigration {
         __instance.recipeId = mappedRecipeId;
     }
 
+    // 旧 3.0 的模型号已被原版载具占用，只迁移与分馏建筑身份匹配的引用。
+    internal static short RemapBuildingModel(int item, short model) => (item, model) switch {
+        (IFE高级交互塔, 651) => MFE高级交互塔,
+        (IFE基础解析塔, 652) => MFE基础解析塔,
+        (IFE基础矿物塔, 653) => MFE基础矿物塔,
+        (IFE高级转化塔, 654) => MFE高级转化塔,
+        (IFE高级矿物塔, 655) => MFE高级矿物塔,
+        (IFE行星内物流交互站, 661) => MFE行星内物流交互站,
+        (IFE星际物流交互站, 662) => MFE星际物流交互站,
+        _ => model,
+    };
+
     [HarmonyPostfix]
     [HarmonyPatch(typeof(EntityData), nameof(EntityData.Import))]
     public static void EntityData_Import_Postfix(ref EntityData __instance) {
+        __instance.modelIndex = RemapBuildingModel(__instance.protoId, __instance.modelIndex);
         if (!ShouldMapImportedId) {
             return;
         }
@@ -416,6 +384,7 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(PrebuildData), nameof(PrebuildData.Import))]
     public static void PrebuildData_Import_Postfix(ref PrebuildData __instance) {
+        __instance.modelIndex = RemapBuildingModel(__instance.protoId, __instance.modelIndex);
         if (!ShouldMapImportedId) {
             return;
         }
@@ -441,6 +410,7 @@ public static class LegacyProtoMigration {
     [HarmonyPostfix]
     [HarmonyPatch(typeof(BlueprintBuilding), nameof(BlueprintBuilding.Import))]
     public static void BlueprintBuilding_Import_Postfix(BlueprintBuilding __instance) {
+        __instance.modelIndex = RemapBuildingModel(__instance.itemId, __instance.modelIndex);
         int originalItemId = __instance.itemId;
         int mappedItemId = MapItemId(originalItemId);
         if (WasRetiredContent(originalItemId, mappedItemId)) {

@@ -1,18 +1,21 @@
 ﻿using System;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using BepInEx.Configuration;
+using DSPCore;
 using FE.Compatibility.Nebula;
+using FE.Lifecycle;
 using UnityEngine;
-using static FE.Utils.Utils;
 
 namespace FE.Configuration;
 
 /// <summary>共享玩家偏好与物流阈值；业务和界面读取同一份配置，不依赖页面生命周期。</summary>
 public static class ModSettings {
     internal static readonly int[] ClickTakeCounts = [1, 3, 5, 10, 30, 50, 100];
-    internal static ConfigEntry<int> LeftClickTakeCountEntry;
-    internal static ConfigEntry<int> RightClickTakeCountEntry;
-    internal static ConfigEntry<int> ExtractTargetEntry;
+    internal static OptionEntry<string> LeftClickTakeCountEntry;
+    internal static OptionEntry<string> RightClickTakeCountEntry;
+    internal static OptionEntry<string> ExtractTargetEntry;
 
     private static readonly int[][] TakeItemPriorityArr = [
         [0, 1, 2],
@@ -22,62 +25,94 @@ public static class ModSettings {
         [2, 0, 1],
         [2, 1, 0],
     ];
-    internal static ConfigEntry<int> TakeItemPriorityEntry;
+    internal static OptionEntry<string> TakeItemPriorityEntry;
 
     internal const int ThresholdStepCount = 20;
+    private const float ThresholdStep = 1f / ThresholdStepCount;
     private const float DefaultDownloadThreshold = 0.2f;
     private const float DefaultUploadThreshold = 0.8f;
     private static bool updatingThresholds;
 
+    internal const string LeftClickTakeCountTitle = "左键单击时提取几组物品";
+    internal const string RightClickTakeCountTitle = "右键单击时提取几组物品";
+    internal const string ExtractTargetTitle = "物品提取目标";
+    internal const string TakeItemPriorityTitle = "物品消耗顺序";
+    internal const string TakeItemPriorityTooltip = "物品消耗顺序说明";
     internal const string DownloadThresholdTitle = "物流交互站开始下载阈值";
+    internal const string DownloadThresholdTooltip = "物流交互站开始下载阈值说明";
     internal const string UploadThresholdTitle = "物流交互站开始上传阈值";
-    internal static ConfigEntry<float> DownloadThresholdEntry;
-    internal static ConfigEntry<float> UploadThresholdEntry;
-    internal static ConfigEntry<bool> EnableConfirmationDialogEntry;
-    internal static ConfigEntry<bool> EnablePackageLogisticEntry;
-    public static int LeftClickTakeCount => ClickTakeCounts[Mathf.Clamp(LeftClickTakeCountEntry.Value, 0, ClickTakeCounts.Length - 1)];
-    public static int RightClickTakeCount => ClickTakeCounts[Mathf.Clamp(RightClickTakeCountEntry.Value, 0, ClickTakeCounts.Length - 1)];
-    public static bool ExtractToHand => ExtractTargetEntry.Value == 0;
-    public static int[] TakeItemPriority => TakeItemPriorityArr[Mathf.Clamp(TakeItemPriorityEntry.Value, 0, TakeItemPriorityArr.Length - 1)];
+    internal const string UploadThresholdTooltip = "物流交互站开始上传阈值说明";
+
+    // 保留原 cfg 的整数类型。下拉框用同一配置项的序列化索引，取物直接读取整数。
+    private static ConfigEntry<int> leftClickTakeCount, rightClickTakeCount, extractTarget, takeItemPriority;
+    internal static OptionEntry<float> DownloadThresholdEntry;
+    internal static OptionEntry<float> UploadThresholdEntry;
+    internal static OptionEntry<bool> EnableConfirmationDialogEntry;
+    internal static OptionEntry<bool> EnablePackageLogisticEntry;
+    internal static OptionEntry<bool> ShowNotStoredItemEntry;
+    internal static bool CanEditThresholds => !NebulaMultiplayerModAPI.IsMultiplayerActive;
+
+    public static int LeftClickTakeCount => ClickTakeCounts[Mathf.Clamp(leftClickTakeCount.Value, 0, ClickTakeCounts.Length - 1)];
+    public static int RightClickTakeCount => ClickTakeCounts[Mathf.Clamp(rightClickTakeCount.Value, 0, ClickTakeCounts.Length - 1)];
+    public static bool ExtractToHand => extractTarget.Value == 0;
+    public static int[] TakeItemPriority => TakeItemPriorityArr[Mathf.Clamp(takeItemPriority.Value, 0, TakeItemPriorityArr.Length - 1)];
     public static float DownloadThreshold => DownloadThresholdEntry.Value;
     public static float UploadThreshold => UploadThresholdEntry.Value;
     public static bool EnableConfirmationDialog => EnableConfirmationDialogEntry.Value;
     public static bool EnablePackageLogistic => EnablePackageLogisticEntry.Value;
 
-    /// <summary>绑定既有 Miscellaneous 配置键，并校正物流阈值。</summary>
+    /// <summary>绑定既有 Miscellaneous 配置键，并校正默认值与物流阈值；不重复暴露到 DSPCore 设置页。</summary>
     /// <param name="configFile">插件配置文件。</param>
     public static void LoadConfig(ConfigFile configFile) {
-        LeftClickTakeCountEntry = configFile.Bind("Miscellaneous", "LeftClickTakeCount", 0, "左键单击时提取几组物品");
-        if (LeftClickTakeCountEntry.Value < 0 || LeftClickTakeCountEntry.Value >= ClickTakeCounts.Length) {
-            LeftClickTakeCountEntry.Value = 0;
-        }
-        RightClickTakeCountEntry = configFile.Bind("Miscellaneous", "RightClickTakeCount", 3, "右键单击时提取几组物品");
-        if (RightClickTakeCountEntry.Value < 0 || RightClickTakeCountEntry.Value >= ClickTakeCounts.Length) {
-            RightClickTakeCountEntry.Value = 3;
-        }
-        ExtractTargetEntry = configFile.Bind("Miscellaneous", "ExtractTarget", 0, "物品提取目标");
-        if (ExtractTargetEntry.Value < 0 || ExtractTargetEntry.Value >= 2) {
-            ExtractTargetEntry.Value = 0;
-        }
-
-        TakeItemPriorityEntry = configFile.Bind("Miscellaneous", "TakeItemPriority", 1, "物品消耗顺序");
-        if (TakeItemPriorityEntry.Value < 0 || TakeItemPriorityEntry.Value >= TakeItemPriorityArr.Length) {
-            TakeItemPriorityEntry.Value = 1;
+        var mod = FeatureBootstrap.Mod;
+        var settings = mod.OptionsSection("Miscellaneous", "FE.ModTitle");
+        OptionEntry<string> Choice(string key, int initial, string label, int order, string[] labels,
+            out ConfigEntry<int> index, string tooltip = null) {
+            index = configFile.Bind(settings.SectionName, key, initial, label);
+            if ((uint)index.Value >= (uint)labels.Length) { index.Value = initial; }
+            var choices = labels.Select((text, i) => new OptionChoice(i.ToString(CultureInfo.InvariantCulture), text)).ToArray();
+            var entry = settings.BindChoice(key, initial.ToString(CultureInfo.InvariantCulture), choices, label)
+                .DisplayName(label)
+                .Order(order);
+            if (!string.IsNullOrEmpty(tooltip)) { entry.Tooltip(tooltip); }
+            return entry;
         }
 
-        DownloadThresholdEntry = configFile.Bind("Miscellaneous", "DownloadThreshold",
-            DefaultDownloadThreshold, DownloadThresholdTitle);
-        UploadThresholdEntry = configFile.Bind("Miscellaneous", "UploadThreshold",
-            DefaultUploadThreshold, UploadThresholdTitle);
+        var counts = ClickTakeCounts.Select(count => count.ToString(CultureInfo.InvariantCulture)).ToArray();
+        LeftClickTakeCountEntry = Choice("LeftClickTakeCount", 0, LeftClickTakeCountTitle, 1, counts, out leftClickTakeCount);
+        RightClickTakeCountEntry = Choice("RightClickTakeCount", 3, RightClickTakeCountTitle, 2, counts, out rightClickTakeCount);
+        ExtractTargetEntry = Choice("ExtractTarget", 0, ExtractTargetTitle, 3, ["提取到手上", "提取到背包"], out extractTarget);
+        TakeItemPriorityEntry = Choice("TakeItemPriority", 1, TakeItemPriorityTitle, 4, [
+            "背包 -> 物流背包 -> 分馏亚空间", "背包 -> 分馏亚空间 -> 物流背包",
+            "物流背包 -> 背包 -> 分馏亚空间", "物流背包 -> 分馏亚空间 -> 背包",
+            "分馏亚空间 -> 背包 -> 物流背包", "分馏亚空间 -> 物流背包 -> 背包",
+        ], out takeItemPriority, TakeItemPriorityTooltip);
+
+        OptionEntry<float> Threshold(string key, float initial, string title, string tooltip, int order) =>
+            settings.BindPercent(key, initial, title, ThresholdStep)
+                .DisplayName(title)
+                .Tooltip(tooltip)
+                .Order(order)
+                .EnabledWhen(() => CanEditThresholds);
+
+        DownloadThresholdEntry = Threshold("DownloadThreshold", DefaultDownloadThreshold,
+            DownloadThresholdTitle, DownloadThresholdTooltip, 5);
+        UploadThresholdEntry = Threshold("UploadThreshold", DefaultUploadThreshold,
+            UploadThresholdTitle, UploadThresholdTooltip, 6);
         ApplyThresholds(DownloadThreshold, UploadThreshold);
-        DownloadThresholdEntry.SettingChanged += (_, _) => ApplyThresholds(DownloadThreshold, UploadThreshold, keepDownload: true);
-        UploadThresholdEntry.SettingChanged += (_, _) => ApplyThresholds(DownloadThreshold, UploadThreshold);
+        DownloadThresholdEntry.OnChanged(_ => ApplyThresholds(DownloadThreshold, UploadThreshold, keepDownload: true));
+        UploadThresholdEntry.OnChanged(_ => ApplyThresholds(DownloadThreshold, UploadThreshold));
 
-        EnableConfirmationDialogEntry =
-            configFile.Bind("Miscellaneous", "EnableConfirmationDialog", true, "启用确认弹窗");
-
-        EnablePackageLogisticEntry =
-            configFile.Bind("Miscellaneous", "PackageLogistic", false, "PackageLogistic兼容亚空间");
+        EnableConfirmationDialogEntry = settings.BindBool("EnableConfirmationDialog", true, "启用确认弹窗")
+            .DisplayName("启用确认弹窗")
+            .Order(7);
+        EnablePackageLogisticEntry = settings.BindBool("PackageLogistic", false, "PackageLogistic兼容亚空间")
+            .DisplayName("PackageLogistic兼容亚空间")
+            .Order(8);
+        ShowNotStoredItemEntry = mod.OptionsSection("Item Interaction", "FE.ModTitle")
+            .BindBool("Show Not Stored Item", false, "是否显示未存储的物品。")
+            .DisplayName("显示未存储的物品")
+            .Order(9);
     }
 
     internal static int GetThresholdStep(float value) =>
