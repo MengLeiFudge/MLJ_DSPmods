@@ -3,15 +3,11 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using BepInEx.Configuration;
-using FE.Compatibility.Nebula;
+using DSPCore;
 using FE.Configuration;
-using FE.UI.Controls;
-using FE.UI.Foundation.Window;
-using FE.UI.Layout;
 using FE.UI.MainPanel.Theme;
 using UnityEngine;
-using UnityEngine.UI;
-using static FE.UI.Layout.GridDsl;
+using static DSPCore.GridDsl;
 using static FE.Configuration.ModSettings;
 
 namespace FE.UI.MainPanel.Setting;
@@ -22,23 +18,10 @@ namespace FE.UI.MainPanel.Setting;
 public static class Miscellaneous {
     private static RectTransform settingsTab;
 
-    private static string[] ClickTakeCountsStr = ClickTakeCounts.Select(count => count.ToString()).ToArray();
-    private static readonly string[] ExtractTargetStrs = ["提取到手上", "提取到背包"];
+    private static UiSlider DownloadThresholdSlider;
+    private static UiSlider UploadThresholdSlider;
 
-    private static readonly string[] TakeItemPriorityStrs = [
-        "背包 -> 物流背包 -> 分馏亚空间",
-        "背包 -> 分馏亚空间 -> 物流背包",
-        "物流背包 -> 背包 -> 分馏亚空间",
-        "物流背包 -> 分馏亚空间 -> 背包",
-        "分馏亚空间 -> 背包 -> 物流背包",
-        "分馏亚空间 -> 物流背包 -> 背包",
-    ];
-
-    private static MySlider DownloadThresholdSlider;
-    private static MySlider UploadThresholdSlider;
-
-    private static Text switchMainPanelText;
-    private static Localizer switchMainPanelLocalizer;
+    private static UIButton switchMainPanelButton;
     private static int switchMainPanelLanguage;
     public static int LeftClickTakeCount => ModSettings.LeftClickTakeCount;
     public static int RightClickTakeCount => ModSettings.RightClickTakeCount;
@@ -55,57 +38,43 @@ public static class Miscellaneous {
     /// <summary>在同一页面分组展示存取、界面与兼容设置。</summary>
     /// <param name="wnd">面板外壳。</param>
     /// <param name="trans">页面父节点。</param>
-    public static void CreateUI(MyWindow wnd, RectTransform trans) {
+    public static void CreateUI(UiWindow wnd, RectTransform trans) {
         settingsTab = trans;
         List<LayoutNode> children = [
-            CardTitleNode("亚空间存取", pos: (0, 0)),
-            LabeledComboBoxNode("左键单击时提取几组物品", ClickTakeCountsStr, LeftClickTakeCountEntry, pos: (1, 0)),
-            LabeledComboBoxNode("右键单击时提取几组物品", ClickTakeCountsStr, RightClickTakeCountEntry, pos: (2, 0)),
-            LabeledComboBoxNode("物品提取目标", ExtractTargetStrs, ExtractTargetEntry, pos: (3, 0)),
-            LabeledComboBoxNode("物品消耗顺序", TakeItemPriorityStrs, TakeItemPriorityEntry,
-                tipTitle: "物品消耗顺序", tipContent: "物品消耗顺序说明", pos: (4, 0)),
-            LabeledSliderNode(DownloadThresholdTitle, DownloadThresholdEntry, new StationThresholdMapper(), "P0",
-                tipTitle: DownloadThresholdTitle, tipContent: "物流交互站开始下载阈值说明",
-                onSliderBuilt: s => { DownloadThresholdSlider = s; s.slider.wholeNumbers = true; }, pos: (5, 0)),
-            LabeledSliderNode(UploadThresholdTitle, UploadThresholdEntry, new StationThresholdMapper(), "P0",
-                tipTitle: UploadThresholdTitle, tipContent: "物流交互站开始上传阈值说明",
-                onSliderBuilt: s => { UploadThresholdSlider = s; s.slider.wholeNumbers = true; }, pos: (6, 0)),
+            FeUiStyle.CardTitleNode("亚空间存取").At(0, 0),
+            ChoiceComboBoxNode(LeftClickTakeCountTitle, LeftClickTakeCountEntry).At(1, 0),
+            ChoiceComboBoxNode(RightClickTakeCountTitle, RightClickTakeCountEntry).At(2, 0),
+            ChoiceComboBoxNode(ExtractTargetTitle, ExtractTargetEntry).At(3, 0),
+            ChoiceComboBoxNode(TakeItemPriorityTitle, TakeItemPriorityEntry, TakeItemPriorityTooltip).At(4, 0),
+            LabeledSliderNode(DownloadThresholdTitle, DownloadThresholdEntry, DownloadThresholdTooltip,
+                s => { DownloadThresholdSlider = s; s.Slider.wholeNumbers = true; }).At(5, 0),
+            LabeledSliderNode(UploadThresholdTitle, UploadThresholdEntry, UploadThresholdTooltip,
+                s => { UploadThresholdSlider = s; s.Slider.wholeNumbers = true; }).At(6, 0),
         ];
-        children.Add(CardTitleNode("界面与兼容", pos: (children.Count, 0)));
-        children.Add(CheckBoxNode(EnableConfirmationDialogEntry, "启用确认弹窗", pos: (children.Count, 0)));
-        children.Add(CheckBoxNode(EnablePackageLogisticEntry, "PackageLogistic兼容亚空间", pos: (children.Count, 0)));
+        children.Add(FeUiStyle.CardTitleNode("界面与兼容").At(children.Count, 0));
+        children.Add(CheckBoxRowNode(EnableConfirmationDialogEntry, "启用确认弹窗").At(children.Count, 0));
+        children.Add(CheckBoxRowNode(EnablePackageLogisticEntry, "PackageLogistic兼容亚空间").At(children.Count, 0));
         children.Add(ButtonNode(MainWindow.GetSwitchMainPanelButtonLabel(),
-            onClick: () => MainWindow.SwitchMainPanelFrom(MainWindow.GetCurrentMainPanelType()),
-            onBuilt: btn => {
-                Transform label = btn.transform.Find("button-text");
-                switchMainPanelText = label?.GetComponent<Text>();
-                switchMainPanelLocalizer = label?.GetComponent<Localizer>();
+            () => MainWindow.SwitchMainPanelFrom(MainWindow.GetCurrentMainPanelType()))
+            .At(children.Count, 0)
+            .OnBuilt(btn => {
+                switchMainPanelButton = btn;
                 RefreshSwitchMainPanelButtonLabel();
-            }, pos: (children.Count, 0)));
-        CreateSettingsLayout(wnd, trans, "设置", "FE.Settings.Summary".Translate(), children);
-    }
-
-    /// <summary>按组标题与设置行排版，沿用既有控件与文字样式。</summary>
-    /// <param name="wnd">外壳。</param>
-    /// <param name="parent">页面父节点。</param>
-    /// <param name="title">页面标题。</param>
-    /// <param name="summary">页头提示。</param>
-    /// <param name="children">按行排列的设置项。</param>
-    private static void CreateSettingsLayout(MyWindow wnd, RectTransform parent, string title, string summary,
-        IReadOnlyList<LayoutNode> children) {
-        BuildLayout(wnd, parent, Grid(rows: [Px(PageLayout.HeaderHeight), 1], rowGap: PageLayout.Gap,
+            }));
+        BuildLayout(wnd, trans, Grid(rows: [Px(FeUiStyle.HeaderHeight), Fr(1f)], rowGap: FeUiStyle.Gap,
             children: [
-                Header(title, pos: (0, 0), onBuilt: refs => refs.Summary.text = summary),
-                ContentCard(pos: (1, 0), rows: children.Select(_ => Px(48)).ToArray(), children: children),
+                FeUiStyle.HeaderCard("设置", "FE.Settings.Summary").At(0, 0),
+                ContentCard(rows: children.Select(_ => Px(48f)).ToArray(), children: children).At(1, 0),
             ]));
+        FeUiStyle.ApplyTextTree(trans);
     }
 
     /// <summary>仅刷新正在显示的设置页。</summary>
     public static void UpdateUI() {
         if (settingsTab != null && settingsTab.gameObject.activeInHierarchy) {
-            bool isMultiplayer = NebulaMultiplayerModAPI.IsMultiplayerActive;
-            DownloadThresholdSlider.slider.interactable = !isMultiplayer;
-            UploadThresholdSlider.slider.interactable = !isMultiplayer;
+            bool editable = CanEditThresholds;
+            if (DownloadThresholdSlider != null) { DownloadThresholdSlider.Slider.interactable = editable; }
+            if (UploadThresholdSlider != null) { UploadThresholdSlider.Slider.interactable = editable; }
 
             if (switchMainPanelLanguage != Localization.CurrentLanguageIndex) {
                 RefreshSwitchMainPanelButtonLabel();
@@ -124,19 +93,49 @@ public static class Miscellaneous {
 
     private static void RefreshSwitchMainPanelButtonLabel() {
         switchMainPanelLanguage = Localization.CurrentLanguageIndex;
-        string label = MainWindow.GetSwitchMainPanelButtonLabel();
-        string translation = label.Translate();
-        if (switchMainPanelLocalizer != null) {
-            switchMainPanelLocalizer.stringKey = label;
-            switchMainPanelLocalizer.translation = translation;
-        }
-        if (switchMainPanelText != null) {
-            switchMainPanelText.text = translation;
-        }
+        switchMainPanelButton.SetText(MainWindow.GetSwitchMainPanelButtonLabel());
     }
 
+    /// <summary>标签与下拉框共享选项元数据，候选项和提示来自 ModSettings。</summary>
+    private static LayoutLeaf<RectTransform> ChoiceComboBoxNode(string labelKey, OptionEntry<string> option,
+        string tooltipKey = null) =>
+        Node((_, root) => {
+            float cy = root.sizeDelta.y * 0.5f;
+            var label = Ui.Text(root, 0f, cy, labelKey, FeUiStyle.BodyFontSize);
+            float left = label.preferredWidth + 16f;
+            float width = root.sizeDelta.x - left;
+            if (!string.IsNullOrEmpty(tooltipKey)) {
+                Ui.TipsButton(root, root.sizeDelta.x - 24f, cy, labelKey, tooltipKey);
+                width -= 30f;
+            }
+            var combo = Ui.ComboBox(root, left, cy, FeUiStyle.BodyFontSize).WithSize(width, 0).BindOption(option);
+            // 非滚动页展开下拉框时，由原版置顶整行。
+            combo.GetComponent<UIComboBox>().parentSibling = true;
+        }).Name("labeled-combo-node");
+
+    private static LayoutLeaf<RectTransform> LabeledSliderNode(string titleKey, OptionEntry<float> option,
+        string tooltipKey, Action<UiSlider> onBuilt) =>
+        Node((_, root) => {
+            float cy = root.sizeDelta.y * 0.5f;
+            var label = Ui.Text(root, 0f, cy, titleKey, FeUiStyle.BodyFontSize);
+            float left = label.preferredWidth + 16f;
+            float width = root.sizeDelta.x - left;
+            if (!string.IsNullOrEmpty(tooltipKey)) {
+                Ui.TipsButton(root, root.sizeDelta.x - 24f, cy, titleKey, tooltipKey);
+                width -= 30f;
+            }
+            var slider = Ui.Slider(root, left, cy, option, new StationThresholdMapper(), format: "P0", width: width);
+            onBuilt?.Invoke(slider);
+        }).Name("labeled-slider-node");
+
+    private static LayoutLeaf<RectTransform> CheckBoxRowNode(OptionEntry<bool> option, string labelKey) =>
+        Node((_, root) => {
+            float cy = root.sizeDelta.y * 0.5f;
+            Ui.CheckBox(root, 0f, cy, option, labelKey, fontSize: FeUiStyle.BodyFontSize);
+        }).Name("checkbox-row-node");
+
     /// <summary>物流交互站的两个阈值滑条使用同一组档位。</summary>
-    private class StationThresholdMapper() : MyWindow.RangeValueMapper<float>(1, ThresholdStepCount - 1) {
+    private class StationThresholdMapper() : UiWindow.RangeValueMapper<float>(1, ThresholdStepCount - 1) {
         public override float IndexToValue(int index) => GetThresholdValue(index);
         public override int ValueToIndex(float value) => GetThresholdStep(value);
     }

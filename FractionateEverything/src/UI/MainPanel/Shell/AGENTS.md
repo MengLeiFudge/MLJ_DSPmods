@@ -1,6 +1,6 @@
 # UI/MainPanel/Shell — Main Panel Window Shells
 
-本目录放 FE 主面板窗口外壳。Shell 负责承载页面、导航容器和窗口风格，不负责具体业务页面逻辑。
+本目录放 FE 主面板窗口外壳。Shell 继承 `DSPCore` 的 `UiSidebarWindow` / `UiDualNavWindow`，负责承载页面、导航容器和窗口风格，不负责具体业务页面逻辑。
 
 ## Structure
 
@@ -9,16 +9,11 @@ Shell/
 ├── MessageBox/
 │   └── MessageBoxMainPanelWindow.cs
 └── Analysis/
-    └── AnalysisMainPanelWindow/
-        ├── AnalysisMainPanelWindow.cs
-        ├── ButtonStyle.cs
-        ├── Layout.cs
-        ├── NativeShell.cs
-        └── Navigation.cs
+    └── AnalysisMainPanelWindow.cs
 ```
 
 ## Rules
 
-- `MessageBox/` 是消息框风格主面板窗口。
-- `Analysis/` 是分析面板风格主面板窗口。
+- `MessageBox/` 基于 `UiSidebarWindow` 提供消息框风格主面板窗口。
+- `Analysis/` 基于 `UiDualNavWindow` 提供分析面板风格主面板窗口。
 - Shell 可以依赖 `MainPanel` 路由契约，但不要直接写具体页面业务。

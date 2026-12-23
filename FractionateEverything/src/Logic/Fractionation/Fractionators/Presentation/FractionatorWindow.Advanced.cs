@@ -1,16 +1,15 @@
 ﻿using System;
 using System.Collections.Generic;
-using CommonAPI.Systems;
+using DSPCore;
 using FE.Compatibility.Nebula;
+using FE.Lifecycle;
 using FE.Logic.Civilization;
 using FE.Logic.Fractionation.Recipes;
-using FE.UI.Controls;
-using FE.UI.Foundation;
+using FE.UI.MainPanel.Theme;
 using HarmonyLib;
 using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
-using static FE.FractionateEverything;
 using static FE.Logic.Fractionation.Fractionators.ProcessManager;
 using static FE.Utils.Utils;
 
@@ -24,7 +23,7 @@ public static partial class FractionatorWindow {
     private const float RateDisplayInterval = 0.5f;
     private const int RateSampleCount = 4;
     private static RectTransform advancedRoot;
-    private static MyCheckBox fullStackOutputCheckBox;
+    private static UiCheckBox fullStackOutputCheckBox;
     private static UIFractionatorWindow advancedSlotTemplate;
     private static ProductSlot advancedRecipeSlot;
     private static ProductSlot advancedFoodSlot;
@@ -43,7 +42,7 @@ public static partial class FractionatorWindow {
     private static PlanetFactory displayedFactory;
     private static int displayedFractionatorId;
     private static int displayedRecipeId;
-    private static Action<RecipeProto> advancedPickerCallback;
+    private static PickerHandle advancedPickerHandle;
     private static AdvancedFractionatorState digestionHoldState;
     private static long digestionHoldVersion;
     private static float digestionHoldStart;
@@ -147,7 +146,7 @@ public static partial class FractionatorWindow {
     private static void CreateAdvancedLayout(UIFractionatorWindow window, UIFractionatorWindow vanillaWindow) {
         advancedSlotTemplate = vanillaWindow;
         advancedRoot = new GameObject("fe-fractionator-grid", typeof(RectTransform)).GetComponent<RectTransform>();
-        RectTransformUtils.NormalizeRectWithTopLeft(advancedRoot, 0f, 40f, window.transform);
+        FeUiStyle.NormalizeRectWithTopLeft(advancedRoot, 0f, 40f, window.transform);
         advancedRoot.sizeDelta = new Vector2(WindowWidth, WindowHeight - 40f);
         advancedRecipeSlot = CreateAdvancedSlot(advancedRoot, 72f, 54f);
         advancedRecipeSlot.button.onClick += _ => OpenAdvancedPicker();
@@ -180,23 +179,22 @@ public static partial class FractionatorWindow {
         advancedProducts = CreateAdvancedSection(new Rect(18f, 266f, WindowWidth - 36f, 110f), ProductSlotKind.Main);
         advancedFlowArrows = CreateAdvancedArrows(vanillaWindow, false, new Vector2(WindowWidth / 2f, -230f));
         advancedProductArrows = CreateAdvancedArrows(vanillaWindow, true, new Vector2(WindowWidth / 2f, -258f));
-        MyCheckBox.InitBaseObject();
-        fullStackOutputCheckBox = MyCheckBox.CreateCheckBox(24f, 396f, advancedRoot, true,
+        fullStackOutputCheckBox = Ui.CheckBox(advancedRoot, 24f, 396f, true,
             "FE.Tower.RequireFullStackOutput", 14).WithSmallerBox(18f);
-        UiTextStyle.Apply(fullStackOutputCheckBox.labelText, UiTextTone.Body);
-        UIButton button = fullStackOutputCheckBox.uiButton;
+        FeUiStyle.ApplyText(fullStackOutputCheckBox.LabelText, FeTextTone.Body);
+        UIButton button = fullStackOutputCheckBox.UiButton;
         button.tips.type = UIButton.ItemTipType.Other;
         button.tips.topLevel = true;
         button.tips.corner = 2;
         button.tips.tipTitle = "FE.Tower.RequireFullStackOutput".Translate();
         button.tips.tipText = "FE.Tower.RequireFullStackOutputTip".Translate();
         button.UpdateTip();
-        fullStackOutputCheckBox.OnChecked += OnFullStackOutputChecked;
+        fullStackOutputCheckBox.OnChecked += _ => OnFullStackOutputChecked();
     }
 
     private static AdvancedSection CreateAdvancedSection(Rect bounds, ProductSlotKind kind) {
         RectTransform root = new GameObject($"cache-{kind}", typeof(RectTransform)).GetComponent<RectTransform>();
-        RectTransformUtils.NormalizeRectWithTopLeft(root, bounds.x, bounds.y, advancedRoot);
+        FeUiStyle.NormalizeRectWithTopLeft(root, bounds.x, bounds.y, advancedRoot);
         root.sizeDelta = bounds.size;
         string title = kind switch { ProductSlotKind.Fluid => "流动输入", ProductSlotKind.Side => "流动输出", _ => "产物输出" };
         Text titleText = CreateAdvancedLabel(advancedSlotTemplate.inputTitleText, root, new Rect(12f, 6f, bounds.width - 24f, 26f));
@@ -309,7 +307,7 @@ public static partial class FractionatorWindow {
         Localizer localizer = label.GetComponent<Localizer>();
         if (localizer != null) { localizer.enabled = false; }
         label.text = string.Empty;
-        RectTransform rect = RectTransformUtils.NormalizeRectWithTopLeft(label, bounds.x, bounds.y, parent);
+        RectTransform rect = FeUiStyle.NormalizeRectWithTopLeft(label, bounds.x, bounds.y, parent);
         rect.localScale = Vector3.one;
         rect.localRotation = Quaternion.identity;
         rect.sizeDelta = bounds.size;
@@ -390,8 +388,17 @@ public static partial class FractionatorWindow {
         if (!FractionatorTowerCatalog.IsAdvancedTower(buildingId)) { return; }
         ERecipe type = FractionatorTowerCatalog.GetRecipeType(buildingId);
         AdvancedRecipeCatalog.SyncUnlocks();
-        advancedPickerCallback = proto => {
-            advancedPickerCallback = null;
+        var picker = UIRoot.instance?.uiGame?.recipePicker;
+        if (picker == null || picker.active) { return; }
+        advancedPickerHandle = FeatureBootstrap.Mod.PickRecipe()
+            .Anchor(advancedRecipeSlot.button)
+            .InitialTab("FE.Tab")
+            .Filter(proto => AdvancedRecipeCatalog.GetRecipe(proto.ID)?.RecipeType == type)
+            .OnSelected(SelectRecipe)
+            .Open();
+
+        void SelectRecipe(RecipeProto proto) {
+            advancedPickerHandle = null;
             if (proto == null || sourceWindow == null || !sourceWindow.active
                 || !ReferenceEquals(sourceWindow.factory, factory) || sourceWindow.fractionatorId != id
                 || id >= factory.factorySystem.fractionatorPool.Length) { return; }
@@ -400,41 +407,7 @@ public static partial class FractionatorWindow {
             WorldviewRecipe selected = AdvancedRecipeCatalog.GetRecipe(proto.ID);
             if (selected?.RecipeType != type) { return; }
             AdvancedRecipeSelectionSync.SetSelectedRecipeAndSync(factory, entityId, selected.PersistentId, manual: true);
-        };
-        UIRecipePickerExtension.Popup(Vector2.zero, advancedPickerCallback,
-            proto => AdvancedRecipeCatalog.GetRecipe(proto.ID)?.RecipeType == type);
-        UIRecipePicker picker = UIRoot.instance?.uiGame?.recipePicker;
-        if (picker != null && picker.active && picker.onReturn == advancedPickerCallback) {
-            picker.OnTypeButtonClick(tab分馏);
-            PositionAdvancedPicker(picker.pickerTrans);
         }
-    }
-
-    private static void PositionAdvancedPicker(RectTransform picker) {
-        if (picker == null || picker.parent is not RectTransform parent) { return; }
-        Canvas canvas = picker.GetComponentInParent<Canvas>()?.rootCanvas;
-        Camera camera = canvas != null && canvas.renderMode != RenderMode.ScreenSpaceOverlay ? canvas.worldCamera : null;
-        if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, Vector2.zero, camera, out Vector2 bottomLeft)
-            || !RectTransformUtility.ScreenPointToLocalPointInRectangle(parent, new Vector2(Screen.width, Screen.height),
-                camera, out Vector2 topRight)) { return; }
-
-        Rect windowBounds = GetWindowBoundsInParent(modRootRect, parent);
-        Rect pickerBounds = GetWindowBoundsInParent(picker, parent);
-        const float gap = 12f;
-        float leftSpace = windowBounds.xMin - bottomLeft.x;
-        float rightSpace = topRight.x - windowBounds.xMax;
-        bool openLeft = leftSpace >= pickerBounds.width + gap || leftSpace >= rightSpace;
-        float left = openLeft ? windowBounds.xMin - gap - pickerBounds.width : windowBounds.xMax + gap;
-        left = Mathf.Clamp(left, bottomLeft.x, Mathf.Max(bottomLeft.x, topRight.x - pickerBounds.width));
-        float top = Mathf.Clamp(windowBounds.yMax, Mathf.Min(topRight.y, bottomLeft.y + pickerBounds.height), topRight.y);
-        picker.anchoredPosition += new Vector2(left - pickerBounds.xMin, top - pickerBounds.yMax);
-    }
-
-    private static Rect GetWindowBoundsInParent(RectTransform window, RectTransform parent) {
-        window.GetWorldCorners(worldCorners);
-        Vector2 bottomLeft = parent.InverseTransformPoint(worldCorners[0]);
-        Vector2 topRight = parent.InverseTransformPoint(worldCorners[2]);
-        return Rect.MinMaxRect(bottomLeft.x, bottomLeft.y, topRight.x, topRight.y);
     }
 
     private static void ClearAdvancedRecipe() {
@@ -450,12 +423,8 @@ public static partial class FractionatorWindow {
 
     /// <summary>只关闭本窗口打开的选择器，取消时先移除回调，避免建筑切换后写入旧目标。</summary>
     private static void CancelAdvancedPicker() {
-        UIRecipePicker picker = UIRoot.instance?.uiGame?.recipePicker;
-        if (advancedPickerCallback != null && picker != null && picker.onReturn == advancedPickerCallback) {
-            picker.onReturn = null;
-            UIRecipePicker.Close();
-        }
-        advancedPickerCallback = null;
+        advancedPickerHandle?.Cancel();
+        advancedPickerHandle = null;
         CancelDigestionDiscard();
     }
 

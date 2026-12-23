@@ -1,7 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
-using FE.UI.Foundation;
-using FE.UI.Foundation.Window;
+using DSPCore;
 using UnityEngine;
 using UnityEngine.UI;
 using static FE.Utils.Utils;
@@ -42,38 +41,22 @@ public abstract class CardBrowserPage {
     private const int PageSize = 8;
     private const float ListWidth = 270f;
     private const float DetailWidth = 796f;
-    private const float TipDelay = 0.4f;
-    private const int TipCorner = 7;
-    private static readonly Vector2 TipOffset = new(15f, -50f);
-    private readonly List<(RectTransform Root, Text Title, Text Status, Image Icon, Image Progress, Image Border)> slots = [];
-    private readonly List<DetailIcon> detailIcons = [];
+    private const float DetailInnerLeft = 22f;
+    private const float DetailInnerWidth = DetailWidth - DetailInnerLeft * 2;
+    private readonly List<UiImageButton> detailIcons = [];
+    private readonly List<RectTransform> filterButtons = [];
     private RectTransform root;
-    private RectTransform detailRoot;
     private RectTransform scrollRoot;
-    /// <summary>独立标题使用字体样式加粗，避免依赖游戏不支持的加粗标签。</summary>
-    private Text detailTitle;
-    private Text detailText;
     private Text summaryText;
-    private Text pagerText;
     private Text actionText;
-    private Button actionButton;
-    private Button secondaryButton;
+    private RectTransform actionButton;
+    private RectTransform secondaryButton;
     private Text secondaryText;
-    private IReadOnlyList<PageCard> cards = Array.Empty<PageCard>();
-    private string selectedKey;
-    /// <summary>已排版的条目身份，仅在选择改变时重置阅读位置。</summary>
-    private string renderedKey;
-    /// <summary>已写入的详情文字与可见性，只在变化时重排。</summary>
-    private string renderedTitleText;
-    private string renderedBodyText;
-    private bool renderedHasAction;
-    private bool renderedHasSelection;
-    private bool renderedHasSecondary;
-    private bool renderedHasIcons;
-    private int renderedDetailLanguage = -1;
-    private int pageIndex;
+    private UiCardBrowser<PageCard> browser;
+    private int snapshotVersion;
+    private PageCard SelectedCard => browser.SelectedIndex < 0 ? null : browser.List.Items[browser.SelectedIndex];
     private float nextRefresh;
-    private readonly List<Image> filterBorders = [];
+    private int renderedFilter = -1;
     private GameData world;
     /// <summary>页内分类或状态索引，只影响展示。</summary>
     protected int SelectedFilter { get; private set; }
@@ -93,77 +76,75 @@ public abstract class CardBrowserPage {
     /// <summary>按统一1082×767画布创建可点击卡片与滚动详情。</summary>
     /// <param name="window">当前外壳。</param>
     /// <param name="parent">页面父节点。</param>
-    public void CreateUI(MyWindow window, RectTransform parent) {
-        slots.Clear(); detailIcons.Clear(); filterBorders.Clear();
-        renderedKey = renderedTitleText = renderedBodyText = null;
-        renderedHasSecondary = false;
-        renderedDetailLanguage = -1;
-        root = PageLayout.CreateCard(parent, "card-browser", 0, 0, 1082, 767,
-            PageLayout.TransparentColor, PageLayout.TransparentColor);
-        var header = PageLayout.CreatePageHeader(window, root, Title, Summary);
-        summaryText = header.Summary;
+    public void CreateUI(UiWindow window, RectTransform parent) {
+        detailIcons.Clear();
+        filterButtons.Clear();
+        renderedFilter = -1;
+        string previousSelectedKey = world == GameMain.data ? browser?.SelectedKey : null;
+        root = FeUiStyle.CreateCard(parent, "card-browser", 0, 0, FeUiStyle.DesignWidth, FeUiStyle.DesignHeight,
+            Color.clear, Color.clear);
+
+        RectTransform header = FeUiStyle.CreateCard(root, "card-browser-header", 0, 0,
+            FeUiStyle.DesignWidth, FeUiStyle.HeaderHeight, Color.clear, Color.clear);
+        Text titleText = Ui.Text(header, 0f, 18f, Title, FeUiStyle.PageTitleFontSize, "header-title");
+        FeUiStyle.ApplyText(titleText, FeTextTone.Title);
+        summaryText = Ui.Text(header, 0f, 48f, Summary, 13, "header-summary");
+        summaryText.rectTransform.sizeDelta = new Vector2(FeUiStyle.DesignWidth - Filters.Count * 150f, 24f);
+        FeUiStyle.ApplyText(summaryText, FeTextTone.Body);
+
         for (int i = 0; i < Filters.Count; i++) {
             int index = i;
-            Button filterButton = AddButton(root, Filters[i].Translate(), 1082 - Filters.Count * 150 + i * 150, 0, 142, () => {
-                SelectedFilter = index;
-                selectedKey = null;
-                pageIndex = 0;
-                nextRefresh = 0;
-                UpdateUI();
-            });
-            filterBorders.Add(FindBorder((RectTransform)filterButton.transform));
+            RectTransform filterButton = AddButton(root, Filters[i].Translate(),
+                FeUiStyle.DesignWidth - Filters.Count * 150 + i * 150, 0, 142, () => {
+                    SelectedFilter = index;
+                    browser.Refresh(Array.Empty<PageCard>());
+                    nextRefresh = 0;
+                    UpdateUI();
+                });
+            filterButtons.Add(filterButton);
         }
-        RectTransform list = PageLayout.CreateContentCard(root, "cards", 0, 88, ListWidth, 679);
-        RectTransform detail = PageLayout.CreateContentCard(root, "detail", ListWidth + 16, 88, DetailWidth, 679);
-        for (int i = 0; i < PageSize; i++) {
-            int slot = i;
-            RectTransform card = PageLayout.CreateContentCard(list, $"entry-{i}", 10,
-                10 + i * 75, ListWidth - 20, 69);
-            Image icon = CreateIcon(card, 8, 12, 36);
-            Text title = PageLayout.AddCenteredText(card, "", 14, UiTextTone.Body, TextAnchor.MiddleLeft, 52, 4, 188, 34, "title", true);
-            Text status = PageLayout.AddCenteredText(card, "", 12, UiTextTone.Body, TextAnchor.MiddleLeft, 52, 37, 188, 24, "status", true);
-            Image progress = PageLayout.CreateProgressBar(card, "progress", 8, 63, ListWidth - 36, 3);
-            Button button = card.gameObject.AddComponent<Button>();
-            card.GetComponent<Image>().raycastTarget = true;
-            button.targetGraphic = card.GetComponent<Image>();
-            button.onClick.AddListener(() => {
-                int index = pageIndex * PageSize + slot;
-                if (index >= cards.Count) { return; }
-                selectedKey = cards[index].Key;
-                Render();
+
+        browser = Ui.CardBrowser<PageCard>(root, 0f, 88f, FeUiStyle.DesignWidth, 679f,
+            card => card.Key, BindList, BindDetail, options => {
+                options.ObjectName = "card-browser-body";
+                options.PageSize = PageSize;
+                options.ListWidth = ListWidth;
+                options.EmptyText = EmptyText;
             });
-            slots.Add((card, title, status, icon, progress, FindBorder(card)));
+        // 翻页只换左侧槽位，同一份快照的详情无需重新排版。
+        browser.VersionSelector = _ => snapshotVersion;
+        browser.SelectionChanged += _ => SyncDetail(SelectedCard);
+
+        RectTransform detail = browser.Detail.Root;
+        browser.Detail.Title.fontSize = browser.Detail.Body.fontSize = 16;
+        FeUiStyle.ApplyText(browser.Detail.Title, FeTextTone.Body);
+        scrollRoot = (RectTransform)browser.Detail.Content.parent.parent;
+        for (int i = 0; i < 10; i++) {
+            var icon = Ui.ImageButton(detail, DetailInnerLeft + i * 46, 40, null);
+            icon.UiButton.transitions = [];
+            icon.SpriteImage.color = Color.white;
+            icon.SpriteImage.preserveAspect = true;
+            icon.gameObject.SetActive(false);
+            detailIcons.Add(icon);
         }
-        AddButton(list, "上一页", 10, 622, 80, () => { pageIndex = Math.Max(0, pageIndex - 1); Render(); });
-        AddButton(list, "下一页", 180, 622, 80, () => { pageIndex = Math.Min(Math.Max(0, (cards.Count - 1) / PageSize), pageIndex + 1); Render(); });
-        pagerText = PageLayout.AddCenteredText(list, "", 13, UiTextTone.Body, TextAnchor.MiddleCenter, 90, 622, 90, 36, "page-count");
-        for (int i = 0; i < 10; i++) { detailIcons.Add(CreateTipIcon(detail, 22 + i * 46, 20, 40)); }
-        detailRoot = PageLayout.CreateScrollableArea(detail, "description-scroll", 22, 22, DetailWidth - 44, 635, 635);
-        scrollRoot = (RectTransform)detailRoot.parent.parent;
-        detailTitle = PageLayout.AddCenteredText(detailRoot, "", 16, UiTextTone.Body, TextAnchor.UpperLeft, 0, 0, DetailWidth - 57, 24, "description-title", true);
-        detailTitle.fontStyle = FontStyle.Bold;
-        detailTitle.supportRichText = false;
-        detailTitle.raycastTarget = false;
-        detailTitle.resizeTextForBestFit = false;
-        detailText = PageLayout.AddCenteredText(detailRoot, "", 16, UiTextTone.Body, TextAnchor.UpperLeft, 0, 0, DetailWidth - 57, 635, "description", true);
-        detailText.raycastTarget = false;
-        detailText.resizeTextForBestFit = false;
-        actionButton = AddButton(detail, "", 22, 622, DetailWidth - 44, () => {
-            foreach (PageCard card in cards) {
-                if (card.Key == selectedKey) { card.Action?.Invoke(); break; }
-            }
+        actionButton = AddButton(detail, "", DetailInnerLeft, 622, DetailInnerWidth, () => {
+            SelectedCard?.Action?.Invoke();
             nextRefresh = 0;
         });
-        actionText = actionButton.GetComponentInChildren<Text>();
-        secondaryButton = AddButton(detail, "", 404, 622, 370, () => {
-            foreach (PageCard card in cards) {
-                if (card.Key == selectedKey) { card.SecondaryAction?.Invoke(); break; }
-            }
+        actionButton.gameObject.SetActive(false);
+        actionText = actionButton.GetComponentInChildren<UiFlatButton>(true).LabelText;
+        secondaryButton = AddButton(detail, "", DetailInnerLeft + DetailInnerWidth - 370, 622, 370, () => {
+            SelectedCard?.SecondaryAction?.Invoke();
             nextRefresh = 0;
         });
-        secondaryText = secondaryButton.GetComponentInChildren<Text>();
+        secondaryButton.gameObject.SetActive(false);
+        secondaryText = secondaryButton.GetComponentInChildren<UiFlatButton>(true).LabelText;
         nextRefresh = 0;
         UpdateUI();
+        if (!string.IsNullOrEmpty(previousSelectedKey)) {
+            browser.Select(previousSelectedKey);
+            SyncDetail(SelectedCard);
+        }
     }
 
     /// <summary>仅刷新可见页，每半秒读取一次领域快照。</summary>
@@ -173,190 +154,94 @@ public abstract class CardBrowserPage {
         if (world != GameMain.data) {
             world = GameMain.data;
             SelectedFilter = 0;
-            selectedKey = renderedKey = null;
-            pageIndex = 0;
+            browser.Refresh(Array.Empty<PageCard>());
         }
-        cards = ReadCards();
+        if (renderedFilter != SelectedFilter) {
+            for (int i = 0; i < filterButtons.Count; i++) {
+                FeUiStyle.SetCardSelected(filterButtons[i], i == SelectedFilter);
+            }
+            renderedFilter = SelectedFilter;
+        }
+        var cards = ReadCards();
         summaryText.text = Summary;
-        bool found = false;
-        foreach (PageCard card in cards) { if (card.Key == selectedKey) { found = true; break; } }
-        if (!found) {
-            selectedKey = cards.Count > 0 ? cards[0].Key : null;
-            pageIndex = 0;
-        }
-        pageIndex = Math.Min(pageIndex, Math.Max(0, (cards.Count - 1) / PageSize));
-        Render();
+        browser.EmptyText = EmptyText;
+        snapshotVersion++;
+        browser.Refresh(cards);
+        SyncDetail(SelectedCard);
     }
 
-    /// <summary>重用现有卡片对象绘制列表及选中详情。</summary>
-    private void Render() {
-        for (int i = 0; i < filterBorders.Count; i++) {
-            SetBorder(filterBorders[i], i == SelectedFilter);
+    /// <summary>把条目写入列表槽位。</summary>
+    /// <param name="index">完整列表下标。</param>
+    /// <param name="card">条目数据。</param>
+    /// <param name="slot">列表槽位。</param>
+    private static void BindList(int index, PageCard card, UiPagedSlot slot) {
+        slot.Title.text = card.Title;
+        if (slot.Subtitle.gameObject.activeSelf) {
+            // FE 使用可换行的标题和状态两行，复用槽位时只调整一次。
+            slot.Subtitle.gameObject.SetActive(false);
+            slot.Title.fontSize = 14;
+            slot.Status.fontSize = 12;
+            slot.Title.horizontalOverflow = slot.Status.horizontalOverflow = HorizontalWrapMode.Wrap;
+            slot.Title.rectTransform.sizeDelta = new Vector2(188, 34);
+            slot.Status.rectTransform.anchoredPosition = new Vector2(52, -37);
+            slot.Status.rectTransform.sizeDelta = new Vector2(188, 22);
+            slot.Icon.rectTransform.anchoredPosition = new Vector2(8, -12);
         }
-        PageCard selected = null;
-        foreach (PageCard card in cards) { if (card.Key == selectedKey) { selected = card; break; } }
-        for (int i = 0; i < slots.Count; i++) {
-            var slot = slots[i];
-            int index = pageIndex * PageSize + i;
-            slot.Root.gameObject.SetActive(index < cards.Count);
-            if (index >= cards.Count) { continue; }
-            PageCard card = cards[index];
-            slot.Title.text = card.Title;
-            slot.Status.text = card.Status;
-            slot.Icon.sprite = LDB.items.Select(card.ItemId)?.iconSprite ?? LDB.items.Select(IFE残片)?.iconSprite;
-            slot.Icon.enabled = card.ShowIcon;
-            slot.Icon.color = card.Tint ?? Color.white;
-            slot.Status.color = card.Tint ?? White;
-            slot.Progress.color = card.Tint ?? PageLayout.ProgressFillColor;
-            slot.Progress.transform.parent.gameObject.SetActive(card.Progress >= 0);
-            PageLayout.SetProgress(slot.Progress, card.Progress);
-            SetBorder(slot.Border, card.Key == selectedKey);
+        slot.Status.text = card.Status;
+        slot.Status.color = card.Tint ?? FeUiStyle.ResolveColor(FeTextTone.Body);
+        if (card.ShowIcon) {
+            slot.SetIcon(LDB.items.Select(card.ItemId)?.iconSprite ?? LDB.items.Select(IFE残片)?.iconSprite, card.Tint);
+        } else {
+            slot.ClearIcon();
         }
-        pagerText.text = $"{pageIndex + 1} / {Math.Max(1, (cards.Count + PageSize - 1) / PageSize)}";
-        // 游戏不解析加粗标签，标题使用独立 Text 的字体样式。
+        if (card.Progress >= 0) {
+            slot.SetProgress(card.Progress, card.Tint ?? FeUiStyle.ProgressFillColor);
+        } else {
+            slot.HideProgress();
+        }
+    }
+
+    /// <summary>把选中条目写入详情标题与正文。</summary>
+    /// <param name="card">选中条目。</param>
+    /// <param name="detail">详情控件。</param>
+    private static void BindDetail(PageCard card, UiCardDetail detail) {
+        detail.SetTitle(card.Title);
+        detail.SetBody(card.Detail);
+    }
+
+    /// <summary>同步详情区图标、操作按钮与滚动高度。</summary>
+    /// <param name="selected">当前选中条目；空态为空。</param>
+    private void SyncDetail(PageCard selected) {
         int[] detailItems = selected?.DetailItems;
         int iconCount = detailItems?.Length ?? 0;
-        bool hasSelection = selected != null;
-        bool hasIcons = iconCount > 0;
+        for (int i = 0; i < detailIcons.Count; i++) {
+            UiImageButton icon = detailIcons[i];
+            bool visible = i < iconCount;
+            if (icon.gameObject.activeSelf != visible) { icon.gameObject.SetActive(visible); }
+            if (!visible) { continue; }
+            int itemId = detailItems[i];
+            // 悬停说明只在物品身份变化时更新，保留原版物品提示外观。
+            if (icon.ProtoID != itemId) { icon.Proto = LDB.items.Select(itemId); }
+        }
         bool hasSecondary = selected?.SecondaryAction != null;
         bool hasAction = selected?.Action != null || hasSecondary;
-        string title = selected?.Title ?? "";
-        string body = hasSelection ? selected.Detail : EmptyText;
-        // 文字、图标与操作只在内容或可见性变化时重排，避免每半秒触发首选高度排版。
-        bool titleChanged = title != renderedTitleText;
-        if (titleChanged) {
-            renderedTitleText = title;
-            detailTitle.text = title;
-        }
-        bool bodyChanged = body != renderedBodyText;
-        if (bodyChanged) {
-            renderedBodyText = body;
-            detailText.text = body;
-        }
-        detailTitle.gameObject.SetActive(hasSelection);
-        actionButton.gameObject.SetActive(selected?.Action != null);
-        secondaryButton.gameObject.SetActive(hasSecondary);
+        bool showAction = selected?.Action != null;
+        if (actionButton.gameObject.activeSelf != showAction) { actionButton.gameObject.SetActive(showAction); }
+        if (secondaryButton.gameObject.activeSelf != hasSecondary) { secondaryButton.gameObject.SetActive(hasSecondary); }
         string actionLabel = selected?.ActionLabel ?? "";
         if (actionText.text != actionLabel) { actionText.text = actionLabel; }
         string secondaryLabel = selected?.SecondaryLabel ?? "";
         if (secondaryText.text != secondaryLabel) { secondaryText.text = secondaryLabel; }
-        if (hasSecondary != renderedHasSecondary) {
-            renderedHasSecondary = hasSecondary;
-            float actionWidth = hasSecondary ? 370f : DetailWidth - 44;
-            ((RectTransform)actionButton.transform).sizeDelta = new Vector2(actionWidth, 36);
-            actionText.rectTransform.sizeDelta = new Vector2(actionWidth, 36);
-        }
-        int language = Localization.CurrentLanguageIndex;
-        bool layoutChanged = titleChanged || bodyChanged || hasSelection != renderedHasSelection
-            || hasAction != renderedHasAction || hasIcons != renderedHasIcons || language != renderedDetailLanguage;
-        renderedHasAction = hasAction;
-        renderedHasSelection = hasSelection;
-        renderedHasIcons = hasIcons;
-        renderedDetailLanguage = language;
-        if (layoutChanged) {
-            float top = hasIcons ? 78f : 22f;
-            float detailHeight = (hasAction ? 604f : 657f) - top;
-            float titleHeight = hasSelection ? Mathf.Ceil(detailTitle.preferredHeight) : 0f;
-            float bodyTop = hasSelection ? titleHeight + 16f : 0f;
-            float bodyHeight = Mathf.Ceil(detailText.preferredHeight);
-            scrollRoot.anchoredPosition = new Vector2(22f, -top);
-            scrollRoot.sizeDelta = new Vector2(DetailWidth - 44, detailHeight);
-            detailTitle.rectTransform.sizeDelta = new Vector2(DetailWidth - 57, titleHeight);
-            detailText.rectTransform.anchoredPosition = new Vector2(0f, -bodyTop);
-            detailText.rectTransform.sizeDelta = new Vector2(DetailWidth - 57, bodyHeight);
-            // 视口与滚动区同高，直接使用目标高度，避免读到上一帧的矩形。
-            detailRoot.sizeDelta = new Vector2(detailRoot.sizeDelta.x,
-                Mathf.Max(detailHeight, bodyTop + bodyHeight + 20f));
-        }
-        if (renderedKey != selectedKey) {
-            PageLayout.ScrollToTop(detailRoot);
-            renderedKey = selectedKey;
-        }
-        for (int i = 0; i < detailIcons.Count; i++) {
-            DetailIcon icon = detailIcons[i];
-            bool visible = i < iconCount;
-            icon.Image.gameObject.SetActive(visible);
-            if (!visible) { continue; }
-            int itemId = detailItems[i];
-            // 悬停说明只在物品身份变化时更新，保留原版物品提示外观。
-            if (icon.ItemId != itemId) {
-                icon.ItemId = itemId;
-                icon.Image.sprite = LDB.items.Select(itemId)?.iconSprite;
-                icon.Button.tips.itemId = itemId;
-                icon.Button.UpdateTip();
-            }
-        }
-    }
-
-    /// <summary>详情物品图标及其原版悬停提示。</summary>
-    private sealed class DetailIcon {
-        public Image Image;
-        public UIButton Button;
-        public int ItemId;
-    }
-
-    /// <summary>缓存卡片描边图像，避免每次刷新按名字查找子节点。</summary>
-    /// <param name="card">卡片根节点。</param>
-    /// <returns>描边图像；缺失时为null。</returns>
-    private static Image FindBorder(RectTransform card) {
-        return card != null && card.Find("border") is Transform border ? border.GetComponent<Image>() : null;
-    }
-
-    /// <summary>按选中态写入已缓存的描边颜色。</summary>
-    /// <param name="border">创建时缓存的描边图像。</param>
-    /// <param name="selected">是否为选中态。</param>
-    private static void SetBorder(Image border, bool selected) {
-        if (border != null) {
-            border.color = selected ? PageLayout.CardBorderColorSelected : PageLayout.CardBorderColor;
-        }
-    }
-
-    /// <summary>创建带原版物品悬停说明的详情图标。</summary>
-    /// <param name="parent">父节点。</param>
-    /// <param name="x">横向位置。</param>
-    /// <param name="y">纵向位置。</param>
-    /// <param name="size">方形边长。</param>
-    /// <returns>图标图像及其按钮。</returns>
-    private static DetailIcon CreateTipIcon(RectTransform parent, float x, float y, float size) {
-        var obj = new GameObject("item-icon", typeof(RectTransform), typeof(Image), typeof(Button), typeof(UIButton));
-        var rect = obj.GetComponent<RectTransform>();
-        RectTransformUtils.NormalizeRectWithTopLeft(rect, x, y, parent);
-        rect.sizeDelta = new Vector2(size, size);
-        var image = obj.GetComponent<Image>();
-        image.preserveAspect = true;
-        image.raycastTarget = true;
-        var button = obj.GetComponent<Button>();
-        button.targetGraphic = image;
-        button.transition = Selectable.Transition.None;
-        var uiButton = obj.GetComponent<UIButton>();
-        // 原版 LateUpdate 直接遍历该数组；无过渡效果也必须提供空数组。
-        uiButton.transitions = [];
-        uiButton.Init();
-        uiButton.tips.type = UIButton.ItemTipType.Item;
-        uiButton.tips.itemId = 0;
-        uiButton.tips.itemCount = 0;
-        uiButton.tips.itemInc = 0;
-        uiButton.tips.topLevel = true;
-        uiButton.tips.delay = TipDelay;
-        uiButton.tips.corner = TipCorner;
-        uiButton.tips.offset = TipOffset;
-        obj.SetActive(false);
-        return new DetailIcon { Image = image, Button = uiButton, ItemId = -1 };
-    }
-
-    /// <summary>创建不参与点击拦截的物品图标。</summary>
-    /// <param name="parent">父节点。</param>
-    /// <param name="x">横向位置。</param>
-    /// <param name="y">纵向位置。</param>
-    /// <param name="size">方形边长。</param>
-    /// <returns>图标组件。</returns>
-    private static Image CreateIcon(RectTransform parent, float x, float y, float size) {
-        var obj = new GameObject("item-icon", typeof(RectTransform), typeof(Image));
-        var rect = obj.GetComponent<RectTransform>();
-        RectTransformUtils.NormalizeRectWithTopLeft(rect, x, y, parent);
-        rect.sizeDelta = new Vector2(size, size);
-        var image = obj.GetComponent<Image>(); image.preserveAspect = true; image.raycastTarget = false;
-        return image;
+        actionButton.sizeDelta = new Vector2(hasSecondary ? 370f : DetailInnerWidth, 36f);
+        float top = iconCount > 0 ? 78f : 22f;
+        float height = (hasAction ? 604f : 657f) - top;
+        scrollRoot.anchoredPosition = new Vector2(DetailInnerLeft, -top);
+        scrollRoot.sizeDelta = new Vector2(DetailInnerWidth, height);
+        // Core 按整张卡片测量，图标与动作行占用的空间要从最小视口中扣除。
+        var body = browser.Detail.Body.rectTransform;
+        var content = browser.Detail.Content;
+        float bodyBottom = body.sizeDelta.y - body.anchoredPosition.y;
+        content.sizeDelta = new Vector2(content.sizeDelta.x, Mathf.Max(height, bodyBottom + 20f));
     }
 
     /// <summary>创建统一外观的明确操作按钮。</summary>
@@ -366,13 +251,28 @@ public abstract class CardBrowserPage {
     /// <param name="y">纵向位置。</param>
     /// <param name="width">按钮宽度。</param>
     /// <param name="action">点击动作。</param>
-    /// <returns>按钮组件。</returns>
-    private static Button AddButton(RectTransform parent, string label, float x, float y, float width, Action action) {
-        RectTransform rect = PageLayout.CreateContentCard(parent, "action", x, y, width, 36);
-        Image image = rect.GetComponent<Image>(); image.raycastTarget = true;
-        Button button = rect.gameObject.AddComponent<Button>(); button.targetGraphic = image;
-        button.onClick.AddListener(() => action());
-        PageLayout.AddCenteredText(rect, label, 14, UiTextTone.Body, TextAnchor.MiddleCenter, 0, 0, width, 36, "label").raycastTarget = false;
-        return button;
+    /// <param name="height">按钮高度。</param>
+    /// <returns>按钮所在的卡片。</returns>
+    private static RectTransform AddButton(RectTransform parent, string label, float x, float y, float width,
+        Action action, float height = 36f) {
+        RectTransform card = FeUiStyle.CreateCard(parent, "action", x, y, width, height,
+            FeUiStyle.CardBgColor, FeUiStyle.CardBorderColor);
+        var button = Ui.FlatButton(card, 0, 0, label, action);
+        FeUiStyle.NormalizeRectWithMargin(button, 0, 0, 0, 0);
+        // 卡片负责圆角和选中描边，扁平按钮负责点击和文字。
+        button.UiButton.transitions = [];
+        Image fill = button.GetComponent<Image>() ?? button.gameObject.AddComponent<Image>();
+        fill.color = Color.clear;
+        fill.raycastTarget = true;
+        button.UiButton.button.targetGraphic = card.GetComponent<Image>();
+        button.UiButton.button.transition = Selectable.Transition.ColorTint;
+        button.transform.Find("frame")?.gameObject.SetActive(false);
+        Text text = button.LabelText ?? Ui.Text(button.RectTrans, 0, 0, label);
+        FeUiStyle.NormalizeRectWithMargin(text, 0, 0, 0, 0);
+        FeUiStyle.ApplyText(text);
+        text.alignment = TextAnchor.MiddleCenter;
+        text.supportRichText = true;
+        text.raycastTarget = false;
+        return card;
     }
 }

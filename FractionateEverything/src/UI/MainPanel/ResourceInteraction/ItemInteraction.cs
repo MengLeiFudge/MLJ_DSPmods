@@ -3,17 +3,16 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using BepInEx.Configuration;
-using CommonAPI.Systems;
+using DSPCore;
 using FE.Compatibility.Nebula;
+using FE.Lifecycle;
 using FE.Logic.Civilization;
 using FE.Logic.DataCenter;
-using FE.UI.Controls;
-using FE.UI.Foundation.Window;
-using FE.UI.Layout;
 using FE.UI.MainPanel.Theme;
 using UnityEngine;
 using UnityEngine.UI;
-using static FE.UI.Layout.GridDsl;
+using static DSPCore.GridDsl;
+using static FE.Configuration.ModSettings;
 using static FE.Logic.Items.ItemManager;
 using static FE.Logic.DataCenter.DataCenterInventory;
 using static FE.Utils.Utils;
@@ -54,20 +53,22 @@ public static class ItemInteraction {
 
     private static RectTransform tab;
 
-    private static ConfigEntry<bool> ShowNotStoredItemEntry;
     private static ConfigEntry<int> SelectedFilterMaskEntry;
     private static int SelectedItemID;
-    private static int _currentPage;
 
-    private static readonly MyImageButton[,] btnItems = new MyImageButton[RowCount, ColumnCount];
-    private static readonly MyCheckBox[] _typeFilterChecks = new MyCheckBox[ItemTypeFilters.Length];
-    private static MyCheckBox _fractionateGroupCheckBox;
+    private static readonly UiImageButton[,] btnItems = new UiImageButton[RowCount, ColumnCount];
+    private static readonly long?[,] renderedCounts = new long?[RowCount, ColumnCount];
+    private static readonly UiCheckBox[] _typeFilterChecks = new UiCheckBox[ItemTypeFilters.Length];
+    private static UiCheckBox _fractionateGroupCheckBox;
     private static UIButton _metadataExchangeButton;
-    private static UIButton _prevPageButton;
-    private static UIButton _nextPageButton;
-    private static Text _pageIndicator;
+    private static UIButton _searchButton;
+    private static UIButton prevPageButton;
+    private static UIButton nextPageButton;
+    private static Text pageLabel;
+    private static int currentPageIndex;
+    private static int currentPageCount = 1;
     private static Text _capacityText;
-    private static readonly MyImageButton[] expansionIcons = new MyImageButton[6];
+    private static readonly UiImageButton[] expansionIcons = new UiImageButton[6];
     private static readonly Text[] expansionLabels = new Text[6];
     private static ItemProto[] sortedItems;
     private static ItemProto[] itemCatalog;
@@ -80,7 +81,6 @@ public static class ItemInteraction {
     private static bool ShowNotStoredItem => ShowNotStoredItemEntry.Value;
 
     public static void LoadConfig(ConfigFile configFile) {
-        ShowNotStoredItemEntry = configFile.Bind("Item Interaction", "Show Not Stored Item", false, "是否显示未存储的物品。");
         SelectedFilterMaskEntry = configFile.Bind("Item Interaction", "Selected Filter Mask", 0,
             "物品交互页面的类型筛选位掩码。");
         if (SelectedFilterMaskEntry.Value < 0) {
@@ -88,83 +88,93 @@ public static class ItemInteraction {
         }
     }
 
-    public static void CreateUI(MyWindow wnd, RectTransform trans) {
+    public static void CreateUI(UiWindow wnd, RectTransform trans) {
         tab = trans;
         CreateUIInternal(wnd, trans);
+        FeUiStyle.ApplyTextTree(trans);
+        Array.Clear(renderedCounts, 0, renderedCounts.Length);
         nextRefresh = 0f;
         Array.Clear(renderedExpansionTiers, 0, renderedExpansionTiers.Length);
         renderedCapacity = null;
         renderedPage = null;
     }
 
-    private static void CreateUIInternal(MyWindow wnd, RectTransform parent) {
+    private static void CreateUIInternal(UiWindow wnd, RectTransform parent) {
         BuildLayout(wnd, parent,
             Grid(
-                rows: [Px(PageLayout.HeaderHeight), Px(146f), 1, Px(PageLayout.FooterHeight)],
-                rowGap: PageLayout.Gap,
+                rows: [Px(FeUiStyle.HeaderHeight), Px(146f), Fr(1f), Px(FeUiStyle.FooterHeight)],
+                rowGap: FeUiStyle.Gap,
                 children: [
-                    Header("亚空间仓储", "亚空间仓储摘要", objectName: "item-interaction-header", pos: (0, 0)),
+                    FeUiStyle.HeaderCard("亚空间仓储", "亚空间仓储摘要", "item-interaction-header").At(0, 0),
                     ContentCard(
-                        pos: (1, 0),
-                        objectName: "item-interaction-filter-card",
                         strong: true,
-                        rows: [Px(24f), 1],
+                        rows: [Px(24f), Fr(1f)],
                         children: [
-                            CardTitleNode("筛选条件", pos: (0, 0), objectName: "item-interaction-filter-title"),
+                            FeUiStyle.CardTitleNode("筛选条件", "item-interaction-filter-title").At(0, 0),
                             Grid(
-                                pos: (1, 0),
-                                rows: [1, 1, 1, 1],
-                                cols: [1, 1, 1, 1],
+                                rows: [Fr(1f), Fr(1f), Fr(1f), Fr(1f)],
+                                cols: [Fr(1f), Fr(1f), Fr(1f), Fr(1f)],
                                 rowGap: 4f,
-                                columnGap: PageLayout.InnerGap,
-                                children: BuildFilterNodes()),
-                        ]),
+                                columnGap: FeUiStyle.InnerGap,
+                                children: BuildFilterNodes()).At(1, 0),
+                        ]).At(1, 0).Name("item-interaction-filter-card"),
                     ContentCard(
-                        pos: (2, 0),
-                        objectName: "item-interaction-grid-card",
-                        rows: [Px(24f), Px(52f), 1],
+                        rows: [Px(24f), Px(52f), Fr(1f)],
                         rowGap: 6f,
                         children: [
-                            CardTitleNode("仓储物品", pos: (0, 0), objectName: "item-interaction-grid-title"),
+                            FeUiStyle.CardTitleNode("仓储物品", "item-interaction-grid-title").At(0, 0),
                             Grid(
-                                pos: (1, 0),
-                                cols: [1, Px(330f), Px(28f), Px(28f)],
+                                cols: [Fr(1f), Px(330f), Px(28f), Px(28f)],
                                 columnGap: 8f,
                                 children: [
-                                    TextNode("", wrap: true,
-                                        onBuilt: text => {
+                                    TextNode("", fontSize: 13, color: FeUiStyle.ResolveColor(FeTextTone.Body), wrap: true)
+                                        .At(0, 0).Name("item-interaction-grid-summary")
+                                        .OnBuilt(text => {
                                             _capacityText = text;
                                             text.supportRichText = true;
-                                        }, pos: (0, 0), objectName: "item-interaction-grid-summary"),
-                                    Grid(pos: (0, 1), cols: [1, 1, 1, 1, 1, 1],
-                                        children: BuildExpansionNodes()),
-                                    TipsButtonNode("FE.Storage.Expansion", "FE.Storage.ExpansionHelp",
-                                        pos: (0, 2), objectName: "item-interaction-expansion-tip"),
-                                    TipsButtonNode("提取物品", "提取物品说明",
-                                        pos: (0, 3), objectName: "item-interaction-grid-tip"),
-                                ]),
+                                        }),
+                                    Grid(cols: [Fr(1f), Fr(1f), Fr(1f), Fr(1f), Fr(1f), Fr(1f)],
+                                        children: BuildExpansionNodes()).At(0, 1),
+                                    Node((_, cell) => Ui.TipsButton(cell, 0f, cell.sizeDelta.y * 0.5f,
+                                        "FE.Storage.Expansion", "FE.Storage.ExpansionHelp"))
+                                        .At(0, 2).Name("item-interaction-expansion-tip"),
+                                    Node((_, cell) => Ui.TipsButton(cell, 0f, cell.sizeDelta.y * 0.5f,
+                                        "提取物品", "提取物品说明"))
+                                        .At(0, 3).Name("item-interaction-grid-tip"),
+                                ]).At(1, 0),
                             Grid(
-                                pos: (2, 0),
                                 rows: BuildEqualRows(RowCount),
                                 cols: BuildEqualRows(ColumnCount),
                                 rowGap: 4f,
                                 columnGap: 4f,
-                                children: BuildItemGridNodes()),
-                        ]),
-                    FooterCard(
-                        pos: (3, 0),
-                        objectName: "item-interaction-footer-card",
-                        cols: [1, 1, 1],
-                        columnGap: 12f,
+                                children: BuildItemGridNodes()).At(2, 0),
+                        ]).At(2, 0).Name("item-interaction-grid-card"),
+                    ContentCard(
                         children: [
-                            ButtonNode("上一页", onClick: PrevPage, onBuilt: btn => _prevPageButton = btn,
-                                pos: (0, 0), objectName: "item-interaction-footer-prev"),
-                            TextNode("", anchor: TextAnchor.MiddleCenter, onBuilt: text => _pageIndicator = text,
-                                pos: (0, 1), objectName: "item-interaction-page-indicator"),
-                            ButtonNode("下一页", onClick: NextPage, onBuilt: btn => _nextPageButton = btn,
-                                pos: (0, 2), objectName: "item-interaction-footer-next"),
-                        ]),
+                            Node((_, area) => BuildPagerBar(area)).At(0, 0).Name("item-interaction-pager"),
+                        ]).At(3, 0).Name("item-interaction-footer-card"),
                 ]));
+    }
+
+    private static void BuildPagerBar(RectTransform area) {
+        float cy = area.sizeDelta.y * 0.5f;
+        float width = area.sizeDelta.x;
+        prevPageButton = Ui.Button(area, 0f, cy, "上一页", () => SetPage(currentPageIndex - 1),
+            width: 120f, fontSize: 15, objectName: "item-interaction-prev-page");
+        nextPageButton = Ui.Button(area, Math.Max(0f, width - 120f), cy, "下一页", () => SetPage(currentPageIndex + 1),
+            width: 120f, fontSize: 15, objectName: "item-interaction-next-page");
+        pageLabel = Ui.Text(area, Math.Max(0f, (width - 330f) * 0.5f), cy, "", 15, "item-interaction-page-label");
+        pageLabel.rectTransform.sizeDelta = new Vector2(330f, 36f);
+        pageLabel.alignment = TextAnchor.MiddleCenter;
+        FeUiStyle.ApplyText(pageLabel, FeTextTone.Body);
+    }
+
+    private static void SetPage(int page) {
+        int clamped = Math.Max(0, Math.Min(page, Math.Max(0, currentPageCount - 1)));
+        if (clamped != currentPageIndex) {
+            currentPageIndex = clamped;
+            RefreshUI(force: true);
+        }
     }
 
     /// <summary>每档固定一个图标与状态，供料变化不改变布局。</summary>
@@ -172,75 +182,77 @@ public static class ItemInteraction {
         var nodes = new List<LayoutNode>();
         for (int i = 0; i < expansionIcons.Length; i++) {
             int index = i;
-            nodes.Add(Grid(pos: (0, i), rows: [Px(30f), Px(20f)], children: [
-                ImageButtonNode(proto: LDB.items.Select(MainProgressMatrixIds[i]), size: 28f,
-                    onBuilt: button => {
-                        expansionIcons[index] = button;
-                        button.uiButton.tips.type = UIButton.ItemTipType.Other;
-                        button.uiButton.tips.itemId = 0;
-                    },
-                    pos: (0, 0), objectName: $"expansion-matrix-{i}"),
-                TextNode("", fontSize: 10, anchor: TextAnchor.MiddleCenter,
-                    onBuilt: text => expansionLabels[index] = text, pos: (1, 0), objectName: $"expansion-state-{i}"),
-            ]));
+            nodes.Add(Grid(rows: [Px(30f), Px(20f)], children: [
+                Node((_, cell) => {
+                    var button = Ui.ImageButton(cell, (cell.sizeDelta.x - 28f) * 0.5f, cell.sizeDelta.y * 0.5f,
+                        LDB.items.Select(MainProgressMatrixIds[index]), 28f, 28f, objectName: $"expansion-matrix-{index}");
+                    expansionIcons[index] = button;
+                    button.UiButton.tips.type = UIButton.ItemTipType.Other;
+                    button.UiButton.tips.itemId = 0;
+                }).At(0, 0).Name($"expansion-matrix-{i}"),
+                TextNode("", fontSize: 10, color: FeUiStyle.ResolveColor(FeTextTone.Body), anchor: TextAnchor.MiddleCenter)
+                    .At(1, 0).Name($"expansion-state-{i}")
+                    .OnBuilt(text => expansionLabels[index] = text),
+            ]).At(0, i));
         }
         return nodes;
     }
 
     private static IReadOnlyList<LayoutNode> BuildFilterNodes() {
         var nodes = new List<LayoutNode> {
-            CheckBoxNode(ShowNotStoredItemEntry, "显示未存储的物品",
-                onBuilt: cb => cb.OnChecked += () => RefreshUI(force: true),
-                pos: (0, 0), span: (1, 2), objectName: "item-interaction-show-empty"),
-            ButtonNode("FE.Metadata.Exchange", onClick: () => {
+            Node((_, cell) => {
+                Ui.CheckBox(cell, 0f, cell.sizeDelta.y * 0.5f, ShowNotStoredItemEntry, "显示未存储的物品",
+                    _ => RefreshUI(force: true));
+            }).At(0, 0).Span(1, 2).Name("item-interaction-show-empty"),
+            ButtonNode("FE.Metadata.Exchange", () => {
                 MetadataExchangeSync.Request();
                 RefreshUI(force: true);
-            },
-                onBuilt: button => {
-                    _metadataExchangeButton = button;
-                    button.tips.tipTitle = "FE.Metadata.Exchange".Translate();
-                    button.tips.tipText = "FE.Metadata.ExchangeHelp".Translate();
-                }, pos: (0, 2)),
-            ButtonNode("查找指定物品", onClick: () => { SearchSpecifiedItem(150f); },
-                pos: (0, 3), objectName: "item-interaction-search"),
+            }).At(0, 2).OnBuilt(button => {
+                _metadataExchangeButton = button;
+                button.BindTooltip(btn => {
+                    btn.tips.tipTitle = "FE.Metadata.Exchange".Translate();
+                    btn.tips.tipText = "FE.Metadata.ExchangeHelp".Translate();
+                });
+            }),
+            ButtonNode("查找指定物品", SearchSpecifiedItem)
+                .At(0, 3).Name("item-interaction-search")
+                .OnBuilt(button => _searchButton = button),
         };
 
         for (int i = 0; i < ItemTypeFilters.Length; i++) {
             int row = i / FilterColumnCount;
             int col = i % FilterColumnCount;
             int filterIndex = i;
-            nodes.Add(CheckBoxNode(IsFilterSelected(filterIndex), ItemTypeFilters[i].labelKey, 14,
-                onBuilt: cb => {
-                    _typeFilterChecks[filterIndex] = cb;
-                    cb.OnChecked += () => {
-                        SaveSelectedFilterMask();
-                        _currentPage = 0;
-                        RefreshUI(force: true);
-                    };
-                },
-                pos: (row + 1, col), objectName: $"item-interaction-filter-{filterIndex}"));
-        }
-
-        nodes.Add(CheckBoxNode(IsFilterSelected(ItemTypeFilters.Length), "万物分馏", 14,
-            onBuilt: cb => {
-                _fractionateGroupCheckBox = cb;
-                cb.OnChecked += () => {
+            string labelKey = ItemTypeFilters[i].labelKey;
+            nodes.Add(Node((_, cell) => {
+                var cb = Ui.CheckBox(cell, 0f, cell.sizeDelta.y * 0.5f, IsFilterSelected(filterIndex), labelKey, 14);
+                _typeFilterChecks[filterIndex] = cb;
+                cb.OnChecked += _ => {
                     SaveSelectedFilterMask();
-                    _currentPage = 0;
+                    currentPageIndex = 0;
                     RefreshUI(force: true);
                 };
-            },
-            pos: (3, 3), objectName: "item-interaction-filter-fractionate"));
+            }).At(row + 1, col).Name($"item-interaction-filter-{filterIndex}"));
+        }
+
+        nodes.Add(Node((_, cell) => {
+            var cb = Ui.CheckBox(cell, 0f, cell.sizeDelta.y * 0.5f, IsFilterSelected(ItemTypeFilters.Length), "万物分馏", 14);
+            _fractionateGroupCheckBox = cb;
+            cb.OnChecked += _ => {
+                SaveSelectedFilterMask();
+                currentPageIndex = 0;
+                RefreshUI(force: true);
+            };
+        }).At(3, 3).Name("item-interaction-filter-fractionate"));
 
         return nodes;
     }
 
     private static IReadOnlyList<LayoutTrack> BuildEqualRows(int count) {
-        var rows = new List<LayoutTrack>();
+        var rows = new List<LayoutTrack>(count);
         for (int i = 0; i < count; i++) {
-            rows.Add(1);
+            rows.Add(Fr(1f));
         }
-
         return rows;
     }
 
@@ -250,20 +262,22 @@ public static class ItemInteraction {
             for (int col = 0; col < ColumnCount; col++) {
                 int r = row;
                 int c = col;
-                nodes.Add(ImageButtonNode(size: 40f,
-                    onBuilt: btn => {
-                        btnItems[r, c] = btn
-                            .WithClickEvent(() => MoveItem(btn, true), () => MoveItem(btn, false))
-                            .WithDeselectOnHover(true, () => SelectedItemID = 0);
-                    },
-                    pos: (r, c), objectName: $"item-interaction-item-{r}-{c}"));
+                nodes.Add(Node((_, cell) => {
+                    var btn = Ui.ImageButton(cell, (cell.sizeDelta.x - 40f) * 0.5f, cell.sizeDelta.y * 0.5f,
+                        null, 40f, 40f, objectName: $"item-interaction-item-{r}-{c}");
+                    FeUiStyle.ApplyText(btn.CountText, FeTextTone.Accent, FeTextMaterialMode.VanillaGlow5x);
+                    btn.OnClick += () => MoveItem(btn, true);
+                    btn.OnRightClick += () => MoveItem(btn, false);
+                    btn.WithDeselectOnHover(true);
+                    btn.OnDeselect += () => SelectedItemID = 0;
+                    btnItems[r, c] = btn;
+                }).At(r, c).Name($"item-interaction-item-{r}-{c}"));
             }
         }
-
         return nodes;
     }
 
-    private static void MoveItem(MyImageButton button, bool leftClick) {
+    private static void MoveItem(UiImageButton button, bool leftClick) {
         ClickToMoveModDataItem(button.ProtoID, leftClick);
         RefreshUI(force: true);
     }
@@ -280,15 +294,15 @@ public static class ItemInteraction {
         if (!force && now < nextRefresh && renderedPage?.language == language) { return; }
         nextRefresh = now + RefreshInterval;
 
-        _metadataExchangeButton.button.interactable = GetModDataItemCount(IFE实体元数据) > 0;
-        List<(ItemProto item, long count)> items = GetDisplayItems();
-        int totalPages = Math.Max(1, (items.Count + ItemsPerPage - 1) / ItemsPerPage);
-        if (_currentPage >= totalPages) {
-            _currentPage = totalPages - 1;
+        if (_metadataExchangeButton != null) {
+            _metadataExchangeButton.button.interactable = GetModDataItemCount(IFE实体元数据) > 0;
         }
 
-        int startIndex = _currentPage * ItemsPerPage;
-        int endIndex = Math.Min(startIndex + ItemsPerPage, items.Count);
+        List<(ItemProto item, long count)> items = GetDisplayItems();
+        currentPageCount = Math.Max(1, (items.Count + ItemsPerPage - 1) / ItemsPerPage);
+        currentPageIndex = Math.Max(0, Math.Min(currentPageIndex, currentPageCount - 1));
+        int startIndex = currentPageIndex * ItemsPerPage;
+        int endIndex = Math.Min(items.Count, startIndex + ItemsPerPage);
 
         int i = 0;
         int hoveredItemId = 0;
@@ -296,11 +310,17 @@ public static class ItemInteraction {
             (ItemProto item, long count) = items[idx];
             int row = i / ColumnCount;
             int col = i % ColumnCount;
-            btnItems[row, col].gameObject.SetActive(true);
-            btnItems[row, col].Proto = item;
-            btnItems[row, col].SetCount(count);
-            btnItems[row, col].Selected = SelectedItemID > 0 && item.ID == SelectedItemID;
-            if (btnItems[row, col].uiButton.isPointerEnter) { hoveredItemId = item.ID; }
+            UiImageButton button = btnItems[row, col];
+            button.gameObject.SetActive(true);
+            if (!ReferenceEquals(button.Proto, item)) { button.Proto = item; }
+            if (renderedCounts[row, col] != count) {
+                renderedCounts[row, col] = count;
+                button.CountText.text = count.FormatKMG();
+                button.CountText.gameObject.SetActive(true);
+            }
+            bool selected = SelectedItemID > 0 && item.ID == SelectedItemID;
+            if (button.Selected != selected) { button.Selected = selected; }
+            if (button.UiButton.isPointerEnter) { hoveredItemId = item.ID; }
             i++;
         }
         for (; i < ItemsPerPage; i++) {
@@ -310,7 +330,13 @@ public static class ItemInteraction {
         }
 
         UpdateSummary(hoveredItemId, language);
-        UpdatePagination(totalPages, language);
+        if (prevPageButton != null) { prevPageButton.button.interactable = currentPageIndex > 0; }
+        if (nextPageButton != null) { nextPageButton.button.interactable = currentPageIndex < currentPageCount - 1; }
+        var page = (currentPageIndex, currentPageCount, language);
+        if (pageLabel != null && renderedPage != page) {
+            pageLabel.text = string.Format("第{0}页 / 共{1}页".Translate(), currentPageIndex + 1, currentPageCount);
+        }
+        renderedPage = page;
     }
 
     private static void UpdateSummary(int hoveredItemId, int language) {
@@ -352,28 +378,27 @@ public static class ItemInteraction {
             if (renderedExpansionTiers[i] == tier) { continue; }
             renderedExpansionTiers[i] = tier;
 
-            MyImageButton icon = expansionIcons[i];
+            UiImageButton icon = expansionIcons[i];
             icon.Selected = active;
             string status = active ? "FE.Storage.Active".Translate() : "FE.Storage.Standby".Translate();
             string label = active ? status : string.Empty;
             if (expansionLabels[i].text != label) { expansionLabels[i].text = label; }
-            UIButton button = icon.uiButton;
+            UIButton button = icon.UiButton;
             button.tips.tipTitle = LDB.items.Select(matrixId)?.name ?? "?";
             button.tips.tipText = string.Format("FE.Storage.ExpansionTierTip".Translate(), status, supplySeconds, displayedGain, overflow);
             button.UpdateTip();
         }
     }
 
-    private static void SearchSpecifiedItem(float y) {
+    private static void SearchSpecifiedItem() {
         ClearAllGroupFilters();
         RefreshUI(force: true);
 
-        //物品选取窗口左上角的X值（anchoredPosition是中心点）
-        float popupX = tab.anchoredPosition.x - tab.rect.width / 2;
-        //物品选取窗口左上角的Y值（anchoredPosition是中心点）
-        float popupY = tab.anchoredPosition.y + tab.rect.height / 2 - y;
-        UIItemPickerExtension.Popup(new(popupX, popupY), item => {
-            if (item == null) return;
+        var picker = UIRoot.instance?.uiGame?.itemPicker;
+        if (picker == null || picker.active || _searchButton == null) { return; }
+        var anchor = _searchButton;
+        FeatureBootstrap.Mod.PickItem().Anchor(anchor).ShowLocked().OnSelected(item => {
+            if (item == null || anchor == null || anchor != _searchButton || !anchor.gameObject.activeInHierarchy) { return; }
             if (GetModDataItemCount(item.ID) == 0) {
                 ShowNotStoredItemEntry.Value = true;
             }
@@ -382,10 +407,10 @@ public static class ItemInteraction {
             List<(ItemProto item, long count)> items = GetDisplayItems();
             int index = items.FindIndex(tuple => tuple.item.ID == item.ID);
             if (index >= 0) {
-                _currentPage = index / ItemsPerPage;
+                currentPageIndex = index / ItemsPerPage;
             }
             RefreshUI(force: true);
-        }, true, item => true);
+        }).Open();
     }
 
     private static List<(ItemProto item, long count)> GetDisplayItems() {
@@ -488,35 +513,7 @@ public static class ItemInteraction {
             _fractionateGroupCheckBox.Checked = false;
         }
         SaveSelectedFilterMask();
-        _currentPage = 0;
-    }
-
-    private static void PrevPage() {
-        if (_currentPage <= 0) {
-            return;
-        }
-        _currentPage--;
-        RefreshUI(force: true);
-    }
-
-    private static void NextPage() {
-        _currentPage++;
-        RefreshUI(force: true);
-    }
-
-    private static void UpdatePagination(int totalPages, int language) {
-        var page = (_currentPage, totalPages, language);
-        if (renderedPage == page) { return; }
-        renderedPage = page;
-        if (_pageIndicator != null) {
-            _pageIndicator.text = string.Format("第{0}页 / 共{1}页".Translate(), _currentPage + 1, totalPages);
-        }
-        if (_prevPageButton != null) {
-            _prevPageButton.button.interactable = _currentPage > 0;
-        }
-        if (_nextPageButton != null) {
-            _nextPageButton.button.interactable = _currentPage < totalPages - 1;
-        }
+        currentPageIndex = 0;
     }
 
     #region 模组存档接口实现
@@ -531,8 +528,18 @@ public static class ItemInteraction {
 
     public static void IntoOtherSave() {
         SelectedItemID = 0;
-        _currentPage = 0;
-        ClearAllGroupFilters();
+        // 切档已释放窗口，直接清空筛选状态，避免访问旧窗口的 Unity 控件。
+        tab = null;
+        prevPageButton = null;
+        nextPageButton = null;
+        pageLabel = null;
+        currentPageIndex = 0;
+        currentPageCount = 1;
+        _searchButton = null;
+        if (SelectedFilterMaskEntry != null) { SelectedFilterMaskEntry.Value = 0; }
+        _fractionateGroupCheckBox = null;
+        Array.Clear(_typeFilterChecks, 0, _typeFilterChecks.Length);
+        Array.Clear(btnItems, 0, btnItems.Length);
         nextRefresh = 0f;
         renderedCapacity = null;
         Array.Clear(renderedExpansionTiers, 0, renderedExpansionTiers.Length);

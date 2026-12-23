@@ -1,5 +1,6 @@
 ﻿using System;
 using System.Collections.Generic;
+using DSPCore;
 using FE.Logic.Enhancements.Stacking;
 using HarmonyLib;
 using UnityEngine;
@@ -56,24 +57,43 @@ public static partial class StationWindowPresentation {
         __instance.popupBoxRect.SetAsLastSibling();
     }
 
-    /// <summary>用原版按钮创建本行模式控件，并在对象存活期间复用组件与点击回调。</summary>
+    /// <summary>两种物流站窗口共用 DSPCore 按钮，位置和样式跟随当前槽位的原版供需按钮。</summary>
     private static StorageModeButtonView CreateStorageModeButton(Button template, string name, Action onClick) {
-        Transform parent = template.transform.parent;
-        Transform existing = parent.Find(name);
-        GameObject go = existing != null ? existing.gameObject
-            : GameObject.Instantiate(template.gameObject, parent, false);
-        go.name = name;
-        StorageModeButtonView view = new() {
-            GameObject = go,
-            Button = go.GetComponent<Button>(),
-            Label = go.GetComponentInChildren<Text>(true),
-            Icon = go.GetComponent<Image>(),
-            Rect = go.GetComponent<RectTransform>(),
+        var parent = (RectTransform)template.transform.parent;
+        var button = parent.Find(name)?.GetComponent<UiFlatButton>();
+        if (button == null) {
+            button = Ui.FlatButton(parent, 0, 0, objectName: name);
+            var source = (RectTransform)template.transform;
+            button.RectTrans.anchorMin = source.anchorMin;
+            button.RectTrans.anchorMax = source.anchorMax;
+            button.RectTrans.pivot = source.pivot;
+            button.RectTrans.sizeDelta = source.sizeDelta;
+            button.UiButton.transitions = [];
+            button.transform.Find("frame")?.gameObject.SetActive(false);
+            if (button.LabelText != null) { button.LabelText.gameObject.SetActive(false); }
+            var label = template.GetComponentInChildren<Text>(true);
+            if (label != null) { UnityEngine.Object.Instantiate(label, button.transform, false); }
+        }
+        Image icon = button.GetComponent<Image>() ?? button.gameObject.AddComponent<Image>();
+        if (template.image != null) {
+            icon.sprite = template.image.sprite;
+            icon.type = template.image.type;
+        }
+        Button click = button.UiButton.button;
+        click.targetGraphic = icon;
+        click.colors = template.colors;
+        click.transition = template.transition;
+        click.onClick.RemoveAllListeners();
+        click.onClick.AddListener(() => onClick());
+        button.gameObject.SetActive(false);
+        Text[] texts = button.GetComponentsInChildren<Text>(true);
+        Text clonedLabel = texts.Length > 0 ? texts[texts.Length - 1] : button.LabelText;
+        return new StorageModeButtonView {
+            GameObject = button.gameObject,
+            Label = clonedLabel,
+            Icon = icon,
+            Rect = button.RectTrans,
         };
-        view.Button.onClick.RemoveAllListeners();
-        view.Button.onClick.AddListener(() => onClick());
-        go.SetActive(false);
-        return view;
     }
 
 
@@ -549,7 +569,6 @@ public static partial class StationWindowPresentation {
     /// <summary>本行模式按钮的控件引用与上次渲染结果，渲染一致时跳过赋值。</summary>
     private sealed class StorageModeButtonView {
         public GameObject GameObject;
-        public Button Button;
         public Text Label;
         public Image Icon;
         public RectTransform Rect;
