@@ -54,7 +54,7 @@ mod manager.
 <QqFolderId>实际的群文件夹ID</QqFolderId>
 ```
 
-ID 从目标群的 NapCat `get_group_root_files` 响应 `folders[].folder_id` 取得，不能使用文件夹显示名称。qqbot 先确认该群中存在对应文件夹；错误或无权限会失败，不回退最外层。接口的每个文件条目携带 `folder_id`，上传、同名文件替换及回执均限定在该目录。成功缓存按接收群集合、目录和包隔离，原群根目录缓存保持兼容；换目录会重新交给服务端核对，不搬迁或删除原目录文件。
+请先安装正式的 `qqbot` 命令。模式 `1` 将本地筛选后待发的 ZIP 按群合并，调用 `qqbot publish <ZIP...> --group <群号> --folder <目录ID或/>`。qqbot 核对已有目录、按内容去重，并根据 ZIP 所在仓库的最新提交生成通知。所有目标命令成功后才更新本地缓存。请核对回执中的群号、目录、包名与哈希；失败或超时先核对实际结果，不自动重传。
 
 本项目与 MLJ_InFalsus_Mods 各自在自己的 DefaultPath.props 配置目标目录。只有服务端确认每个群、目录、包名和内容哈希后，客户端才保存成功缓存。DSP 自动模式仍按最新提交筛选 QQ 候选；仅更换目录、当前提交未涉及模组时，使用 `AfterBuildEvent.exe 1 <项目名>` 明确选择需要投递到新目录的包。
 
@@ -80,13 +80,13 @@ ID 从目标群的 NapCat `get_group_root_files` 响应 `folders[].folder_id` �
 | FractionateEverything | Cheats、Game Breaking、Quality of Life |
 | GetDspData | Info |
 
-首次发布前，在仓库根目录安装固定版本的 CLI：
+首次发布前，在本机全局安装固定版本的 CLI：
 
 ```powershell
-dotnet tool install tcli --version 0.2.4 --tool-path .codex/tools/tcli
+dotnet tool install -g tcli --version 0.2.4
 ```
 
-认证沿用 Windows User 范围的 `THUNDERSTORE_API_TOKEN`，为空时查 Machine 范围。工具只向上传子进程映射 `TCLI_AUTH_TOKEN`，不将密钥写入文件、日志或命令参数。
+认证沿用 Windows User 范围的 `THUNDERSTORE_TOKEN_MengLei`，为空时查 Machine 范围。工具只向上传子进程映射 `TCLI_AUTH_TOKEN`，不将密钥写入文件、日志或命令参数。
 
 用户明确批准清单中的包、版本及文件后，执行准备结果打印的命令，例如：
 

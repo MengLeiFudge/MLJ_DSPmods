@@ -77,9 +77,7 @@ internal sealed class ThunderstorePackage : IDisposable {
             files.Add(changelog);
         }
         if (name == "FractionateEverything") {
-            files.Add(Path.Combine(projectDir, "bin", configuration, "FractionateEverything.Resources.dll"));
-        } else if (name == "GetDspData") {
-            files.Add(Path.Combine(PathConfig.SolutionFullDir, "lib", "Newtonsoft.Json.dll"));
+            files.Add(Path.Combine(projectDir, "bin", configuration, "FractionateEverything.Resource.dll"));
         }
         foreach (string file in files) {
             RequireFile(file);

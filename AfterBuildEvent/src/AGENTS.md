@@ -11,7 +11,7 @@ supporting workflow so `AfterBuildEvent.cs` remains the entry/router instead of 
 | `Utils.cs` | 195 | Mod management helpers (combination math, r2 enable/disable) |
 | `CmdProcess.cs` | 75 | Persistent cmd.exe process wrapper |
 | `PathConfig.cs` | path config | All path constants, auto-detects latest nuget version, reads external mod source/cache paths |
-| `Publishing/` | mode 1 publish/package workflow | R2 copy, zip packaging, package/publish DTOs, qqbot `publish-local` request |
+| `Publishing/` | mode 1 publish/package workflow | R2 copy, zip packaging, package/publish DTOs, the registered `qqbot publish` command |
 | `LibraryUpdate/` | mode 2 DLL workflow + mode 6 external refs | Publicize/decompile game DLLs and installed R2 mod DLLs; generate cache-backed compile reference props |
 | `CalcJson/` | mode 3 JSON workflow | Calculator raw JSON generation, cache signature, `gameData.ts` version sync |
 | `CalcIcons/` | mode 4 icon workflow + mode 3 icon tail | Required icon discovery, offline/game icon export, asset sync |
@@ -46,9 +46,9 @@ skip remote sync and continue with local source inspection. This keeps offline q
 spending tens of seconds per mod waiting for GitHub. Modes `1`, `3`, and `4` keep their existing completion
 behavior.
 
-Interactive usage reads the mode from stdin. An empty stdin is treated as option `1`. When a user manually chooses option `1`, the tool must still call the local qqbot admin API and dispatch the configured zip files before asking whether to launch Dyson Sphere Program.
+Interactive usage reads the mode from stdin. An empty stdin is treated as option `1`. When a user manually chooses option `1`, the tool must still call the registered `qqbot publish` command and dispatch the configured zip files before asking whether to launch Dyson Sphere Program.
 
-Required publish usage passes mode `1` as argv. The latest commit body is the publish message source; commit the verified code using the global `git-workflow` standard for concise change descriptions, without adding a separate release report or verification log to the commit body. This automated publish flow applies to manual/local agent work and qqbot/Codex automation work; do not use the old no-argument interactive mode as publish completion.
+Required publish usage passes mode `1` as argv. qqbot generates the notification from the latest commit; commit the verified code using the global `git-workflow` standard for concise change descriptions, without adding a separate release report or verification log to the commit body. This automated publish flow applies to manual/local agent work and qqbot/Codex automation work; do not use the old no-argument interactive mode as publish completion.
 
 ```bash
 ./AfterBuildEvent.exe 1
@@ -73,7 +73,7 @@ Agent publish order is mandatory:
 2. run the required verification commands
 3. commit the verified code
 4. after the worktree is accepted and merged back into the Windows-mounted target branch, build the solution
-5. run `AfterBuildEvent.exe 1`; the tool reads the current branch, HEAD, commit subject, and commit body from the merged checkout
+5. run `AfterBuildEvent.exe 1`; qqbot reads the latest commit from the ZIP's checkout
 
 Do not run `AfterBuildEvent.exe 1` before the commit. The qqbot publish message reads the latest git commit from the repository; running before commit will publish the previous commit title even if the built DLL already contains local changes.
 
@@ -82,13 +82,8 @@ In automation mode, option `1` keeps the packaging/R2 sync behavior but changes 
 - create zip packages under `ModZips`
 - before creating a package, delete only the current target zip path for the same project/version; do not clear other versions from `ModZips`
 - maintain a local package content-hash cache under `ModZips\publish-content-sha256\`; packages whose content hash matches the local cache must not be included in the qqbot request
-- build a JSON request in memory and post it to qqbot's localhost-only `/admin/api/artifacts/publish-local` only when at least one configured package content changed
-- include `timestamp`, `project_id`, current `branch`, current `commit_hash`, current `commit_subject`, current `commit_detail`, and a `files` array
-- publish only zip files explicitly listed by `PublishTargets`; qqbot must not hard-code which MLJ_DSPmods packages are publishable
-- each file entry includes path, upload name, SHA256, and target QQ groups
-- `sha256` is the zip file integrity checksum; `content_sha256` is the stable hash of zip entry names, sizes, and bytes and is sent as metadata
-- qqbot must independently recalculate zip content hash from the received local path and compare it with its own cache before delete/upload/message; do not rely on timestamp or on trusting the client-provided `content_sha256`
-- successful publish logs must report qqbot's returned `uploaded`, `deleted`, and `skipped` counts; do not use the request file count as the actual pushed count
+- read `qqbot-publish`; batch only configured `PublishTargets` ZIPs per group and invoke `qqbot publish <ZIP...> --group <group> --folder <folder-or-/>` once per target
+- let qqbot handle directory resolution, hashes, duplicate detection and notifications. Save the local cache only after every command succeeds. Check each receipt against the group, directory, name and hash; stop on missing confirmation or timeout and verify actual results before retrying
 - if upload succeeds, do not open Explorer
 - if qqbot is unavailable or upload fails, open Explorer at `ModZips` so the package is still visible, report the real failure, and do not claim the package was delivered
 - do not ask whether to launch Dyson Sphere Program
@@ -102,9 +97,9 @@ Codex final replies for publish runs must include the `AfterBuildEvent.exe 1` co
 
 `ThunderstorePackage` 锁定已有 ZIP，核对 csproj、manifest、DLL、插件版本，以及 ZIP 中每个文件与当前构建/素材的内容。ZIP 来源固定为 `AfterBuildEvent/bin/<Configuration>/ModZips`，与模式 `1` 的规定工作目录一致。缺失 README、过期或多余文件均阻止商店发布。
 
-`ThunderstoreApi` 查询精确远端版本和 DSP 社区分类，沿用已有页面标签；只有明确 404 才表示版本不存在，网络错误直接失败。新包标签使用代码中的默认分类并核对官方 slug。`ThunderstorePublisher` 生成不含密钥的清单/TOML；上传前重新核对哈希、分类与版本唯一性。认证仅从 Windows User/Machine 的 `THUNDERSTORE_API_TOKEN` 注入子进程 `TCLI_AUTH_TOKEN`，不落盘。
+`ThunderstoreApi` 查询精确远端版本和 DSP 社区分类，沿用已有页面标签；只有明确 404 才表示版本不存在，网络错误直接失败。新包标签使用代码中的默认分类并核对官方 slug。`ThunderstorePublisher` 生成不含密钥的清单/TOML；上传前重新核对哈希、分类与版本唯一性。认证仅从 Windows User/Machine 的 `THUNDERSTORE_TOKEN_MengLei` 注入子进程 `TCLI_AUTH_TOKEN`，不落盘。
 
-本地 tcli 固定安装 0.2.4。上传调用 `publish --config-path ... --file ...`，五分钟超时，不自动重试；失败、超时及正常返回都查询远端并在 `.codex/publish/thunderstore/` 保留脱敏回执。只在精确版本激活且社区、分类一致时报告远端确认，社区审核状态另报。恢复时先查回执和远端，禁止盲目重传或自动递增版本。
+本机固定路径 `%USERPROFILE%\.dotnet\tools\tcli.exe` 统一安装 `tcli 0.2.4`（`dotnet tool install -g tcli --version 0.2.4`）。上传调用 `publish --config-path ... --file ...`，五分钟超时，不自动重试；失败、超时及正常返回都查询远端并在 `.codex/publish/thunderstore/` 保留脱敏回执。只在精确版本激活且社区、分类一致时报告远端确认，社区审核状态另报。恢复时先查回执和远端，禁止盲目重传或自动递增版本。
 
 ## Option 2 — UpdateLibDll Detail
 
@@ -190,5 +185,4 @@ local mod/tool project it packages or uses for calculator export, and those refe
 `ZipMod()` 按文件名排序，并保留源文件的实际最后修改时间。BepInEx 通过 DLL 路径和修改时间判断是否重读插件及依赖声明；不得将所有 ZIP 条目设为统一固定时间，否则覆盖更新可能继续使用旧依赖缓存。
 
 ZIP 时间字段遵循格式本身的精度；文件内容是否变化仍由内容哈希判定。不要用 ZIP 时间、源文件时间或 ZIP 字节哈希代替内容去重。
-Mode `1` also maintains the local publish guard in `ModZips\publish-content-sha256\`. Only update that cache after
-the qqbot request succeeds. A package that matches the local content hash must not be sent to qqbot at all.
+Mode `1` keeps the local content guard per group set, folder and package. See the mode 1 rules above.

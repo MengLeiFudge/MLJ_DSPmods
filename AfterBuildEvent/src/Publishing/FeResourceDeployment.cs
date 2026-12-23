@@ -11,7 +11,7 @@ static partial class AfterBuildEvent {
         string pluginDir = Path.Combine(R2PluginsDir, "MengLei-FractionateEverything");
         string backupDir = Path.Combine(SolutionFullDir, ".codex", "trash", "fe-assets",
             DateTime.UtcNow.ToString("yyyyMMdd-HHmmss-fffffff"));
-        foreach (string name in new[] { "fe", "fe.old" }) {
+        foreach (string name in new[] { "fe", "fe.old", "FractionateEverything.Resources.dll", "FractionateEverything.Resources.dll.old" }) {
             string source = Path.Combine(pluginDir, name);
             if (!File.Exists(source)) { continue; }
             Directory.CreateDirectory(backupDir);

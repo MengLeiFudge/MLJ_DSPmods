@@ -3,7 +3,6 @@ using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Net;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -19,24 +18,9 @@ static partial class AfterBuildEvent {
     #region 更新mod、打包、启动游戏
 
     /// <summary>
-    /// 本机 qqbot publish-local HTTP 请求的超时时间，单位为毫秒。
-    /// </summary>
-    private const int QqbotArtifactUploadTimeoutMs = 60000;
-
-    /// <summary>
-    /// 自动投递压缩包时使用的 qqbot project_id。
-    /// </summary>
-    private const string AutoUploadProjectId = "mlj_dspmods";
-
-    /// <summary>
     /// 接收已配置发布包的默认 QQ 群。
     /// </summary>
     private const int AutoUploadGroupId = 319567534;
-
-    /// <summary>
-    /// 仅限本机访问、接收已构建压缩包路径的 qqbot 管理端点。
-    /// </summary>
-    private const string QqbotArtifactUploadUrl = "http://127.0.0.1:8080/admin/api/artifacts/publish-local";
 
     /// <summary>
     /// 模式 1 生成的一个项目压缩包，包含完整性哈希和内容哈希。
@@ -88,29 +72,9 @@ static partial class AfterBuildEvent {
         public string ProjectName { get; set; } = "";
 
         /// <summary>
-        /// publish-local 文件条目 targets 数组中包含的 QQ 群 ID。
+        /// 接收该项目的群号。
         /// </summary>
         public int[] GroupIds { get; set; } = [];
-    }
-
-    /// <summary>
-    /// 当响应正文包含 uploaded/deleted/skipped 数组时解析出的 qqbot publish-local 响应计数。
-    /// </summary>
-    private sealed class QqbotPublishSummary {
-        /// <summary>
-        /// qqbot 报告为已上传的压缩包条目数。
-        /// </summary>
-        public int UploadedCount { get; set; }
-
-        /// <summary>
-        /// qqbot 报告为已删除的旧产物数。
-        /// </summary>
-        public int DeletedCount { get; set; }
-
-        /// <summary>
-        /// qqbot 报告为因未变化而跳过的压缩包条目数。
-        /// </summary>
-        public int SkippedCount { get; set; }
     }
 
     /// <summary>
@@ -133,7 +97,7 @@ static partial class AfterBuildEvent {
         public bool Succeeded { get; set; }
 
         /// <summary>
-        /// 实际已向 qqbot 发送 HTTP publish-local 请求时为 true。
+        /// 本次有包需要交给 qqbot 处理时为 true。
         /// </summary>
         public bool SentRequest { get; set; }
     }
@@ -246,12 +210,8 @@ static partial class AfterBuildEvent {
                 fileList.Add(projectIcon);
             }
             //额外文件
-            if (projectName == "GetDspData") {
-                //Newtonsoft.Json.dll
-                string jsonDll = $@"{SolutionDir}\lib\Newtonsoft.Json.dll";
-                fileList.Add(jsonDll);
-            } else if (projectName == "FractionateEverything") {
-                fileList.Add(GetProjectOutputPath(projectName, BuildConfiguration, "FractionateEverything.Resources.dll"));
+            if (projectName == "FractionateEverything") {
+                fileList.Add(GetProjectOutputPath(projectName, BuildConfiguration, "FractionateEverything.Resource.dll"));
             }
             //打包
             if (!Directory.Exists(r2ModDir)) {
@@ -312,6 +272,7 @@ static partial class AfterBuildEvent {
                 Console.WriteLine(finishMessage);
                 return;
             }
+            Environment.ExitCode = 1;
             Process.Start("explorer", @".\ModZips");
             Console.WriteLine("自动模式完成：自动上传失败，已打开 ModZips 文件夹，不启动游戏");
             return;
@@ -533,8 +494,7 @@ static partial class AfterBuildEvent {
 
         string folderId = QqFolderId;
         List<GeneratedPackageInfo> publishablePackages = GetLocallyChangedPublishPackages(configuredPackages, folderId);
-        JArray files = BuildQqbotPublishFiles(publishablePackages, folderId);
-        if (files.Count == 0) {
+        if (publishablePackages.Count == 0) {
             Console.WriteLine("自动上传跳过：本次没有内容变化的配置 zip，无需通知 qqbot");
             return new() {
                 Succeeded = true,
@@ -543,51 +503,31 @@ static partial class AfterBuildEvent {
         }
 
         try {
-            JObject payload = new() {
-                ["timestamp"] = DateTime.UtcNow.ToString("O"),
-                ["project_id"] = AutoUploadProjectId,
-                ["branch"] = TryGetGitOutput("branch --show-current"),
-                ["commit_hash"] = TryGetGitOutput("rev-parse HEAD"),
-                ["commit_subject"] = TryGetGitOutput("log -1 --pretty=%s"),
-                ["commit_detail"] = TryGetGitOutput("log -1 --pretty=%b"),
-                ["files"] = files,
-            };
-            byte[] body = Utf8NoBom.GetBytes(payload.ToString());
-            HttpWebRequest request = (HttpWebRequest)WebRequest.Create(QqbotArtifactUploadUrl);
-            request.Method = "POST";
-            request.ContentType = "application/json";
-            request.Timeout = QqbotArtifactUploadTimeoutMs;
-            request.ContentLength = body.Length;
-            using (Stream requestStream = request.GetRequestStream()) {
-                requestStream.Write(body, 0, body.Length);
+            string folder = folderId.Length == 0 ? "/" : folderId;
+            if (folder.Contains('"') || folder.Contains('\\')) {
+                throw new InvalidDataException("QqFolderId 含有无效字符。");
             }
-
-            using HttpWebResponse response = (HttpWebResponse)request.GetResponse();
-            string responseBody = ReadResponseBody(response);
-            bool ok = (int)response.StatusCode >= 200 && (int)response.StatusCode < 300;
-            if (ok) {
-                QqbotPublishSummary summary = ParseQqbotPublishSummary(responseBody, files);
-                Console.WriteLine($"自动上传完成：上传 {summary.UploadedCount} 个 zip，跳过 {summary.SkippedCount} 个未变化 zip，删除旧文件 {summary.DeletedCount} 个");
-                SaveLocalPublishStates(publishablePackages, folderId);
-            } else {
-                Console.WriteLine($"自动上传失败：qqbot 返回 HTTP {(int)response.StatusCode}");
+            var batches = publishablePackages.SelectMany(package => PublishTargets.Single(target =>
+                    string.Equals(target.ProjectName, package.ProjectName, StringComparison.OrdinalIgnoreCase))
+                .GroupIds.Distinct().Select(group => (group, package.Path))).GroupBy(item => item.group);
+            foreach (var batch in batches) {
+                string files = string.Join(" ", batch.Select(item => $"\"{item.Path}\""));
+                using Process process = Process.Start(new ProcessStartInfo {
+                    FileName = "qqbot",
+                    Arguments = $"publish {files} --group {batch.Key} --folder \"{folder}\"",
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                });
+                if (!process.WaitForExit(180000)) {
+                    process.Kill();
+                    throw new TimeoutException($"群 {batch.Key} 发布超时，请先核对群文件和回执。");
+                }
+                if (process.ExitCode != 0) {
+                    throw new InvalidOperationException($"群 {batch.Key} 发布未确认，qqbot 退出码 {process.ExitCode}。");
+                }
             }
-            return new() {
-                Succeeded = ok,
-                SentRequest = true,
-            };
-        }
-        catch (WebException ex) {
-            string detail = ex.Message;
-            if (ex.Response is HttpWebResponse response) {
-                using StreamReader reader = new(response.GetResponseStream(), Encoding.UTF8);
-                detail = $"HTTP {(int)response.StatusCode} {response.StatusCode}：{reader.ReadToEnd()}";
-            }
-            Console.WriteLine($"自动上传失败：{detail}");
-            return new() {
-                Succeeded = false,
-                SentRequest = true,
-            };
+            SaveLocalPublishStates(publishablePackages, folderId);
+            return new() { Succeeded = true, SentRequest = true };
         }
         catch (Exception ex) {
             Console.WriteLine($"自动上传失败：{ex.Message}");
@@ -686,61 +626,6 @@ static partial class AfterBuildEvent {
             directory = Path.Combine(directory, "targets", targetKey);
         }
         return Path.Combine(directory, $"{safeName}.json");
-    }
-
-    private static string ReadResponseBody(HttpWebResponse response) {
-        using Stream responseStream = response.GetResponseStream();
-        if (responseStream == null) {
-            return "";
-        }
-        using StreamReader reader = new(responseStream, Encoding.UTF8);
-        return reader.ReadToEnd();
-    }
-
-    /// <summary>核对每个文件的群、目录和内容回执；未确认目标时不能写入成功缓存。</summary>
-    private static QqbotPublishSummary ParseQqbotPublishSummary(string responseBody, JArray files) {
-        JObject response = JObject.Parse(responseBody);
-        if (response["uploaded"] is not JArray uploaded ||
-            response["deleted"] is not JArray deleted ||
-            response["skipped"] is not JArray skipped) {
-            throw new InvalidDataException("qqbot 回执缺少上传、删除或跳过数组。");
-        }
-        JToken[] confirmations = uploaded.Concat(skipped).ToArray();
-        foreach (JToken file in files) {
-            foreach (int group in file["targets"].Values<int>()) {
-                if (!confirmations.Any(entry => (int?)entry["group_id"] == group
-                    && ((string)entry["folder_id"] ?? "") == (string)file["folder_id"]
-                    && (string)entry["name"] == (string)file["name"]
-                    && (string)entry["content_sha256"] == (string)file["content_sha256"])) {
-                    throw new InvalidDataException($"qqbot 未确认群 {group} 目标目录中的 {file["name"]}，未写成功缓存。");
-                }
-            }
-        }
-        return new() {
-            UploadedCount = uploaded.Count,
-            DeletedCount = deleted.Count,
-            SkippedCount = skipped.Count,
-        };
-    }
-
-    private static JArray BuildQqbotPublishFiles(IReadOnlyList<GeneratedPackageInfo> generatedPackages, string folderId) {
-        JArray files = [];
-        foreach (GeneratedPackageInfo package in generatedPackages) {
-            PublishTarget target = PublishTargets.FirstOrDefault(item =>
-                string.Equals(item.ProjectName, package.ProjectName, StringComparison.OrdinalIgnoreCase));
-            if (target == null || target.GroupIds.Length == 0) {
-                continue;
-            }
-            files.Add(new JObject {
-                ["path"] = package.Path,
-                ["name"] = package.Name,
-                ["sha256"] = package.Sha256,
-                ["content_sha256"] = package.ContentSha256,
-                ["targets"] = new JArray(target.GroupIds),
-                ["folder_id"] = folderId,
-            });
-        }
-        return files;
     }
 
     private static void PrepareR2Doorstop() {
