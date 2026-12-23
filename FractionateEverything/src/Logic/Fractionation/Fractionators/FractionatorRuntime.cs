@@ -61,6 +61,7 @@ public static partial class ProcessManager {
     public static void RefreshFractionatorRuntimeConfig() {
         globalMaxStack = Math.Max(1, BasicMineralTower.MaxStack);
         BufferCapacity = BufferStackCount * globalMaxStack;
+        FE.Lifecycle.FeatureBootstrap.NotifyProductionChanged();
     }
 
     #endregion
@@ -177,15 +178,19 @@ public static partial class ProcessManager {
         if (fractionator.pcId <= 0 || !FractionatorTowerCatalog.IsBasicTower(buildingID)) {
             return;
         }
-        double extraThroughput = Math.Max(0d, GetBasicProcessingRate(in fractionator) - MaxBeltSpeed);
-        double powerRatio = Cargo.powerTableRatio[fractionator.incLevel] * GetBasicTowerEnergyRatio(buildingID);
+        int permillage = GetPowerPermillage(buildingID, GetBasicProcessingRate(in fractionator), fractionator.incLevel);
         ref PowerConsumerComponent pc = ref pcPool[fractionator.pcId];
         long workEnergy = buildingID == IFE基础矿物塔 ? BasicMineralTower.workEnergyPerTick : BasicAnalysisTower.workEnergyPerTick;
         long idleEnergy = buildingID == IFE基础矿物塔 ? BasicMineralTower.idleEnergyPerTick : BasicAnalysisTower.idleEnergyPerTick;
         if (pc.workEnergyPerTick != workEnergy) { pc.workEnergyPerTick = workEnergy; }
         if (pc.idleEnergyPerTick != idleEnergy) { pc.idleEnergyPerTick = idleEnergy; }
-        int permillage = (int)((extraThroughput * 50.0 * 30.0 / MaxBeltSpeed + 1000.0) * powerRatio + 0.5);
         pc.SetRequiredEnergy(fractionator.isWorking, permillage);
+    }
+
+    internal static int GetPowerPermillage(int buildingID, double itemsPerSecond, int incLevel) {
+        double extraThroughput = Math.Max(0d, itemsPerSecond - MaxBeltSpeed);
+        double powerRatio = Cargo.powerTableRatio[incLevel] * GetBasicTowerEnergyRatio(buildingID);
+        return (int)((extraThroughput * 50.0 * 30.0 / MaxBeltSpeed + 1000.0) * powerRatio + 0.5);
     }
 
     private static float GetBasicTowerEnergyRatio(int buildingID) =>

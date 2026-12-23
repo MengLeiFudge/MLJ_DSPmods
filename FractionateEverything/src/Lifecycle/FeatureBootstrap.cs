@@ -1,4 +1,5 @@
-﻿using FE.Logic.Civilization;
+﻿using DSPCore;
+using FE.Logic.Civilization;
 using FE.Logic.Civilization.Monument;
 using FE.Logic.Enhancements.Stacking;
 using FE.Logic.Enhancements.VanillaRecipes;
@@ -6,6 +7,7 @@ using FE.Logic.Fractionation.Recipes;
 using FE.Logic.Fractionation.Fractionators;
 using FE.Logic.Items;
 using FE.Logic.Station;
+using UnityEngine;
 
 namespace FE.Lifecycle;
 
@@ -15,7 +17,101 @@ namespace FE.Lifecycle;
 public static class FeatureBootstrap {
     private static bool finished;
 
-    public static void PreAddData() {
+    internal static ModContext Mod { get; set; }
+
+    internal static ProtoPhaseContext Content { get; private set; }
+
+    internal static void NotifyProductionChanged() => Mod?.NotifyProductionChanged();
+
+    internal static ItemProto RegisterItem(int id, string name, string description, string iconPath,
+        int gridIndex, int stackSize, EItemType type, Color iconColor, Color iconBgColor) {
+        ItemProto item = new() {
+            ID = id,
+            Name = name,
+            Description = description,
+            IconPath = iconPath,
+            GridIndex = gridIndex,
+            StackSize = stackSize,
+            Type = type,
+            DescFields = [],
+            Upgrades = [],
+            MiningFrom = "",
+            ProduceFrom = "",
+        };
+        item.SetCargoColors(iconColor, iconBgColor);
+        return Content.RegisterItem(item);
+    }
+
+    internal static RecipeProto RegisterRecipe(ProtoPhaseContext data, int id, ERecipeType type, int timeSpend,
+        int[] items, int[] itemCounts, int[] results, int[] resultCounts,
+        string description, int gridIndex, string name, string iconPath = "") {
+        RecipeProto recipe = new() {
+            ID = id,
+            Type = type,
+            TimeSpend = timeSpend,
+            Items = items,
+            ItemCounts = itemCounts,
+            Results = results,
+            ResultCounts = resultCounts,
+            Description = description,
+            GridIndex = gridIndex,
+            Name = name,
+            IconPath = iconPath,
+            Handcraft = true,
+            Explicit = true,
+        };
+        return data.RegisterRecipe(recipe);
+    }
+
+    internal static ModelProto AddBuildingModel(string stableKey, int preferredModelId, ItemProto item,
+        string prefabPath, int[] descFields) {
+        item.DescFields = descFields;
+        return Content.AddBuildingModel(new ProtoStableId(stableKey, preferredModelId), item, prefabPath);
+    }
+
+    internal static void BindBuildBar(ItemProto item, int category, int row, int index) {
+        Mod.BindBuildBar(new BuildBarSlot(category, row, index), item.ID);
+    }
+
+    internal static TechProto RegisterTech(int id, string name, string description, string conclusion,
+        string iconPath, int[] preTechs, int[] items, int[] itemPoints, long hashNeeded,
+        int[] unlockRecipes, Vector2 position) {
+        TechProto tech = new() {
+            ID = id,
+            Name = name,
+            Desc = description,
+            Conclusion = conclusion,
+            IconPath = iconPath,
+            PreTechs = preTechs,
+            PreTechsImplicit = [],
+            PreItem = [],
+            Items = items,
+            ItemPoints = itemPoints,
+            HashNeeded = hashNeeded,
+            UnlockRecipes = unlockRecipes,
+            UnlockFunctions = [],
+            UnlockValues = [],
+            AddItems = [],
+            AddItemCounts = [],
+            PropertyOverrideItems = [],
+            PropertyItemCounts = [],
+            Position = position,
+            Published = true,
+            IsLabTech = items.Length > 0,
+        };
+        return Content.RegisterTech(tech);
+    }
+
+    public static void PreAddData(ProtoPhaseContext data) {
+        Content = data;
+        try {
+            RegisterContent();
+        } finally {
+            Content = null;
+        }
+    }
+
+    private static void RegisterContent() {
         // 添加生命工业使用的核心物品与原胚
         ItemManager.AddCoreItemsAndPrototypes();
         MonumentCatalog.PreAdd();
@@ -30,7 +126,8 @@ public static class FeatureBootstrap {
         RecipeManager.RegisterAdvancedRecipeProtos();
     }
 
-    public static void PostAddData() {
+    private static void PostAddData() {
+        MonumentCatalog.FinalizeSails();
         // 设置分馏塔、物流交互站颜色
         FractionatorManager.SetFractionatorMaterial();
         StationManager.SetStationMaterial();
@@ -44,6 +141,7 @@ public static class FeatureBootstrap {
             return;
         }
 
+        PostAddData();
         GrowthTechnologyManager.FinalizeResearchCosts();
         StackingManager.ApplyVanillaTechProtoOverrides();
         GrowthTechnologyManager.ApplyTechLayout();

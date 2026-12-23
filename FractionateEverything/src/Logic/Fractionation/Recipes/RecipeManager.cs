@@ -1,8 +1,8 @@
 ﻿using System;
 using System.Collections.Generic;
-using System.IO;
 using System.Linq;
 using FE.Compatibility.Mods;
+using FE.Lifecycle;
 using FE.Logic.Civilization;
 using static FE.Logic.Items.ItemManager;
 using static FE.Utils.Utils;
@@ -33,10 +33,6 @@ public static class RecipeManager {
     private static readonly BaseRecipe[][] RecipeTypeArr =
         new BaseRecipe[Enum.GetValues(typeof(ERecipe)).Cast<int>().Max() + 1][];
 
-#if DEBUG
-    private const string SPRITE_CSV_PATH = @"D:\project\dsp\MLJ_DSPmods\gamedata\fracIconPath.csv";
-#endif
-
     /// <summary>
     /// 获取全部已注册配方。
     /// </summary>
@@ -54,7 +50,7 @@ public static class RecipeManager {
         }
         AddRareCatalysisRecipes();
         AddInteractionRecipes();
-        // PreAdd 回调结束后 LDBTool 才合并物品，星环等模组的转化配方须按声明注册。
+        // PreAdd 回调结束后 DSPCore 才合并物品，星环等模组的转化配方须按声明注册。
         AddReplacementRecipes(requireLoadedItems: false);
         AdvancedRecipeCatalog.RegisterProtos(WorldviewRecipes);
     }
@@ -63,11 +59,6 @@ public static class RecipeManager {
     /// 建立基础自动配方、解析方向和高级多输入目录。
     /// </summary>
     public static void AddFracRecipes() {
-#if DEBUG
-        if (File.Exists(SPRITE_CSV_PATH)) {
-            File.Delete(SPRITE_CSV_PATH);
-        }
-#endif
         ClearCatalog();
 
         AddBasicMineralRecipes();
@@ -82,6 +73,7 @@ public static class RecipeManager {
         }
         ResearchManager.BuildResearchCatalog();
         AddAnalysisDirections();
+        FractionationProduction.Rebuild();
         LogInfo($"Added {RecipeList.Count} fractionation recipes.");
     }
 
@@ -205,6 +197,7 @@ public static class RecipeManager {
     /// </summary>
     public static void IntoOtherSave() {
         UnlockedRecipeCache.Clear();
+        FeatureBootstrap.NotifyProductionChanged();
     }
 
     private static void AddAnalysisDirections() {

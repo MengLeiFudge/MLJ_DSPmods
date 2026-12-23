@@ -28,15 +28,14 @@ public static partial class ResearchManager {
     private static int discoveredStageCeiling;
 
     /// <summary>当前已取得研究资格的矩阵阶段，0 表示尚未解锁电磁矩阵。</summary>
-    public static int CurrentMatrixStage {
-        get {
-            GameHistoryData history = GameMain.history;
-            if (history == null) { return 0; }
-            for (int i = StageMatrices.Length - 1; i >= 0; i--) {
-                if (history.ItemUnlocked(StageMatrices[i])) { return i + 1; }
-            }
-            return 0;
+    public static int CurrentMatrixStage => GetMatrixStage(GameMain.history);
+
+    private static int GetMatrixStage(GameHistoryData history) {
+        if (history == null) { return 0; }
+        for (int i = StageMatrices.Length - 1; i >= 0; i--) {
+            if (history.ItemUnlocked(StageMatrices[i])) { return i + 1; }
         }
+        return 0;
     }
 
     /// <summary>三分钟有效献祭速率为三类高级塔提供的统一相对增益。</summary>
@@ -48,11 +47,14 @@ public static partial class ResearchManager {
     /// <summary>最近三个完整分钟内按遗物折算的源点投入总数。</summary>
     public static decimal RecentMemoryOfferingTotal { get { lock (Sync) { return SumRecentMemoryOfferingsUnsafe(); } } }
 
+    internal const int MaxMemoryBoostTier = 15;
+    internal static float BoostForTier(int tier) => (float)(tier * 0.05d);
+
     /// <summary>当前源点献祭成功率增益档位，范围0～15。</summary>
-    public static int MemoryBoostTier => Math.Min(15, (int)Math.Round(MemorySuccessBoost / 0.05f));
+    public static int MemoryBoostTier => Math.Min(MaxMemoryBoostTier, (int)Math.Round(MemorySuccessBoost / 0.05f));
 
     /// <summary>下一档所需的有效献祭速率，满档时为0。</summary>
-    public static int NextMemoryTierRequirement => MemoryBoostTier >= 15 ? 0 : (MemoryBoostTier + 1) * (MemoryBoostTier + 1);
+    public static int NextMemoryTierRequirement => MemoryBoostTier >= MaxMemoryBoostTier ? 0 : (MemoryBoostTier + 1) * (MemoryBoostTier + 1);
 
     /// <summary>可触发传说领悟的最低有效献祭速率，单位为份/分钟。</summary>
     public const int LegendaryOfferingThreshold = 50;
@@ -143,8 +145,9 @@ public static partial class ResearchManager {
 
     /// <summary>取得最低未恢复且已开放的源点阶段，与解析窗口共用资格判断。</summary>
     /// <returns>矩阵阶段1～6；没有待恢复阶段时为0。</returns>
-    private static int GetPendingMemoryStage() {
-        int highest = CurrentMatrixStage;
+    private static int GetPendingMemoryStage() => GetPendingMemoryStage(CurrentMatrixStage);
+
+    private static int GetPendingMemoryStage(int highest) {
         for (int stage = 1; stage <= highest; stage++) {
             if (!IsContentUnlocked(StageContentId(stage))) { return stage; }
         }
@@ -221,7 +224,11 @@ public static partial class ResearchManager {
     private static void UpdateMemoryOfferingUnsafe() {
         double effective = (double)SumRecentMemoryOfferingsUnsafe() / RecentMinuteOfferings.Length;
         Volatile.Write(ref effectiveMemoryOffering, effective);
-        Volatile.Write(ref memoryBoost, (float)Math.Min(0.75d, 0.05d * Math.Floor(Math.Sqrt(effective))));
+        float boost = BoostForTier((int)Math.Min(MaxMemoryBoostTier, Math.Floor(Math.Sqrt(effective))));
+        if (boost != MemorySuccessBoost) {
+            Volatile.Write(ref memoryBoost, boost);
+            FE.Lifecycle.FeatureBootstrap.NotifyProductionChanged();
+        }
     }
 
     /// <summary>写入任务资格、阶段累计投入和当前分钟窗口。</summary>

@@ -610,17 +610,17 @@ public static partial class Utils {
     internal const int M水 = 494;
     //不要使用>500且<520的id，这是创世旧版本所用的ModelID，为了与创世新版兼容会修改至+300
     //ID过大会导致OnAfterDeserialize越界，解决方法参考ModelLoadingPatch.cs
-    internal const int MFE高级交互塔 = 651;
-    internal const int MFE基础解析塔 = 652;
-    internal const int MFE基础矿物塔 = 653;
-    internal const int MFE高级转化塔 = 654;
-    internal const int MFE高级矿物塔 = 655;
+    internal const int MFE高级交互塔 = 951;
+    internal const int MFE基础解析塔 = 952;
+    internal const int MFE基础矿物塔 = 953;
+    internal const int MFE高级转化塔 = 954;
+    internal const int MFE高级矿物塔 = 955;
     internal const int MFE培养塔 = MFE高级交互塔;
     internal const int MFE解析塔 = MFE基础解析塔;
     internal const int MFE复制塔 = MFE基础矿物塔;
     internal const int MFE转化塔 = MFE高级转化塔;
-    internal const int MFE行星内物流交互站 = 661;
-    internal const int MFE星际物流交互站 = 662;
+    internal const int MFE行星内物流交互站 = 961;
+    internal const int MFE星际物流交互站 = 962;
     internal const int M全息信标 = 664;
     internal const int MBC插件效果分享塔 = 621;
     internal const int MBC插件效果分享站 = 622;

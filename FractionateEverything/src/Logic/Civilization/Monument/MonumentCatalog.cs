@@ -6,13 +6,13 @@ using System.Security.Cryptography;
 using System.Text;
 using BepInEx.Configuration;
 using BepInEx.Bootstrap;
-using CommonAPI.Systems;
+using DSPCore;
 using FE.Compatibility.Mods;
+using FE.Lifecycle;
 using FE.Logic.Fractionation.Recipes;
 using FE.Logic.Items;
 using HarmonyLib;
 using UnityEngine;
-using xiaoye97;
 using static FE.FractionateEverything;
 using static FE.Utils.Utils;
 
@@ -30,20 +30,19 @@ internal static class MonumentCatalog {
 
     /// <summary>固定物品随预注册添加，来源帆等最终外部矩阵进入LDB后再添加。</summary>
     internal static void PreAdd() {
-        ItemProto rocket = ProtoRegistry.RegisterItem(IFE丰碑火箭, "FE.Monument.Rocket", "FE.Monument.RocketDescription",
-            "Assets/fe/monument-rocket", tab分馏 * 1000 + 112, 100, EItemType.Product,
-            ProtoRegistry.GetDefaultIconDesc(new Color(0.8f, 0.65f, 1f), Color.gray));
-        rocket.UnlockKey = -1;
-        ItemProto material = ProtoRegistry.RegisterItem(IFE丰碑结晶, "FE.Monument.Crystal", "FE.Monument.CrystalDescription",
-            "Assets/fe/monument-crystal", tab分馏 * 1000 + 113, 100, EItemType.Material,
-            ProtoRegistry.GetDefaultIconDesc(new Color(1f, 0.8f, 0.3f), Color.black));
-        material.UnlockKey = -1;
-        material.DescFields = [];
+        FeatureBootstrap.RegisterItem(IFE丰碑火箭, "FE.Monument.Rocket", "FE.Monument.RocketDescription",
+            "Assets/fe/monument-rocket", TabSlot.GridIndex(tab分馏, 1, 12), 100, EItemType.Product,
+            new Color(0.8f, 0.65f, 1f), Color.gray).UnlockAlways();
+        FeatureBootstrap.RegisterItem(IFE丰碑结晶, "FE.Monument.Crystal", "FE.Monument.CrystalDescription",
+            "Assets/fe/monument-crystal", TabSlot.GridIndex(tab分馏, 1, 13), 100, EItemType.Material,
+            new Color(1f, 0.8f, 0.3f), Color.black).UnlockAlways();
         ItemAvailability.RegisterExternalSource(IFE丰碑结晶);
     }
 
-    /// <summary>PostAdd阶段已包含其他模组预注册的矩阵；通过LDBTool正式后注册入口加入原型。</summary>
-    private static void PostAdd(ItemProto[] allItems, HashSet<int> recipeIds) {
+    /// <summary>按最终修正阶段可见的矩阵目录注册丰碑帆，包含尚未合入 LDB 的原型。</summary>
+    internal static void RegisterSails(ProtoPhaseContext data) {
+        var allItems = data.Items;
+        var recipeIds = new HashSet<int>(data.Recipes.Select(recipe => recipe.ID));
         Dictionary<int, int> saved = [];
         foreach (string part in identityConfig.Value.Split(new[] { ';' }, StringSplitOptions.RemoveEmptyEntries)) {
             string[] pair = part.Split(':');
@@ -96,16 +95,16 @@ internal static class MonumentCatalog {
                 Type = EItemType.Product, StackSize = 100, UnlockKey = -1, IconPath = "Assets/fe/monument-sail",
                 GridIndex = 0, DescFields = [],
             };
-            LDBTool.PostAddProto(item);
-            if (item.ID != id) { throw new InvalidOperationException($"丰碑帆LDBTool重映射与FE身份表不一致：{id}→{item.ID}。"); }
+            data.RegisterItem(item);
+            if (item.ID != id) { throw new InvalidOperationException($"丰碑帆DSPCore重映射与FE身份表不一致：{id}→{item.ID}。"); }
             SailSources.Add(id, source.ID);
             var recipe = new WorldviewRecipe($"monument-sail:{source.ID}", 400000 + source.ID, item.Name,
                 ERecipe.AdvancedConversion, WorldviewRecipeKind.Monument, 0.08f,
                 [new(source.ID, 1), new(I太阳帆, matrices.Length)], [new(id, matrices.Length)]) { ResearchStage = 6, AnalysisItemId = source.ID };
             Recipes.Add(recipe);
             RecipeSources.Add(recipeId, source.ID);
-            AdvancedRecipeCatalog.RegisterPostProto(recipe, recipeId,
-                tab分馏 * 1000 + (8 + column / 14) * 100 + column % 14 + 1);
+            AdvancedRecipeCatalog.RegisterPostProto(data, recipe, recipeId,
+                TabSlot.GridIndex(tab分馏, 8 + column / 14, column % 14 + 1));
             column++;
         }
         identityConfig.Value = string.Join(";", saved.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key}:{pair.Value}"));
@@ -116,34 +115,24 @@ internal static class MonumentCatalog {
             [new(IFE实体元数据, 1), new(I小型运载火箭, 1)], [new(IFE丰碑火箭, 1)]) { ResearchStage = 6, AnalysisItemId = IFE实体元数据 };
         Recipes.Add(rocketRecipe);
         if (recipeIds.Contains(1170)) { throw new InvalidOperationException("丰碑火箭配方身份冲突：1170。"); }
-        AdvancedRecipeCatalog.RegisterPostProto(rocketRecipe, 1170, tab分馏 * 1000 + 714);
+        AdvancedRecipeCatalog.RegisterPostProto(data, rocketRecipe, 1170, TabSlot.GridIndex(tab分馏, 7, 14));
     }
 
-    private static bool registered;
-
-    [HarmonyPrefix]
-    [HarmonyPatch(typeof(LDBTool), "AddProtos")]
-    private static void LDBTool_AddProtos_Prefix(List<List<Proto>> datas) {
-        if (registered || !ReferenceEquals(datas, AccessTools.Field(typeof(LDBTool), "PostToAdd").GetValue(null))) { return; }
-        registered = true;
-        ItemProto[] all = LDB.items.dataArray.Concat(datas.SelectMany(list => list).OfType<ItemProto>()).ToArray();
-        var recipes = new HashSet<int>(LDB.recipes.dataArray.Select(recipe => recipe.ID));
-        recipes.UnionWith(datas.SelectMany(list => list).OfType<RecipeProto>().Select(recipe => recipe.ID));
-        PostAdd(all, recipes);
-    }
-
-    [HarmonyPostfix]
-    [HarmonyPatch(typeof(LDBTool), "AddProtos")]
-    private static void LDBTool_AddProtos_Postfix(List<List<Proto>> datas) {
-        if (!registered || !ReferenceEquals(datas, AccessTools.Field(typeof(LDBTool), "PostToAdd").GetValue(null))) { return; }
+    internal static void FinalizeSails() {
         foreach (var pair in SailSources) {
             ItemProto item = LDB.items.Select(pair.Key);
-            item.Preload(item.index);
             item._iconSprite = MonumentIcons.GetSailIcon(LDB.items.Select(pair.Value));
         }
         foreach (WorldviewRecipe recipe in Recipes) {
             RecipeProto proto = LDB.recipes.Select(AdvancedRecipeCatalog.GetProtoId(recipe.PersistentId));
-            proto.Preload(Array.IndexOf(LDB.recipes.dataArray, proto));
+            if (proto != null) {
+                proto._iconSprite = null;
+                proto.Preload(Array.IndexOf(LDB.recipes.dataArray, proto));
+            }
+        }
+        if (SailSources.Count > 0 && GameMain.iconSet != null) {
+            GameMain.iconSet.Destroy();
+            GameMain.iconSet.Create();
         }
         RefreshNames();
     }

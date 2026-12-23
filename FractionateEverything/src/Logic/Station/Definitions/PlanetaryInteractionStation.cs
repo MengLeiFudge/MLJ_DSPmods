@@ -1,6 +1,6 @@
-﻿using BuildBarTool;
-using CommonAPI.Systems;
+﻿using DSPCore;
 using FE.Compatibility.Mods;
+using FE.Lifecycle;
 using FE.Logic.Civilization;
 using FE.Logic.Enhancements.Stacking;
 using UnityEngine;
@@ -30,20 +30,16 @@ public static class PlanetaryInteractionStation {
     }
 
     public static void Create() {
-        item = ProtoRegistry.RegisterItem(IFE行星内物流交互站, "行星内物流交互站", "I行星内物流交互站",
-            "Assets/fe/interaction-station", tab分馏 * 1000 + 306, 10, EItemType.Production,
-            ProtoRegistry.GetDefaultIconDesc(Color.white, color));
-        recipe = ProtoRegistry.RegisterRecipe(RFE行星内物流交互站,
+        item = FeatureBootstrap.RegisterItem(IFE行星内物流交互站, "行星内物流交互站", "I行星内物流交互站",
+            "Assets/fe/interaction-station", TabSlot.GridIndex(tab分馏, 3, 6), 10, EItemType.Production,
+            Color.white, color).SetIconTag("xxnjhz");
+        recipe = FeatureBootstrap.RegisterRecipe(FeatureBootstrap.Content, RFE行星内物流交互站,
             ERecipeType.Assemble, 1200, [I行星内物流运输站, IFE基础矿物塔, IFE基础解析塔], [1, 4, 4],
             [IFE行星内物流交互站], [1],
-            "I行星内物流交互站", TFE行星内物流交互, item.GridIndex, item.Name, item.IconPath);
-        recipe.IconPath = "";
-        recipe.NonProductive = true;
-        item.IconTag = "xxnjhz";
-        recipe.IconTag = "xxnjhz";
-        model = ProtoRegistry.RegisterModel(MFE行星内物流交互站, item,
-            "Entities/Prefabs/logistic-station", null, [53, 24, 38, 12, 10, 1, 40], 0);
-        item.SetBuildBar(OrbitalRing.Enable ? 6 : 5, item.GridIndex % 10, true);
+            "I行星内物流交互站", item.GridIndex, item.Name).SetProductive(false).SetIconTag(item.IconTag);
+        model = FeatureBootstrap.AddBuildingModel("fe-planetary-interaction-station", MFE行星内物流交互站, item,
+            "Entities/Prefabs/logistic-station", [53, 24, 38, 12, 10, 1, 40]);
+        FeatureBootstrap.BindBuildBar(item, OrbitalRing.Enable ? 6 : 5, 2, item.GridIndex % 10);
         //设定升降级关系
         ItemProto oriItem = LDB.items.Select(I行星内物流运输站);
         int[] upgrades = [I行星内物流运输站, IFE行星内物流交互站];
@@ -53,17 +49,7 @@ public static class PlanetaryInteractionStation {
         item.Grade = 2;
     }
 
-    public static void SetMaterial() {
-        Material m_main = new(model.prefabDesc.lodMaterials[0][0]) { color = color };
-        Material m_black = model.prefabDesc.lodMaterials[0][1];
-        model.prefabDesc.materials = [m_main];
-        model.prefabDesc.lodMaterials = [
-            [m_main, m_black],
-            null,
-            null,
-            null,
-        ];
-    }
+    public static void SetMaterial() => StationManager.ApplyStationMaterial(model, color);
 
     public static void UpdateHpAndEnergy() {
         ModelProto stationModel = LDB.models.Select(M行星内物流运输站);

@@ -2,11 +2,11 @@
 using System.Collections.Generic;
 using System.IO;
 using System.Threading;
+using DSPCore;
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
 using FE.Logic.Fractionation.Fractionators;
 using FE.Configuration;
-using NebulaAPI;
 using static FE.Logic.Items.ItemManager;
 using static FE.Utils.Utils;
 
@@ -162,9 +162,9 @@ public static class DataCenterInventory {
         if (item == null) {
             return;
         }
-        int count = leftClick
-            ? item.StackSize * ModSettings.LeftClickTakeCount
-            : item.StackSize * ModSettings.RightClickTakeCount;
+        int stacks = leftClick ? ModSettings.LeftClickTakeCount : ModSettings.RightClickTakeCount;
+        int capacity = item.GetStackCapacity(StackScope.PlayerInventory);
+        int count = (int)Math.Min(MaxIntTakeCountByInc, (long)capacity * stacks);
         if (NebulaMultiplayerModAPI.IsClient && itemId != I沙土) { MaterialLeases.RequestManual(itemId, count); return; }
         int inc;
         lock (centerItemCount) {
@@ -209,20 +209,18 @@ public static class DataCenterInventory {
 
     public static long AddItemToModData(int itemId, int count, int inc = 0, bool manual = false) {
         long accepted = AddItemToModDataInternal(itemId, count, inc);
-        if (itemId != I沙土 && NebulaModAPI.IsMultiplayerActive && manual && accepted > 0) {
+        if (itemId != I沙土 && NebulaMultiplayerModAPI.IsMultiplayerActive && manual && accepted > 0) {
             int acceptedInc = count <= 0 ? 0 : (int)Math.Min(int.MaxValue, (long)inc * accepted / count);
-            NebulaModAPI.MultiplayerSession.Network.SendPacket(
-                new CenterItemChangePacket(itemId, (int)accepted, acceptedInc));
+            NebulaMultiplayerModAPI.SendItemChange(itemId, (int)accepted, acceptedInc);
         }
         return accepted;
     }
 
     public static long AddItemToModData(int itemId, long count, long inc = 0, bool manual = false) {
         long accepted = AddItemToModDataInternal(itemId, count, inc);
-        if (itemId != I沙土 && NebulaModAPI.IsMultiplayerActive && manual && accepted > 0) {
+        if (itemId != I沙土 && NebulaMultiplayerModAPI.IsMultiplayerActive && manual && accepted > 0) {
             long acceptedInc = new StorageReceipt(count, inc, accepted, 0).StoredInc;
-            NebulaModAPI.MultiplayerSession.Network.SendPacket(
-                new CenterItemChangeLongPacket(itemId, accepted, acceptedInc));
+            NebulaMultiplayerModAPI.SendItemChange(itemId, accepted, acceptedInc);
         }
         return accepted;
     }
@@ -239,9 +237,8 @@ public static class DataCenterInventory {
             return;
         }
         OnItemCountIncreased(itemId, newCount);
-        if (itemId != I沙土 && NebulaModAPI.IsMultiplayerActive && manual) {
-            NebulaModAPI.MultiplayerSession.Network.SendPacket(
-                new CenterItemChangeLongPacket(itemId, accepted, acceptedInc));
+        if (itemId != I沙土 && NebulaMultiplayerModAPI.IsMultiplayerActive && manual) {
+            NebulaMultiplayerModAPI.SendItemChange(itemId, accepted, acceptedInc);
         }
     }
 
@@ -455,9 +452,8 @@ public static class DataCenterInventory {
         long cappedCount = Math.Min(count, MaxIntTakeCountByInc);
         long takeCount = TakeItemFromModDataInternal(itemId, cappedCount, out long takeInc);
         inc = (int)takeInc;
-        if (itemId != I沙土 && NebulaModAPI.IsMultiplayerActive && manual && takeCount > 0) {
-            NebulaModAPI.MultiplayerSession.Network.SendPacket(
-                new CenterItemChangePacket(itemId, -(int)takeCount, -inc));
+        if (itemId != I沙土 && NebulaMultiplayerModAPI.IsMultiplayerActive && manual && takeCount > 0) {
+            NebulaMultiplayerModAPI.SendItemChange(itemId, -(int)takeCount, -inc);
         }
         return (int)takeCount;
     }
@@ -469,8 +465,8 @@ public static class DataCenterInventory {
         }
         long cappedCount = Math.Min(count, MaxLongTakeCountByInc);
         long takeCount = TakeItemFromModDataInternal(itemId, cappedCount, out inc);
-        if (itemId != I沙土 && NebulaModAPI.IsMultiplayerActive && manual && takeCount > 0) {
-            NebulaModAPI.MultiplayerSession.Network.SendPacket(new CenterItemChangeLongPacket(itemId, -takeCount, -inc));
+        if (itemId != I沙土 && NebulaMultiplayerModAPI.IsMultiplayerActive && manual && takeCount > 0) {
+            NebulaMultiplayerModAPI.SendItemChange(itemId, -takeCount, -inc);
         }
         return takeCount;
     }

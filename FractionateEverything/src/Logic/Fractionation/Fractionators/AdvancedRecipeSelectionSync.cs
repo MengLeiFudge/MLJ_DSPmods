@@ -1,7 +1,6 @@
 ﻿using System;
 
 using HarmonyLib;
-using NebulaAPI;
 
 using FE.Compatibility.Nebula;
 using FE.Logic.Civilization;
@@ -19,7 +18,7 @@ public static class AdvancedRecipeSelectionSync {
     private const int StackOutputVersion = 1;
 
     /// <summary>
-    /// 设置选定配方，并在本地手动操作时发送 Nebula 建筑变更包。
+    /// 设置选定配方，并在本地手动操作时同步建筑设置。
     /// </summary>
     public static bool SetSelectedRecipeAndSync(PlanetFactory factory, int entityId, int recipeId,
         bool manual = false) {
@@ -30,10 +29,9 @@ public static class AdvancedRecipeSelectionSync {
         if (!AdvancedFractionatorRuntime.SetSelectedRecipe(factory, fractionatorId, recipeId)) {
             return false;
         }
-        if (manual && NebulaModAPI.IsMultiplayerActive && !NebulaMultiplayerModAPI.IsOthers()) {
+        if (manual && NebulaMultiplayerModAPI.IsMultiplayerActive && !NebulaMultiplayerModAPI.IsOthers()) {
             int buildingId = factory.entityPool[entityId].protoId;
-            NebulaModAPI.MultiplayerSession.Network.SendPacket(
-                new BuildingChangePacket(buildingId, 2, factory.planetId, entityId, recipeId));
+            NebulaMultiplayerModAPI.SendBuildingChange(buildingId, 2, factory.planetId, entityId, recipeId);
         }
         return true;
     }
@@ -74,9 +72,8 @@ public static class AdvancedRecipeSelectionSync {
             var state = FractionatorOutputState.GetExtraState(in fractionator, factory);
             lock (state) { state.RequireFullStackOutput = requireFullStack; }
         }
-        if (manual && NebulaModAPI.IsMultiplayerActive && !NebulaMultiplayerModAPI.IsOthers()) {
-            NebulaModAPI.MultiplayerSession.Network.SendPacket(
-                new BuildingChangePacket(buildingId, 3, factory.planetId, entityId, requireFullStack ? 1 : 0));
+        if (manual && NebulaMultiplayerModAPI.IsMultiplayerActive && !NebulaMultiplayerModAPI.IsOthers()) {
+            NebulaMultiplayerModAPI.SendBuildingChange(buildingId, 3, factory.planetId, entityId, requireFullStack ? 1 : 0);
         }
         return true;
     }

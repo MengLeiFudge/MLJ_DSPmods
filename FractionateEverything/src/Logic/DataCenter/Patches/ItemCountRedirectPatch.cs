@@ -2,8 +2,7 @@
 using System.Collections.Generic;
 using System.Reflection;
 using System.Reflection.Emit;
-using BuildBarTool;
-using CommonAPI.Patches;
+using DSPCore;
 using FE.Compatibility.Mods;
 using FE.Compatibility.Nebula;
 using HarmonyLib;
@@ -15,6 +14,14 @@ namespace FE.Logic.DataCenter.Patches;
 /// 玩家物品数量查询重定向到统一库存访问的补丁。
 /// </summary>
 public static class ItemCountRedirectPatch {
+    internal static void RegisterInventoryDisplay(ModContext mod) {
+        if (!mod.RegisterInventoryDisplay(
+                id => GameMain.mainPlayer?.package is { } package ? GetItemCount(package, id) : 0,
+                id => GameMain.mainPlayer != null && PlayerInventoryAccess.HasAnyItem(id))) {
+            LogWarning("DSPCore 建造栏已有其他库存提供方，沿用现有显示范围。");
+        }
+    }
+
     [ThreadStatic] private static bool requestingMaterials;
     //StorageComponent获取物品数目方法一览：
     //public int GetItemCount(int itemId)：player.package多处调用此方法
@@ -37,8 +44,6 @@ public static class ItemCountRedirectPatch {
             yield return AccessTools.Method(typeof(UISandboxMenu), nameof(UISandboxMenu.OnChildButtonClick));
             yield return AccessTools.Method(typeof(UITurretWindow),
                 nameof(UITurretWindow.OnHandFillAmmoButtonClick));
-            yield return AccessTools.Method(typeof(BuildBarToolPlugin),
-                nameof(BuildBarToolPlugin.OnChildButtonClick));
         }
 
         [HarmonyPrefix]
@@ -117,23 +122,14 @@ public static class ItemCountRedirectPatch {
         if (storage != GameMain.mainPlayer?.package) {
             return storage.GetItemCount(itemId);
         }
-        if (PackageAccessRules.ArchitectMode) {
-            ItemProto architectItem = LDB.items.Select(itemId);
-            if (architectItem == null) {
-                return 0;
-            }
-            if (architectItem.BuildMode != 0) {
-                return 999;
-            }
-            if (requestingMaterials) { MaterialLeases.Ensure(itemId, Math.Max(1, architectItem.StackSize)); }
-            return (int)Math.Min(int.MaxValue, PlayerInventoryAccess.GetItemTotalCount(itemId));
-        }
-        if (requestingMaterials) {
+        bool architect = PackageAccessRules.ArchitectMode;
+        if (architect || requestingMaterials) {
             ItemProto item = LDB.items.Select(itemId);
-            if (item == null) {
-                return 0;
+            if (item == null) { return 0; }
+            if (architect && item.BuildMode != 0) { return 999; }
+            if (requestingMaterials && NebulaMultiplayerModAPI.IsClient) {
+                MaterialLeases.Ensure(itemId, Math.Max(1, item.GetStackCapacity(StackScope.PlayerInventory)));
             }
-            MaterialLeases.Ensure(itemId, Math.Max(1, item.StackSize));
         } else if (itemId != I沙土 && !FE.Logic.Items.ItemManager.IsUploadableItem(itemId)) {
             return 0;
         }
@@ -141,76 +137,7 @@ public static class ItemCountRedirectPatch {
     }
 
     /// <summary>
-    /// 背包物品总数、快捷建造栏的相关修改也兼容BuildBarTool
-    /// </summary>
-    [HarmonyPatch]
-    private static class BuildBarToolPatch {
-        [HarmonyTargetMethods]
-        private static IEnumerable<MethodBase> TargetMethods() {
-            yield return AccessTools.Method(typeof(BuildBarToolPlugin),
-                nameof(BuildBarToolPlugin.UIBuildMenuSetCurrentCategoryPostPatch));
-            yield return AccessTools.Method(typeof(BuildBarToolPlugin),
-                nameof(BuildBarToolPlugin.UIBuildMenuOnUpdatePostPatch),
-                [typeof(UIBuildMenu).MakeByRefType()]);
-            yield return AccessTools.Method(typeof(BuildBarToolPlugin),
-                nameof(BuildBarToolPlugin.OnChildButtonClick));
-        }
-
-        [HarmonyTranspiler]
-        [HarmonyPriority(Priority.High)]
-        private static IEnumerable<CodeInstruction> Transpiler(
-            IEnumerable<CodeInstruction> instructions, MethodBase original) =>
-            BuildBarTool_Transpiler(instructions, original);
-    }
-
-    private static IEnumerable<CodeInstruction> BuildBarTool_Transpiler(
-        IEnumerable<CodeInstruction> instructions, MethodBase original) {
-        try {
-            // 禁用 BuildBarTool 对 deliveryPackage 的重复计数（统一由 GetItemCount 返回总库存）：
-            // 将 DeliverySlotsTweaksCompat.enabled 读取直接替换为常量 false(0)，不依赖编译器生成的指令条数。
-            var enabledField = AccessTools.Field(typeof(DeliverySlotsTweaksCompat), "enabled");
-            int disabledChecks = 0;
-            var codeMatcher = new CodeMatcher(instructions);
-            if (enabledField != null) {
-                codeMatcher.MatchForward(false, new CodeMatch(OpCodes.Ldsfld, enabledField))
-                    .Repeat(matcher => {
-                        disabledChecks++;
-                        matcher.SetAndAdvance(OpCodes.Ldc_I4_0, null);
-                    });
-            }
-            if (disabledChecks == 0) {
-                LogWarning($"MethodBase {original}, DeliverySlotsTweaksCompat.enabled not found");
-            }
-            // 替换 player.package.GetItemCount(int itemId) 调用
-            var method = AccessTools.Method(typeof(StorageComponent), nameof(StorageComponent.GetItemCount),
-                [typeof(int)]);
-            codeMatcher = new CodeMatcher(codeMatcher.InstructionEnumeration())
-                .MatchForward(false,
-                    new CodeMatch(i => i.opcode == OpCodes.Callvirt
-                                       && i.operand.Equals(method)))
-                .Repeat(matcher => matcher
-                    .SetAndAdvance(OpCodes.Call,
-                        AccessTools.Method(typeof(ItemCountRedirectPatch), nameof(GetItemCount))));
-            // 替换 history.ItemUnlocked(int itemId) 调用
-            method = AccessTools.Method(typeof(GameHistoryData), nameof(GameHistoryData.ItemUnlocked),
-                [typeof(int)]);
-            codeMatcher = new CodeMatcher(codeMatcher.InstructionEnumeration())
-                .MatchForward(false,
-                    new CodeMatch(i => i.opcode == OpCodes.Callvirt
-                                       && i.operand.Equals(method)))
-                .Repeat(matcher => matcher
-                    .SetAndAdvance(OpCodes.Call,
-                        AccessTools.Method(typeof(ItemCountRedirectPatch), nameof(ItemUnlocked))));
-            return codeMatcher.InstructionEnumeration();
-        }
-        catch (Exception ex) {
-            LogError($"Error in GetItemCount_Transpiler: {ex}");
-            return instructions;
-        }
-    }
-
-    /// <summary>
-    /// 某个建筑在所有背包的物品总数大于0时，无论是否已解锁，都在快捷建造栏、物品选择界面显示。
+    /// 某个建筑在所有背包的物品总数大于0时，无论是否已解锁，都在物品选择界面显示；快捷建造栏由 DSPCore 原生实现自行判断。
     /// </summary>
     [HarmonyPatch]
     private static class ItemUnlockedPatch {
@@ -219,10 +146,6 @@ public static class ItemCountRedirectPatch {
             yield return AccessTools.Method(typeof(UIBuildMenu), nameof(UIBuildMenu.OnChildButtonClick));
             yield return AccessTools.Method(typeof(UIBuildMenu), nameof(UIBuildMenu.SetCurrentCategory));
             yield return AccessTools.Method(typeof(UIBuildMenu), nameof(UIBuildMenu._OnUpdate));
-            yield return AccessTools.Method(typeof(UIItemPicker_Patch), nameof(UIItemPicker_Patch.CheckItem));
-            yield return AccessTools.Method(typeof(BuildBarToolPlugin),
-                nameof(BuildBarToolPlugin.UIBuildMenuOnUpdatePostPatch),
-                [typeof(UIFunctionPanel).MakeByRefType()]);
         }
 
         [HarmonyTranspiler]

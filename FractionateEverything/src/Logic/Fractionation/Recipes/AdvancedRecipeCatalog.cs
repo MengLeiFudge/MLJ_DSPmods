@@ -2,8 +2,9 @@
 using System.Collections.Generic;
 using System.Linq;
 
-using CommonAPI.Systems;
+using DSPCore;
 
+using FE.Lifecycle;
 using FE.Logic.Civilization;
 
 using static FE.FractionateEverything;
@@ -28,14 +29,12 @@ public static class AdvancedRecipeCatalog {
             }
             columns.TryGetValue(recipe.RecipeType, out int column);
             columns[recipe.RecipeType] = ++column;
-            (int row, string towerIconPath) = recipe.RecipeType switch {
-                ERecipe.AdvancedMineral => (2, "Assets/fe/advanced-mineral-tower"),
-                ERecipe.AdvancedInteraction => (4, "Assets/fe/interaction-tower"),
-                ERecipe.AdvancedConversion => (5, "Assets/fe/conversion-tower"),
+            int row = recipe.RecipeType switch {
+                ERecipe.AdvancedMineral => 2,
+                ERecipe.AdvancedInteraction => 4,
+                ERecipe.AdvancedConversion => 5,
                 _ => throw new InvalidOperationException($"Unsupported advanced recipe type: {recipe.RecipeType}"),
             };
-            // LDBTool 按 Name 绑定 ID；注册键不能依赖翻译或尚未加载的物品名称。
-            string nameKey = recipe.Name;
             string descriptionKey = recipe.Kind switch {
                 WorldviewRecipeKind.Replacement => "FE.AdvancedRecipe.ConversionDescription",
                 WorldviewRecipeKind.TowerCultivation => "FE.Recipe.CultivationDescription",
@@ -48,40 +47,34 @@ public static class AdvancedRecipeCatalog {
             // 原型保留整数比例；提示图的平均消耗、产出与概率由表现层读取运行配方。
             int scale = recipe.ProductArray.Any(output => output.Count != Math.Floor(output.Count)) ? 2 : 1;
 
-            // 提供图标路径，避免 CommonAPI 在 LDBTool 合并物品前读取第一产物。
-            RecipeProto proto = ProtoRegistry.RegisterRecipe(id, ERecipeType.None, 60,
-                recipe.InputArray.Select(input => input.ItemId).ToArray(),
-                recipe.InputArray.Select(input => input.Count * scale).ToArray(),
-                recipe.ProductArray.Select(output => output.ItemId).ToArray(),
-                recipe.ProductArray.Select(output => (int)Math.Round(output.Count * scale)).ToArray(),
-                descriptionKey, 0, tab分馏 * 1000 + row * 100 + gridColumn, nameKey, towerIconPath);
-            if (proto.ID != id) {
-                throw new InvalidOperationException($"高级展示配方 {nameKey} 的 ID 被重映射：预期 {id}，实际 {proto.ID}。");
-            }
-            proto.Handcraft = false;
-            proto.Explicit = true;
-            proto.NonProductive = true;
-            // 原版预加载时再继承第一产物的图标。
-            proto.IconPath = "";
-            PersistentIds.Add(id, recipe.PersistentId);
+            RegisterDisplayRecipe(FeatureBootstrap.Content, recipe, id,
+                TabSlot.GridIndex(tab分馏, row, gridColumn), descriptionKey, scale);
         }
     }
 
-    /// <summary>最终矩阵目录确定后，通过 LDBTool 后注册丰碑展示配方。</summary>
-    internal static void RegisterPostProto(WorldviewRecipe recipe, int id, int grid) {
+    /// <summary>最终矩阵目录确定后，通过 DSPCore 后注册丰碑展示配方。</summary>
+    internal static void RegisterPostProto(ProtoPhaseContext data, WorldviewRecipe recipe, int id, int grid) {
         if (LDB.recipes.Exist(id) || PersistentIds.ContainsKey(id)) {
             throw new InvalidOperationException($"FE monument recipe proto ID conflict: {id}");
         }
-        var proto = new RecipeProto {
-            ID = id, Name = recipe.Name, Description = "FE.Monument.RecipeDescription",
-            Type = ERecipeType.None, TimeSpend = 60, Items = recipe.InputArray.Select(input => input.ItemId).ToArray(),
-            ItemCounts = recipe.InputArray.Select(input => input.Count).ToArray(),
-            Results = recipe.ProductArray.Select(output => output.ItemId).ToArray(),
-            ResultCounts = recipe.ProductArray.Select(output => (int)output.Count).ToArray(),
-            GridIndex = grid, Handcraft = false, Explicit = true, NonProductive = true, IconPath = "",
-        };
-        xiaoye97.LDBTool.PostAddProto(proto);
-        if (proto.ID != id) { throw new InvalidOperationException("丰碑展示配方不能重映射稳定身份。"); }
+        RegisterDisplayRecipe(data, recipe, id, grid, "FE.Monument.RecipeDescription", 1);
+    }
+
+    private static void RegisterDisplayRecipe(ProtoPhaseContext data, WorldviewRecipe recipe, int id, int grid,
+        string descriptionKey, int scale) {
+        // 注册键不能依赖翻译或尚未加载的物品名称。
+        RecipeProto proto = FeatureBootstrap.RegisterRecipe(data, id, ERecipeType.None, 60,
+            recipe.InputArray.Select(input => input.ItemId).ToArray(),
+            recipe.InputArray.Select(input => input.Count * scale).ToArray(),
+            recipe.ProductArray.Select(output => output.ItemId).ToArray(),
+            recipe.ProductArray.Select(output => (int)Math.Round(output.Count * scale)).ToArray(),
+            descriptionKey, grid, recipe.Name);
+        if (proto.ID != id) {
+            throw new InvalidOperationException($"展示配方 {recipe.Name} 的 ID 被重映射：预期 {id}，实际 {proto.ID}。");
+        }
+        proto.Handcraft = false;
+        proto.Explicit = true;
+        proto.SetProductive(false);
         PersistentIds.Add(id, recipe.PersistentId);
     }
 

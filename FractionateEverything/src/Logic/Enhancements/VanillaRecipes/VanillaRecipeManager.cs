@@ -64,6 +64,7 @@ public static class VanillaRecipeManager {
 
     public static void RefreshRecipeExecuteData(int recipeId = 0) {
         RecipeProto.InitRecipeItems();
+        FE.Lifecycle.FeatureBootstrap.NotifyProductionChanged();
         GameData data = GameMain.data;
         if (data?.factories == null) {
             return;

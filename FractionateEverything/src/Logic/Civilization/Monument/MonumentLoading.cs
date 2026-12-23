@@ -1,42 +1,77 @@
 ﻿using System;
 using System.Linq;
 using System.Reflection;
+using DSPCore;
 using FE.Compatibility.Mods;
+using FE.Lifecycle;
 using HarmonyLib;
 using static FE.Utils.Utils;
 
 namespace FE.Logic.Civilization.Monument;
 
-/// <summary>空仓自动识别专属来料；第三方弹药重设在执行前分流，已有普通弹药不被替换或丢弃。</summary>
+/// <summary>空仓自动识别专属来料；优先通过 DSPCore.MegaStructures 弹药路由协同，仅在旧版第三方补丁存在时挂载兼容保护。</summary>
 internal static class MonumentLoading {
     // 每台设备独占原版六格需求数组，空仓轮换额外来源。
 
     private static int[] sails = [];
+    private const BindingFlags StaticAny = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
 
-    /// <summary>全部第三方补丁安装后，定点保护会清仓的两个入口，其他补丁仍然执行。</summary>
+    /// <summary>登记 DSPCore 高优先级弹药路由，并在旧版第三方巨构/星环存在时挂接兼容保护。</summary>
     internal static void Initialize() {
         sails = LDB.items.dataArray.Where(item => item != null && MonumentCatalog.IsSail(item.ID)).Select(item => item.ID).ToArray();
-        var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".MonumentLaunchers");
+        var mod = FeatureBootstrap.Mod;
+        mod.RegisterSiloAmmoOverride("monument_silo", ResolveMonumentSiloAmmo, priority: 1000);
+        mod.RegisterEjectorAmmoOverride("monument_ejector", ResolveMonumentEjectorAmmo, priority: 1000);
+
+        var harmony = new Harmony(mod.Guid + ".MonumentLaunchers");
         foreach ((Assembly assembly, string name) in new[] {
             (OrbitalRing.assembly, "ProjectOrbitalRing.Patches.Logic.MathematicalRateEngine.SiloAndEjector"),
             (MoreMegaStructure.assembly, "MoreMegaStructure.MoreMegaStructure"),
         }) {
             if (assembly == null) { continue; }
             Type type = assembly.GetType(name);
-            if (type == null) { throw new InvalidOperationException($"丰碑弹药保护类型不兼容：{name}"); }
-            Protect(type, "SiloUpdatePatch", typeof(SiloComponent), nameof(KeepSilo), harmony);
-            Protect(type, "EjectorUpdatePatch", typeof(EjectorComponent), nameof(KeepEjector), harmony);
+            if (type == null) { continue; }
+            ProtectIfPresent(type, "SiloUpdatePatch", typeof(SiloComponent), nameof(KeepSilo), harmony);
+            ProtectIfPresent(type, "EjectorUpdatePatch", typeof(EjectorComponent), nameof(KeepEjector), harmony);
             if (name == "MoreMegaStructure.MoreMegaStructure") {
-                MethodInfo receiver = AccessTools.Method(type, "GameTick_GammaPatch");
-                if (receiver == null) { throw new InvalidOperationException("丰碑接收站缺少巨构分流入口。"); }
-                harmony.Patch(receiver, prefix: new HarmonyMethod(typeof(MonumentLoading), nameof(KeepReceiver)) { priority = Priority.First });
+                MethodInfo receiver = type.GetMethod("GameTick_GammaPatch", StaticAny);
+                if (receiver != null) {
+                    harmony.Patch(receiver, prefix: new HarmonyMethod(typeof(MonumentLoading), nameof(KeepReceiver)) { priority = Priority.First });
+                }
             }
         }
     }
 
-    private static void Protect(Type type, string name, Type component, string guard, Harmony harmony) {
-        MethodInfo method = AccessTools.Method(type, name, [component.MakeByRefType()]);
-        if (method == null) { throw new InvalidOperationException($"丰碑弹药保护入口不兼容：{type.FullName}.{name}"); }
+    private static int ResolveMonumentSiloAmmo(DysonSphere sphere, int planetId, int entityId) {
+        if (sphere?.starData == null) { return 0; }
+        if (MonumentManager.IsMonumentStar(sphere.starData.id)) { return IFE丰碑火箭; }
+        var factory = GameMain.data?.galaxy?.PlanetById(planetId)?.factory;
+        if (factory != null && (uint)entityId < factory.entityPool.Length) {
+            int siloId = factory.entityPool[entityId].siloId;
+            if (siloId > 0 && siloId < factory.factorySystem.siloCursor
+                && factory.factorySystem.siloPool[siloId].bulletId == IFE丰碑火箭) {
+                return IFE丰碑火箭;
+            }
+        }
+        return 0;
+    }
+
+    private static int ResolveMonumentEjectorAmmo(DysonSphere sphere, int planetId, int entityId) {
+        if (sphere?.starData == null || sails.Length == 0) { return 0; }
+        var factory = GameMain.data?.galaxy?.PlanetById(planetId)?.factory;
+        if (factory != null && (uint)entityId < factory.entityPool.Length) {
+            int ejectorId = factory.entityPool[entityId].ejectorId;
+            if (ejectorId > 0 && ejectorId < factory.factorySystem.ejectorCursor) {
+                int current = factory.factorySystem.ejectorPool[ejectorId].bulletId;
+                if (MonumentCatalog.IsSail(current)) { return current; }
+            }
+        }
+        return MonumentManager.IsMonumentStar(sphere.starData.id) ? sails[0] : 0;
+    }
+
+    private static void ProtectIfPresent(Type type, string name, Type component, string guard, Harmony harmony) {
+        MethodInfo method = type.GetMethod(name, StaticAny, null, [component.MakeByRefType()], null);
+        if (method == null) { return; }
         // 被保护方法本身也是Harmony补丁；用位置参数读取它收到的组件，而非再次取实例。
         harmony.Patch(method, prefix: new HarmonyMethod(typeof(MonumentLoading), guard) { priority = Priority.First });
     }
