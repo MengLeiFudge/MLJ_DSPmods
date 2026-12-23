@@ -70,10 +70,12 @@ internal static class ThunderstorePublisher {
             }
             // 不信任可被手工编辑的 TOML；在已核对清单和哈希后重新生成固定目标的配置。
             WriteConfig(configPath, package, categories);
-            string cliPath = Path.Combine(PathConfig.SolutionFullDir, ".codex", "tools", "tcli", "tcli.exe");
+            string cliPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.UserProfile),
+                ".dotnet", "tools", "tcli.exe");
             if (!File.Exists(cliPath)) {
-                throw new FileNotFoundException("缺少 tcli 0.2.4；在仓库根目录执行："
-                    + "dotnet tool install tcli --version 0.2.4 --tool-path .codex/tools/tcli", cliPath);
+                throw new FileNotFoundException("缺少本机固定路径的 tcli 0.2.4；请执行："
+                    + "dotnet tool install -g tcli --version 0.2.4", cliPath);
             }
             string token = Environment.GetEnvironmentVariable("THUNDERSTORE_TOKEN_MengLei", EnvironmentVariableTarget.User);
             if (string.IsNullOrWhiteSpace(token)) {

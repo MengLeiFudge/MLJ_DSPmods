@@ -99,7 +99,7 @@ Codex final replies for publish runs must include the `AfterBuildEvent.exe 1` co
 
 `ThunderstoreApi` 查询精确远端版本和 DSP 社区分类，沿用已有页面标签；只有明确 404 才表示版本不存在，网络错误直接失败。新包标签使用代码中的默认分类并核对官方 slug。`ThunderstorePublisher` 生成不含密钥的清单/TOML；上传前重新核对哈希、分类与版本唯一性。认证仅从 Windows User/Machine 的 `THUNDERSTORE_TOKEN_MengLei` 注入子进程 `TCLI_AUTH_TOKEN`，不落盘。
 
-本地 tcli 固定安装 0.2.4。上传调用 `publish --config-path ... --file ...`，五分钟超时，不自动重试；失败、超时及正常返回都查询远端并在 `.codex/publish/thunderstore/` 保留脱敏回执。只在精确版本激活且社区、分类一致时报告远端确认，社区审核状态另报。恢复时先查回执和远端，禁止盲目重传或自动递增版本。
+本机固定路径 `%USERPROFILE%\.dotnet\tools\tcli.exe` 统一安装 `tcli 0.2.4`（`dotnet tool install -g tcli --version 0.2.4`）。上传调用 `publish --config-path ... --file ...`，五分钟超时，不自动重试；失败、超时及正常返回都查询远端并在 `.codex/publish/thunderstore/` 保留脱敏回执。只在精确版本激活且社区、分类一致时报告远端确认，社区审核状态另报。恢复时先查回执和远端，禁止盲目重传或自动递增版本。
 
 ## Option 2 — UpdateLibDll Detail
 
