@@ -1,12 +1,8 @@
 ﻿using System.Collections.Generic;
 using System.Globalization;
 using System.Threading;
+using DSPCore;
 using FE.Logic.Civilization;
-using NebulaAPI;
-using NebulaAPI.GameState;
-using NebulaAPI.DataStructures;
-using NebulaAPI.Networking;
-using NebulaAPI.Packets;
 
 namespace FE.Compatibility.Nebula;
 
@@ -33,45 +29,36 @@ public static class ChallengeNetwork {
             return identity.Id;
         }
     }
+
     internal static List<(int Id, VectorLF3 Position, int Planet)> GetPlayers() {
         var result = new List<(int, VectorLF3, int)>();
         Player main = GameMain.mainPlayer;
         if (main != null && main.isAlive) {
-            result.Add((NebulaModAPI.IsMultiplayerActive ? NebulaModAPI.MultiplayerSession.LocalPlayer.Id : 0,
+            result.Add((NebulaMultiplayerModAPI.LocalOwner,
                 main.uPosition, main.planetId));
         }
-        if (NebulaMultiplayerModAPI.GetPlayers() is ConcurrentPlayerCollection players) {
-            foreach (var pair in players.Connected) {
-                IPlayerData data = pair.Value?.Data;
-                if (data != null && pair.Key.IsAlive) {
-                    result.Add((data.PlayerId, new VectorLF3(data.UPosition.x, data.UPosition.y, data.UPosition.z), data.LocalPlanetId));
-                }
-            }
-        }
+        RemotePlayers.AppendActive(result);
         return result;
     }
 
+    private const string RouteId = DspCoreSync.Prefix + "challenge-route";
+    private static MultiplayerMessageSender routeSender;
+
+    internal static void Register(ModContext mod) => routeSender = DspCoreSync.RegisterRequest(mod, RouteId, (reader, sender) => {
+        int markId = reader.ReadInt32();
+        if (reader.ReadString() == WorldId && Multiplayer.TryGetPlayerLocation(sender, out int planet, out var position)) {
+            ExplorationManager.SwitchChallengeToRoute(markId, position, planet);
+        }
+    });
+
     public static void RequestRoute(int markId) {
         if (NebulaMultiplayerModAPI.IsClient) {
-            NebulaModAPI.MultiplayerSession.Network.SendPacket(new ChallengeRoutePacket { MarkId = markId, World = WorldId });
+            routeSender?.Send(writer => {
+                writer.Write(markId);
+                writer.Write(WorldId);
+            });
         } else if (GameMain.mainPlayer != null) {
             ExplorationManager.SwitchChallengeToRoute(markId, GameMain.mainPlayer.uPosition, GameMain.mainPlayer.planetId);
-        }
-    }
-}
-
-/// <summary>请求在现场改走航迹；不含位置与进度。</summary>
-public sealed class ChallengeRoutePacket {
-    public int MarkId { get; set; }
-    public string World { get; set; }
-}
-
-[RegisterPacketProcessor]
-public sealed class ChallengeRouteProcessor : BasePacketProcessor<ChallengeRoutePacket> {
-    public override void ProcessPacket(ChallengeRoutePacket packet, INebulaConnection conn) {
-        if (IsHost && packet != null && packet.World == ChallengeNetwork.WorldId
-            && NebulaMultiplayerModAPI.TryGetAuthoritativePlayerState(conn, out VectorLF3 position, out int planet)) {
-            ExplorationManager.SwitchChallengeToRoute(packet.MarkId, position, planet);
         }
     }
 }

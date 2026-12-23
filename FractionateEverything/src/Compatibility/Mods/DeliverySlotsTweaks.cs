@@ -3,7 +3,6 @@ using System.Reflection;
 using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using HarmonyLib;
-using xiaoye97;
 
 namespace FE.Compatibility.Mods;
 
@@ -35,9 +34,9 @@ public static class DeliverySlotsTweaks {
 
     /// <summary>读取兼容设置，并在外部模组完成初始化后接管整理时的物品转移。</summary>
     [HarmonyPostfix]
-    [HarmonyAfter(LDBToolPlugin.MODGUID)]
+    [HarmonyAfter(DSPCore.DSPCorePlugin.PluginGuid)]
     [HarmonyPatch(typeof(VFPreload), nameof(VFPreload.InvokeOnLoadWorkEnded))]
-    private static void AfterLDBToolPostAddData() {
+    private static void AfterCoreDataLoaded() {
         if (_finished) return;
         try {
             Type classType = assembly.GetType("DeliverySlotsTweaks.Plugin");

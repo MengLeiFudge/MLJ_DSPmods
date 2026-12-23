@@ -1,14 +1,20 @@
 ﻿using System;
+using DSPCore;
 using FE.Logic.Civilization;
-using NebulaAPI;
-using NebulaAPI.Networking;
-using NebulaAPI.Packets;
 using static FE.Utils.Utils;
 
 namespace FE.Compatibility.Nebula;
 
 /// <summary>亚空间元数据兑换由主机扣除实体并入库能量碎片，客户端只提交带世界身份的命令。</summary>
 public static class MetadataExchangeSync {
+    private const string Id = DspCoreSync.Prefix + "metadata-exchange";
+    private static MultiplayerMessageSender sender;
+
+    internal static void Register(ModContext mod) => sender = DspCoreSync.RegisterRequest(mod, Id, (reader, _) => Execute(new MetadataExchangePacket {
+        World = reader.ReadString(), RequestId = reader.ReadString(), MatrixId = reader.ReadInt32(),
+        EnergyShard = reader.ReadBoolean(), Count = reader.ReadInt32(),
+    }));
+
     /// <summary>世界身份与交付、弹道包共用同一份缓存，不另拼一份字符串。</summary>
     private static string World => ChallengeNetwork.WorldId;
 
@@ -17,8 +23,14 @@ public static class MetadataExchangeSync {
         var packet = new MetadataExchangePacket {
             World = World, RequestId = Guid.NewGuid().ToString("N"), MatrixId = I电磁矩阵, EnergyShard = true, Count = 100,
         };
-        if (NebulaMultiplayerModAPI.IsClient) { NebulaModAPI.MultiplayerSession.Network.SendPacket(packet); }
-        else { Execute(packet); }
+        if (!Multiplayer.IsClient) { Execute(packet); return; }
+        sender?.Send(writer => {
+            writer.Write(packet.World);
+            writer.Write(packet.RequestId);
+            writer.Write(packet.MatrixId);
+            writer.Write(packet.EnergyShard);
+            writer.Write(packet.Count);
+        });
     }
 
     internal static void Execute(MetadataExchangePacket packet) {
@@ -39,13 +51,4 @@ public sealed class MetadataExchangePacket {
     public int MatrixId { get; set; }
     public bool EnergyShard { get; set; }
     public int Count { get; set; }
-}
-
-[RegisterPacketProcessor]
-public sealed class MetadataExchangeProcessor : BasePacketProcessor<MetadataExchangePacket> {
-    public override void ProcessPacket(MetadataExchangePacket packet, INebulaConnection conn) {
-        if (IsHost && packet != null && NebulaMultiplayerModAPI.TryGetAuthoritativePlayerState(conn, out _, out _)) {
-            MetadataExchangeSync.Execute(packet);
-        }
-    }
 }

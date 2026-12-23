@@ -1,337 +1,249 @@
 ﻿using System;
-using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq.Expressions;
-using System.Reflection;
-using BepInEx.Bootstrap;
+using DSPCore;
 using FE.Logic.Civilization;
 using FE.Logic.Civilization.Relics;
 using FE.Logic.DataCenter;
 using FE.Logic.Enhancements.Stacking;
-using FE.Logic.Enhancements.VanillaRecipes;
 using FE.Logic.Fractionation.Fractionators;
-using NebulaAPI;
-using NebulaAPI.DataStructures;
-using NebulaAPI.GameState;
-using NebulaAPI.Interfaces;
-using NebulaAPI.Networking;
-using NebulaAPI.Packets;
 using static FE.Logic.DataCenter.DataCenterInventory;
 using static FE.Utils.Utils;
 
 namespace FE.Compatibility.Nebula;
 
-/// <summary>
-/// Nebula 联机同步的注册、发送与接收入口。
-/// </summary>
+/// <summary>FE 联机会话、主机快照和玩家动作入口。</summary>
 public static class NebulaMultiplayerModAPI {
-    public const string GUID = NebulaModAPI.API_GUID;
-    /// <summary>联机双方统一高级塔供养与断粮、三分钟献祭均值和物流背包多槽扣取重放规则。</summary>
-    public const int ProtocolVersion = 25;
-    public static bool Enable;
-    public static Assembly assembly;
+    public const int ProtocolVersion = 27;
+    private const string ActionId = DspCoreSync.Prefix + "civilization-action";
+    private const string RecoveryId = DspCoreSync.Prefix + "exploration-recovery";
+    private const string ItemId = DspCoreSync.Prefix + "center-item-change";
+    private const string LongItemId = DspCoreSync.Prefix + "center-item-change-long";
+    private const string BuildingId = DspCoreSync.Prefix + "building-change";
+    private enum ActionType { ClaimExploration = 1, DiscoverExploration = 3, ClaimRelic = 4 }
 
-    /// <summary>
-    /// 玩家是否在多人游戏中。
-    /// </summary>
-    public static bool IsMultiplayerActive = false;
-    /// <summary>
-    /// 玩家是否为客户端。
-    /// </summary>
-    public static bool IsClient = false;
+    public static bool IsMultiplayerActive => Multiplayer.IsMultiplayerActive;
+    public static bool IsClient => Multiplayer.IsClient;
+    internal static int LocalOwner => Multiplayer.LocalPlayerId;
+    public static bool IsOthers() => Multiplayer.IsHandlingRemoteRequest;
 
-    internal static int LocalOwner => NebulaModAPI.IsMultiplayerActive ? NebulaModAPI.MultiplayerSession.LocalPlayer.Id : 0;
+    private static bool sessionActive;
+    private static IDisposable sessionChangedSub;
+    private static IDisposable playerJoinedSub;
+    private static IDisposable playerLeftSub;
+    private static MultiplayerMessageSender actionSender;
+    private static PacketSender recoverySender;
+    private static MultiplayerMessageSender itemSender;
+    private static MultiplayerMessageSender longItemSender;
+    private static MultiplayerMessageSender buildingSender;
 
-    private static readonly ConcurrentDictionary<Type, Func<object, ConcurrentPlayerCollection>> PlayerAccessors = new();
-
-    internal static ConcurrentPlayerCollection GetNetworkPlayers(object network) => network == null ? null
-        : PlayerAccessors.GetOrAdd(network.GetType(), CreatePlayerAccessor)(network);
-
-    private static Func<object, ConcurrentPlayerCollection> CreatePlayerAccessor(Type networkType) {
-        PropertyInfo property = networkType.GetProperty("Players", BindingFlags.Instance | BindingFlags.Public);
-        if (property == null || !typeof(ConcurrentPlayerCollection).IsAssignableFrom(property.PropertyType)) { return _ => null; }
-        var network = Expression.Parameter(typeof(object));
-        return Expression.Lambda<Func<object, ConcurrentPlayerCollection>>(
-            Expression.Property(Expression.Convert(network, networkType), property), network).Compile();
+    public static void Compatible(ModContext mod) {
+        StationModeSync.Initialize();
+        DspCoreSync.Register(mod);
+        sessionChangedSub?.Dispose();
+        playerJoinedSub?.Dispose();
+        playerLeftSub?.Dispose();
+        sessionChangedSub = mod.OnSessionChanged(OnSessionChanged);
+        playerJoinedSub = mod.OnPlayerJoined(OnPlayerJoined);
+        playerLeftSub = mod.OnPlayerLeft(OnPlayerLeft);
+        OnSessionChanged(Multiplayer.Session);
     }
 
-    internal static IPlayerData GetPlayer(INebulaConnection connection) {
-        if (connection == null) {
-            return null;
-        }
-        return GetNetworkPlayers(NebulaModAPI.MultiplayerSession?.Network)?.Get(connection)?.Data;
+    internal static void Unsubscribe() {
+        sessionChangedSub?.Dispose();
+        sessionChangedSub = null;
+        playerJoinedSub?.Dispose();
+        playerJoinedSub = null;
+        playerLeftSub?.Dispose();
+        playerLeftSub = null;
+        OnSessionChanged(MultiplayerSessionState.Inactive);
     }
 
-    /// <summary>主机侧枚举已连接玩家，复用同一份反射缓存。</summary>
-    internal static ConcurrentPlayerCollection GetPlayers() =>
-        GetNetworkPlayers(NebulaModAPI.MultiplayerSession?.Network);
-
-    public static void Compatible() {
-        Enable = Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo);
-        if (!Enable || pluginInfo == null) {
+    private static void OnSessionChanged(MultiplayerSessionState state) {
+        // 玩家进出也会更新会话快照，只有会话起止才初始化或清理事务。
+        if (sessionActive == state.IsActive) { return; }
+        sessionActive = state.IsActive;
+        if (state.IsActive) {
+            MemoryDeliverySync.Initialize();
             return;
         }
-        assembly = pluginInfo.Instance.GetType().Assembly;
-        StationModeSync.Initialize();
-        NebulaModAPI.OnMultiplayerGameStarted += OnMultiplayerGameStarted;
-        NebulaModAPI.OnMultiplayerGameEnded += OnMultiplayerGameEnded;
-        // Nebula 主机侧仅对新完成同步的客户端触发（SimulatedWorld.OnPlayerJoinedGame → IPlayerData），
-        // 因此只向该连接定向补发全量文明状态，其他玩家无需重复接收。
-        NebulaModAPI.OnPlayerJoinedGame += joined => {
-            if (NebulaModAPI.MultiplayerSession?.LocalPlayer?.IsHost != true) {
-                return;
-            }
-            INebulaPlayer player = GetJoinedPlayer(joined);
-            if (player == null) { return; }
-            CivilizationStatePacket state = BuildCivilizationStatePacket(true, true, true, includeBasicTowerFlags: true);
-            if (state == null) { return; }
-            player.SendPacket(state);
-            AdvancedFractionatorStatePacket towers = BuildAdvancedFractionatorStatePacket(fullSnapshot: true);
-            if (towers != null) { player.SendPacket(towers); }
-        };
-        CheckPlugins.LogInfo("NebulaMultiplayerModAPI Compat finish.");
-    }
-
-    public static void OnMultiplayerGameStarted() {
-        IsMultiplayerActive = NebulaModAPI.IsMultiplayerActive;
-        IsClient = IsMultiplayerActive && NebulaModAPI.MultiplayerSession.LocalPlayer.IsClient;
-        MemoryDeliverySync.Initialize();
-    }
-
-    public static void OnMultiplayerGameEnded() {
         MemoryDeliverySync.ResetSession();
         MonumentProjectiles.Clear();
-        IsMultiplayerActive = false;
-        IsClient = false;
         CivilizationRecoveryManager.ResetNetworkRequestThrottle();
     }
 
-    public static bool IsOthers()// 由其他玩家的数据包触发
-    {
-        var factoryManager = NebulaModAPI.MultiplayerSession.Factories;
-        return factoryManager.IsIncomingRequest.Value
-               && factoryManager.PacketAuthor != NebulaModAPI.MultiplayerSession.LocalPlayer.Id;
+    private static void OnPlayerLeft(ushort playerId) {
+        if (!Multiplayer.IsHost) { return; }
+        MemoryDeliverySync.PlayerLeft(playerId);
+        MaterialLeases.PlayerLeft(playerId);
     }
 
-    /// <summary>
-    /// 广播研究、探索和亚空间库存的主机状态，并同步全局堆叠。
-    /// </summary>
-    /// <remarks>只写有变化的块；客户端按块到达应用，未收到的块保持当前状态。</remarks>
-    /// <param name="civilizationDirty">研究、探索、丰碑与能力任务是否有变化。</param>
-    /// <param name="dataCenterDirty">亚空间库存、取料额度和扩容是否有变化。</param>
-    /// <param name="stationModesDirty">交互站槽位上下传设置是否有变化。</param>
-    public static void BroadcastCivilizationState(bool civilizationDirty, bool dataCenterDirty, bool stationModesDirty) {
-        CivilizationStatePacket packet = BuildCivilizationStatePacket(civilizationDirty, dataCenterDirty, stationModesDirty);
-        if (packet == null) {
-            return;
+    private static void OnPlayerJoined(ushort playerId) {
+        if (!Multiplayer.IsHost || playerId == 0) { return; }
+        DspCoreSync.CivilizationStateSender?.SendToPlayer(playerId,
+            BuildCivilizationState(true, true, true, includeBasicTowerFlags: true));
+        byte[] towerState = BuildTowerState(true);
+        if (towerState != null) {
+            DspCoreSync.AdvancedTowerStateSender?.SendToPlayer(playerId, towerState);
         }
-        NebulaModAPI.MultiplayerSession?.Network?.SendPacket(packet);
     }
 
-    /// <summary>广播完整文明状态。</summary>
+    /// <summary>主机只广播变化的块，客户端保留其他域的状态。</summary>
+    public static void BroadcastCivilizationState(bool civilizationDirty, bool dataCenterDirty, bool stationModesDirty) {
+        if (!Multiplayer.IsHost || !civilizationDirty && !dataCenterDirty && !stationModesDirty) { return; }
+        DspCoreSync.CivilizationStateSender?.Send(
+            BuildCivilizationState(civilizationDirty, dataCenterDirty, stationModesDirty));
+    }
+
     public static void BroadcastCivilizationState() => BroadcastCivilizationState(true, true, true);
 
-    /// <summary>按脏标记打包文明快照；非主机或三个域都未变化时返回空。</summary>
-    private static CivilizationStatePacket BuildCivilizationStatePacket(bool civilizationDirty, bool dataCenterDirty,
+    private static byte[] BuildCivilizationState(bool civilizationDirty, bool dataCenterDirty,
         bool stationModesDirty, bool includeBasicTowerFlags = false) {
-        if (!civilizationDirty && !dataCenterDirty && !stationModesDirty && !includeBasicTowerFlags) {
-            return null;
-        }
-        if (!NebulaModAPI.IsMultiplayerActive
-            || NebulaModAPI.MultiplayerSession?.LocalPlayer?.IsHost != true
-            || NebulaModAPI.MultiplayerSession.Network == null) {
-            return null;
-        }
-
         List<(string Tag, Action<BinaryWriter> Action)> blocks = [];
         if (civilizationDirty) { blocks.Add(("Civilization", CivilizationModule.Export)); }
         if (dataCenterDirty) { blocks.Add(("DataCenter", Export)); }
         if (stationModesDirty) { blocks.Add(("StationModes", FE.Logic.Station.StationManager.Export)); }
         if (includeBasicTowerFlags) { blocks.Add(("BasicTowerFlags", FractionatorOutputState.ExportNonDefaultFullStackFlags)); }
 
-        // 旧版 v23 读端无条件用包内 Frag/Memory 覆盖本地余额，即使缺少 DataCenter 块；
-        // 因此这两个字段始终写当前真实值，不能留零。缺少 DataCenter 块时旧读端的清空/导入不会执行，
-        // 库存本来就保持不变，混版不需要改协议，也不需要先探测对端版本。
-        long fragments;
-        long fragmentInc;
-        long memory;
-        long memoryInc;
+        long fragments, fragmentInc, memory, memoryInc;
         lock (centerItemCount) {
             fragments = centerItemCount[IFE残片];
             fragmentInc = centerItemInc[IFE残片];
             memory = centerItemCount[IFE记忆源点];
             memoryInc = centerItemInc[IFE记忆源点];
         }
-
-        byte[] stateData;
-        using (IWriterProvider provider = NebulaModAPI.GetBinaryWriter()) {
-            provider.BinaryWriter.WriteBlocks(blocks.ToArray());
-            stateData = provider.CloseAndGetBytes();
-        }
-        return new CivilizationStatePacket(stateData, fragments, fragmentInc, memory, memoryInc,
-            StackingManager.ConfiguredMaxStack);
-    }
-
-    private static INebulaPlayer GetJoinedPlayer(IPlayerData data) {
-        ConcurrentPlayerCollection players = GetPlayers();
-        if (players == null || data == null) { return null; }
-        foreach (var pair in players.Connected) {
-            INebulaPlayer player = pair.Value;
-            if (player?.Data?.PlayerId == data.PlayerId) { return player; }
-        }
-        return null;
-    }
-
-    /// <summary>
-    /// 主机按秒广播变化的高级塔，玩家加入时补发完整状态。
-    /// </summary>
-    /// <param name="fullSnapshot">加入时发送完整快照；普通秒更新只发送增量。</param>
-    public static void BroadcastAdvancedFractionatorState(bool fullSnapshot = false) {
-        var packet = BuildAdvancedFractionatorStatePacket(fullSnapshot);
-        if (packet != null) { NebulaModAPI.MultiplayerSession?.Network?.SendPacket(packet); }
-    }
-
-    private static AdvancedFractionatorStatePacket BuildAdvancedFractionatorStatePacket(bool fullSnapshot) {
-        if (!NebulaModAPI.IsMultiplayerActive
-            || NebulaModAPI.MultiplayerSession?.LocalPlayer?.IsHost != true
-            || NebulaModAPI.MultiplayerSession.Network == null) {
-            return null;
-        }
-        byte[] data;
-        using (IWriterProvider provider = NebulaModAPI.GetBinaryWriter()) {
-            if (fullSnapshot) {
-                AdvancedFractionatorRuntime.Export(provider.BinaryWriter);
-            } else if (!AdvancedFractionatorRuntime.ExportChanges(provider.BinaryWriter)) {
-                return null;
-            }
-            data = provider.CloseAndGetBytes();
-        }
-        return new AdvancedFractionatorStatePacket(data, fullSnapshot);
-    }
-
-    /// <summary>
-    /// 客户端请求主机验证并结算一个探索点位。
-    /// </summary>
-    public static bool RequestExplorationClaim(int markId) {
-        if (!CanSendCivilizationAction()) {
-            return false;
-        }
-        NebulaModAPI.MultiplayerSession.Network.SendPacket(
-            CivilizationActionPacket.CreateExplorationClaim(markId));
-        return true;
-    }
-
-    /// <summary>广播已经结算的回收事实，各客户端仅用自己的语言显示，不执行奖励。</summary>
-    /// <param name="mark">已结算的点位副本，包含实际奖励或剧情身份。</param>
-    public static void BroadcastExplorationRecovery(ExplorationMark mark) {
-        if (mark != null && NebulaModAPI.MultiplayerSession?.LocalPlayer?.IsHost == true) {
-            NebulaModAPI.MultiplayerSession.Network.SendPacket(new ExplorationRecoveryPacket {
-                kind = (int)mark.Kind, contentId = mark.ContentId ?? string.Empty,
-                itemId = mark.ItemId, count = mark.Count, quality = mark.Quality, bonusMemory = mark.BonusMemory,
-            });
-        }
-    }
-
-    /// <summary>请求主机按连接位置记录邻近发现，不由客户端声明坐标或发现清单。</summary>
-    public static void RequestExplorationDiscovery() {
-        if (!CanSendCivilizationAction()) { return; }
-        NebulaModAPI.MultiplayerSession.Network.SendPacket(new CivilizationActionPacket {
-            actionType = CivilizationActionPacket.DiscoverExploration,
+        byte[] data = Multiplayer.Write(w => w.WriteBlocks(blocks.ToArray()));
+        return Multiplayer.Write(w => {
+            DspCoreSync.WriteBytes(w, data);
+            w.Write(fragments);
+            w.Write(fragmentInc);
+            w.Write(memory);
+            w.Write(memoryInc);
+            w.Write(StackingManager.ConfiguredMaxStack);
         });
     }
 
-    /// <summary>从主机持有的连接数据读取玩家位置与星球，不采信 FE 动作包里的位置声明。</summary>
-    /// <param name="connection">发包连接。</param>
-    /// <param name="position">宇宙位置。</param>
-    /// <param name="planetId">所在星球。</param>
-    /// <returns>是否取得连接玩家数据。</returns>
-    public static bool TryGetAuthoritativePlayerState(INebulaConnection connection,
-        out VectorLF3 position, out int planetId) {
-        position = default;
-        planetId = 0;
-        IPlayerData data = GetPlayer(connection);
-        if (data == null) { return false; }
-        position = new VectorLF3(data.UPosition.x, data.UPosition.y, data.UPosition.z);
-        planetId = data.LocalPlanetId;
-        return true;
+    /// <summary>主机按秒广播变化的高级塔，玩家加入时补发完整状态。</summary>
+    public static void BroadcastAdvancedFractionatorState(bool fullSnapshot = false) {
+        if (!Multiplayer.IsHost) { return; }
+        byte[] payload = BuildTowerState(fullSnapshot);
+        if (payload != null) { DspCoreSync.AdvancedTowerStateSender?.Send(payload); }
     }
 
-    private static bool CanSendCivilizationAction() =>
-        IsMultiplayerActive && IsClient && NebulaModAPI.MultiplayerSession?.Network != null;
-}
+    private static byte[] BuildTowerState(bool fullSnapshot) {
+        bool changed = fullSnapshot;
+        byte[] data = Multiplayer.Write(w => {
+            if (fullSnapshot) { AdvancedFractionatorRuntime.Export(w); }
+            else { changed = AdvancedFractionatorRuntime.ExportChanges(w); }
+        });
+        if (!changed) { return null; }
+        return Multiplayer.Write(w => {
+            w.Write(fullSnapshot);
+            DspCoreSync.WriteBytes(w, data);
+        });
+    }
 
-/// <summary>
-/// 数据中心物品变化的联机同步包。
-/// </summary>
-public class CenterItemChangePacket {
-    public byte[] data { get; set; }
+    internal static void RegisterActions(ModContext mod) {
+        actionSender = DspCoreSync.RegisterRequest(mod, ActionId, ReceiveAction);
+        recoverySender = DspCoreSync.RegisterUpdate(mod, RecoveryId, ReceiveRecovery);
+        itemSender = mod.RegisterStateChange(ItemId, r => {
+            int item = r.ReadInt32(), count = r.ReadInt32(), inc = r.ReadInt32();
+            if (Multiplayer.IsHost && count < 0) { return false; }
+            CenterItemChangeApply.Apply(item, count, inc);
+            return true;
+        });
+        longItemSender = mod.RegisterStateChange(LongItemId, r => {
+            int item = r.ReadInt32();
+            long count = r.ReadInt64(), inc = r.ReadInt64();
+            if (Multiplayer.IsHost && count < 0) { return false; }
+            CenterItemChangeApply.Apply(item, count, inc);
+            return true;
+        });
+        buildingSender = mod.RegisterStateChange(BuildingId, ReceiveBuildingChange);
+    }
 
-    public CenterItemChangePacket() { }
-
-    public CenterItemChangePacket(int itemId, int count, int inc = 0) {
-        using IWriterProvider p = NebulaModAPI.GetBinaryWriter();
-        BinaryWriter w = p.BinaryWriter;
-        w.Write(itemId);
+    internal static void SendItemChange(int item, int count, int inc) => itemSender?.Send(w => {
+        w.Write(item);
         w.Write(count);
         w.Write(inc);
-        data = p.CloseAndGetBytes();
-    }
-}
+    });
 
-/// <summary>
-/// 数据中心大额物品变化的联机同步包。
-/// </summary>
-public class CenterItemChangeLongPacket {
-    public byte[] data { get; set; }
-
-    public CenterItemChangeLongPacket() { }
-
-    public CenterItemChangeLongPacket(int itemId, long count, long inc = 0) {
-        using IWriterProvider p = NebulaModAPI.GetBinaryWriter();
-        BinaryWriter w = p.BinaryWriter;
-        w.Write(itemId);
+    internal static void SendItemChange(int item, long count, long inc) => longItemSender?.Send(w => {
+        w.Write(item);
         w.Write(count);
         w.Write(inc);
-        data = p.CloseAndGetBytes();
-    }
-}
+    });
 
-/// <summary>
-/// 在多人游戏中，当物品发生改变时，向其他玩家推送此事件。
-/// </summary>
-[RegisterPacketProcessor]
-public class CenterItemChangePacketProcessor : BasePacketProcessor<CenterItemChangePacket> {
-    public override void ProcessPacket(CenterItemChangePacket packet, INebulaConnection conn) {
-        using IReaderProvider p = NebulaModAPI.GetBinaryReader(packet.data);
-        BinaryReader r = p.BinaryReader;
-        int itemId = r.ReadInt32();
-        int count = r.ReadInt32();
-        int inc = r.ReadInt32();
-        if (IsHost && count < 0) { return; } // 远端提取必须先走主机授权事务。
-        CenterItemChangeApply.Apply(itemId, count, inc);
-        if (NebulaModAPI.IsMultiplayerActive && IsHost) {
-            NebulaModAPI.MultiplayerSession.Network.SendPacketExclude(packet, conn);
+    internal static void SendBuildingChange(int building, int type, int planet, int entity, int item) =>
+        buildingSender?.Send(w => {
+            w.Write(building);
+            w.Write(type);
+            w.Write(planet);
+            w.Write(entity);
+            w.Write(item);
+        });
+
+    private static bool ReceiveBuildingChange(BinaryReader r) {
+        int building = r.ReadInt32(), type = r.ReadInt32(), planet = r.ReadInt32(), entity = r.ReadInt32(), item = r.ReadInt32();
+        if (!FractionatorTowerCatalog.IsActiveFractionator(building)) { return false; }
+        return type switch {
+            2 => AdvancedRecipeSelectionSync.ApplyPacket(planet, entity, item),
+            3 => AdvancedRecipeSelectionSync.ApplyRequireFullStackPacket(planet, entity, item != 0),
+            _ => false,
+        };
+    }
+
+    public static bool RequestExplorationClaim(int markId) => RequestAction(ActionType.ClaimExploration, markId);
+    public static void RequestExplorationDiscovery() => RequestAction(ActionType.DiscoverExploration, 0);
+    internal static void RequestRelicClaim(int index) => RequestAction(ActionType.ClaimRelic, index);
+
+    private static bool RequestAction(ActionType type, int markId) =>
+        IsClient && actionSender != null && actionSender.Send(w => {
+            w.Write((int)type);
+            w.Write(markId);
+        });
+
+    private static void ReceiveAction(BinaryReader reader, ushort playerId) {
+        var action = (ActionType)reader.ReadInt32();
+        int markId = reader.ReadInt32();
+        if (!Multiplayer.TryGetPlayerLocation(playerId, out int planet, out var position)) { return; }
+        switch (action) {
+            case ActionType.DiscoverExploration:
+                ExplorationManager.DiscoverNearby(position, planet);
+                break;
+            case ActionType.ClaimExploration:
+                ExplorationManager.TryClaimFromClient(markId, position, planet);
+                break;
+            case ActionType.ClaimRelic:
+                RelicManager.TryClaimFromClient(markId, position, planet);
+                break;
         }
     }
-}
 
-/// <summary>
-/// 在多人游戏中，当大额物品发生改变时，向其他玩家推送此事件。
-/// </summary>
-[RegisterPacketProcessor]
-public class CenterItemChangeLongPacketProcessor : BasePacketProcessor<CenterItemChangeLongPacket> {
-    public override void ProcessPacket(CenterItemChangeLongPacket packet, INebulaConnection conn) {
-        using IReaderProvider p = NebulaModAPI.GetBinaryReader(packet.data);
-        BinaryReader r = p.BinaryReader;
-        int itemId = r.ReadInt32();
-        long count = r.ReadInt64();
-        long inc = r.ReadInt64();
-        if (IsHost && count < 0) { return; } // 远端提取必须先走主机授权事务。
-        CenterItemChangeApply.Apply(itemId, count, inc);
-        if (NebulaModAPI.IsMultiplayerActive && IsHost) {
-            NebulaModAPI.MultiplayerSession.Network.SendPacketExclude(packet, conn);
+    /// <summary>广播已经结算的回收事实，各客户端仅用自己的语言显示，不执行奖励。</summary>
+    public static void BroadcastExplorationRecovery(ExplorationMark mark) {
+        if (mark == null || !Multiplayer.IsHost) { return; }
+        recoverySender?.Send(w => {
+            w.Write((int)mark.Kind);
+            w.Write(mark.ContentId ?? string.Empty);
+            w.Write(mark.ItemId);
+            w.Write(mark.Count);
+            w.Write(mark.BonusMemory);
+            w.Write(mark.Quality);
+        });
+    }
+
+    private static void ReceiveRecovery(BinaryReader reader) {
+        var mark = new ExplorationMark {
+            Kind = (ExplorationMarkKind)reader.ReadInt32(), ContentId = reader.ReadString(),
+            ItemId = reader.ReadInt32(), Count = reader.ReadInt32(), BonusMemory = reader.ReadInt32(), Quality = reader.ReadInt32(),
+        };
+        if (!Enum.IsDefined(typeof(ExplorationMarkKind), mark.Kind)
+            || mark.Quality is < 1 or > 3 || mark.Count < 0 || mark.BonusMemory < 0) {
+            LogError("探索回收包的类型、质量或数量无效，已忽略。");
+            return;
         }
+        CivilizationModule.QueueRecoveryPopup(mark);
     }
 }
 
@@ -379,256 +291,6 @@ internal static class CenterItemChangeApply {
         long takeCount = count == long.MinValue ? long.MaxValue : -count;
         if (takeCount > 0L) {
             TakeItemFromModData(itemId, takeCount, out _);
-        }
-    }
-}
-
-/// <summary>
-/// 研究、探索、亚空间库存和全局堆叠的联机同步快照。
-/// </summary>
-public class CivilizationStatePacket {
-    public byte[] data { get; set; }
-    public long fragments { get; set; }
-    public long fragmentInc { get; set; }
-    public long memory { get; set; }
-    public long memoryInc { get; set; }
-    public int configuredMaxStack { get; set; }
-
-    public CivilizationStatePacket() { }
-
-    public CivilizationStatePacket(byte[] data, long fragments, long fragmentInc, long memory, long memoryInc,
-        int configuredMaxStack) {
-        this.data = data;
-        this.fragments = fragments;
-        this.fragmentInc = fragmentInc;
-        this.memory = memory;
-        this.memoryInc = memoryInc;
-        this.configuredMaxStack = configuredMaxStack;
-    }
-}
-
-/// <summary>
-/// 接收主机文明快照后覆盖客户端本地进度；主机拒绝客户端全量快照。
-/// </summary>
-[RegisterPacketProcessor]
-public class CivilizationStatePacketProcessor : BasePacketProcessor<CivilizationStatePacket> {
-    public override void ProcessPacket(CivilizationStatePacket packet, INebulaConnection conn) {
-        if (IsHost || packet?.data == null) {
-            return;
-        }
-
-        bool civilizationApplied = false;
-        bool dataCenterApplied = false;
-        using (IReaderProvider provider = NebulaModAPI.GetBinaryReader(packet.data)) {
-            BinaryReader reader = provider.BinaryReader;
-            reader.ReadBlocks(
-                ("Civilization", br => {
-                    CivilizationModule.Import(br);
-                    civilizationApplied = true;
-                }),
-                ("DataCenter", br => {
-                    // 稀疏 Import 不会清除缺席槽；先清空旧库存再导入主机全量快照，但不清除客户端活跃取料租约。
-                    ResetForMultiplayerSnapshot();
-                    Import(br);
-                    dataCenterApplied = true;
-                }),
-                ("StationModes", FE.Logic.Station.StationManager.Import),
-                ("BasicTowerFlags", FractionatorOutputState.ImportNonDefaultFullStackFlags)
-            );
-        }
-        if (StackingManager.ConfiguredMaxStack != packet.configuredMaxStack) {
-            StackingManager.ConfiguredMaxStack = packet.configuredMaxStack;
-            StackingManager.SyncRuntimeState();
-        }
-        // 分块广播时没有到达 DataCenter 块就保留本端库存；Frag 与 Memory 只在库存块到达时按绝对值覆盖。
-        if (dataCenterApplied) {
-            lock (centerItemCount) {
-                long fragmentCount = Math.Max(0L, packet.fragments);
-                long fragmentMaxInc = fragmentCount > long.MaxValue / 10L ? long.MaxValue : fragmentCount * 10L;
-                centerItemCount[IFE残片] = fragmentCount;
-                centerItemInc[IFE残片] = Math.Max(0L, Math.Min(packet.fragmentInc, fragmentMaxInc));
-
-                long memoryCount = Math.Max(0L, packet.memory);
-                long memoryMaxInc = memoryCount > long.MaxValue / 10L ? long.MaxValue : memoryCount * 10L;
-                centerItemCount[IFE记忆源点] = memoryCount;
-                centerItemInc[IFE记忆源点] = Math.Max(0L, Math.Min(packet.memoryInc, memoryMaxInc));
-            }
-        }
-        // 文明与物品互相依赖：只到达库存块时也要刷新成长效果和高级塔库存里程碑；仅槽位设置到达时无需重算。
-        if (civilizationApplied || dataCenterApplied) {
-            CivilizationModule.AfterImport();
-            VanillaRecipeManager.RefreshComputedTimes();
-        }
-    }
-}
-
-/// <summary>
-/// 同步高级塔的多输入缓存、产物、营养与选定配方。
-/// </summary>
-public class AdvancedFractionatorStatePacket {
-    /// <summary>实例序列；增量包在实例序列前携带删除身份列表。</summary>
-    public byte[] data { get; set; }
-    /// <summary>完整快照覆盖存活集合，增量只更新出现的实例。</summary>
-    public bool fullSnapshot { get; set; }
-
-    /// <summary>Nebula 反序列化入口。</summary>
-    public AdvancedFractionatorStatePacket() { }
-
-    /// <summary>构造一个已序列化的高级塔快照。</summary>
-    /// <param name="data">主机状态字节。</param>
-    /// <param name="fullSnapshot">是否替换完整存活集合。</param>
-    public AdvancedFractionatorStatePacket(byte[] data, bool fullSnapshot) {
-        this.data = data;
-        this.fullSnapshot = fullSnapshot;
-    }
-}
-
-/// <summary>
-/// 客户端原位应用主机高级塔状态，保留未变化实例及窗口引用。
-/// </summary>
-[RegisterPacketProcessor]
-public class AdvancedFractionatorStatePacketProcessor : BasePacketProcessor<AdvancedFractionatorStatePacket> {
-    /// <inheritdoc />
-    public override void ProcessPacket(AdvancedFractionatorStatePacket packet, INebulaConnection conn) {
-        if (IsHost || packet?.data == null) {
-            return;
-        }
-        using IReaderProvider provider = NebulaModAPI.GetBinaryReader(packet.data);
-        AdvancedFractionatorRuntime.ApplySnapshot(provider.BinaryReader, packet.fullSnapshot);
-    }
-}
-
-/// <summary>主机发送的回收事实，足以独立生成本地化提示，不包含可执行的奖励指令。</summary>
-public sealed class ExplorationRecoveryPacket {
-    /// <summary>点位类型，取值对应 ExplorationMarkKind，也决定弹窗或浮现提示。</summary>
-    public int kind { get; set; }
-    /// <summary>研究线索的稳定身份或终极任务分支；不直接展示。</summary>
-    public string contentId { get; set; }
-    /// <summary>实际奖励或样本的物品ID；剧情点存节点序号。</summary>
-    public int itemId { get; set; }
-    /// <summary>实际奖励件数；研究线索和剧情节点为零。</summary>
-    public int count { get; set; }
-    /// <summary>另行发放的源点，用于本端恢复提示。</summary>
-    public int bonusMemory { get; set; }
-    /// <summary>遗迹当前质量，1～3，用于生成本地标题。</summary>
-    public int quality { get; set; }
-}
-
-/// <summary>在客户端排队显示主机的实际回收结果。</summary>
-[RegisterPacketProcessor]
-public sealed class ExplorationRecoveryPacketProcessor : BasePacketProcessor<ExplorationRecoveryPacket> {
-    /// <inheritdoc />
-    public override void ProcessPacket(ExplorationRecoveryPacket packet, INebulaConnection conn) {
-        if (IsHost || packet == null) { return; }
-        if (!Enum.IsDefined(typeof(ExplorationMarkKind), packet.kind)
-            || packet.quality is < 1 or > 3 || packet.count < 0 || packet.bonusMemory < 0) {
-            LogError("Ignored exploration recovery packet with invalid kind, quality or count.");
-            return;
-        }
-        CivilizationModule.QueueRecoveryPopup(new ExplorationMark {
-            Kind = (ExplorationMarkKind)packet.kind, ContentId = packet.contentId ?? string.Empty,
-            ItemId = packet.itemId, Count = packet.count, Quality = packet.quality, BonusMemory = packet.bonusMemory,
-        });
-    }
-}
-
-/// <summary>
-/// 客户端提交给主机的文明状态变更请求。
-/// </summary>
-public class CivilizationActionPacket {
-    /// <summary>客户端请求主机校验并结算探索点位。</summary>
-    public const int ClaimExploration = 1;
-
-    /// <summary>按主机持有的玩家位置记录邻近发现。</summary>
-    public const int DiscoverExploration = 3;
-
-    /// <summary>客户端请求主机核验并认领古文明遗物纪念品。</summary>
-    public const int ClaimRelic = 4;
-
-    public int actionType { get; set; }
-
-    /// <summary>待认领的探索点位 ID；位置由主机连接数据提供。</summary>
-    public int markId { get; set; }
-
-    public CivilizationActionPacket() { }
-
-    public static CivilizationActionPacket CreateExplorationClaim(int markId) => new() {
-        actionType = ClaimExploration,
-        markId = markId,
-    };
-}
-
-/// <summary>
-/// 只允许主机执行客户端提交的文明动作，并在状态改变后同步给所有玩家。
-/// </summary>
-[RegisterPacketProcessor]
-public class CivilizationActionPacketProcessor : BasePacketProcessor<CivilizationActionPacket> {
-    public override void ProcessPacket(CivilizationActionPacket packet, INebulaConnection conn) {
-        if (!IsHost || packet == null) {
-            return;
-        }
-
-        if (!NebulaMultiplayerModAPI.TryGetAuthoritativePlayerState(conn,
-                out VectorLF3 position, out int planetId)) { return; }
-        switch (packet.actionType) {
-            case CivilizationActionPacket.DiscoverExploration:
-                ExplorationManager.DiscoverNearby(position, planetId);
-                break;
-            case CivilizationActionPacket.ClaimExploration:
-                ExplorationManager.TryClaimFromClient(packet.markId, position, planetId);
-                break;
-            case CivilizationActionPacket.ClaimRelic:
-                RelicManager.TryClaimFromClient(packet.markId, position, planetId);
-                break;
-        }
-    }
-}
-
-/// <summary>
-/// 分馏塔实例级主产物目标变化的联机同步包。
-/// </summary>
-public class BuildingChangePacket {
-    public int buildingId { get; set; }
-    public int packetType { get; set; }
-    public int planetId { get; set; } = 0;
-    public int entityId { get; set; } = 0;
-    public int itemId { get; set; } = 0;
-
-    public BuildingChangePacket() { }
-
-    public BuildingChangePacket(int buildingId, int packetType, int planetId, int entityId, int itemId) {
-        this.buildingId = buildingId;
-        this.packetType = packetType;
-        this.planetId = planetId;
-        this.entityId = entityId;
-        this.itemId = itemId;
-    }
-}
-
-/// <summary>
-/// 在多人游戏中同步高级塔的稳定配方选择。
-/// </summary>
-[RegisterPacketProcessor]
-public class BuildingChangePacketProcessor : BasePacketProcessor<BuildingChangePacket> {
-    public override void ProcessPacket(BuildingChangePacket packet, INebulaConnection conn) {
-        if (packet == null || !FractionatorTowerCatalog.IsActiveFractionator(packet.buildingId)) {
-            return;
-        }
-        bool applied;
-        switch (packet.packetType) {
-            case 2:
-                applied = AdvancedRecipeSelectionSync.ApplyPacket(
-                    packet.planetId, packet.entityId, packet.itemId);
-                break;
-            case 3:
-                applied = AdvancedRecipeSelectionSync.ApplyRequireFullStackPacket(
-                    packet.planetId, packet.entityId, packet.itemId != 0);
-                break;
-            default:
-                return;
-        }
-        if (applied && NebulaModAPI.IsMultiplayerActive && IsHost) {
-            NebulaModAPI.MultiplayerSession.Network.SendPacketExclude(packet, conn);
         }
     }
 }

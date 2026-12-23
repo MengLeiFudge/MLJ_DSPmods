@@ -1,16 +1,24 @@
 ﻿using System.Threading;
+using DSPCore;
 using FE.Logic.Station;
 using HarmonyLib;
-using NebulaAPI;
-using NebulaAPI.Networking;
-using NebulaAPI.Packets;
 using static FE.Utils.Utils;
 
 namespace FE.Compatibility.Nebula;
 
 /// <summary>站点上传下载设置由主机合并单方向修改，并通过文明快照中的槽位块同步。</summary>
 public static class StationModeSync {
+    private const string Id = DspCoreSync.Prefix + "station-mode";
     private static int dirty;
+    private static MultiplayerMessageSender sender;
+
+    internal static void Register(ModContext mod) => sender = DspCoreSync.RegisterRequest(mod, Id, (reader, _) => {
+        if (reader.ReadString() != ChallengeNetwork.WorldId) { return; }
+        Execute(new StationModePacket {
+            Planet = reader.ReadInt32(), Entity = reader.ReadInt32(), Slot = reader.ReadInt32(),
+            Upload = reader.ReadBoolean(), Value = reader.ReadInt32(),
+        });
+    });
 
     internal static bool TakeDirty() => Interlocked.Exchange(ref dirty, 0) != 0;
 
@@ -23,7 +31,7 @@ public static class StationModeSync {
 
     // 蓝图粘贴和拆除也会改变槽位状态，沿现有站点入口收集变更。
     private static void MarkDirty() {
-        if (NebulaMultiplayerModAPI.IsMultiplayerActive && !NebulaMultiplayerModAPI.IsClient) {
+        if (Multiplayer.IsHost) {
             Volatile.Write(ref dirty, 1);
         }
     }
@@ -35,8 +43,15 @@ public static class StationModeSync {
             World = ChallengeNetwork.WorldId, Planet = factory.planetId, Entity = station.entityId,
             Slot = slot, Upload = upload, Value = value,
         };
-        if (NebulaMultiplayerModAPI.IsClient) { NebulaModAPI.MultiplayerSession.Network.SendPacket(packet); }
-        else { Execute(packet); }
+        if (!Multiplayer.IsClient) { Execute(packet); return; }
+        sender?.Send(writer => {
+            writer.Write(packet.World);
+            writer.Write(packet.Planet);
+            writer.Write(packet.Entity);
+            writer.Write(packet.Slot);
+            writer.Write(packet.Upload);
+            writer.Write(packet.Value);
+        });
     }
 
     /// <summary>核对真实交互站与槽位后应用命令，保留另一方向的最新设置。</summary>
@@ -66,14 +81,4 @@ public sealed class StationModePacket {
     public int Slot { get; set; }
     public bool Upload { get; set; }
     public int Value { get; set; }
-}
-
-/// <summary>仅主机接收已连接玩家的设置请求，客户端只应用主机快照。</summary>
-[RegisterPacketProcessor]
-public sealed class StationModeProcessor : BasePacketProcessor<StationModePacket> {
-    /// <inheritdoc />
-    public override void ProcessPacket(StationModePacket packet, INebulaConnection connection) {
-        if (IsHost && packet != null && packet.World == ChallengeNetwork.WorldId
-            && NebulaMultiplayerModAPI.GetPlayer(connection) != null) { StationModeSync.Execute(packet); }
-    }
 }

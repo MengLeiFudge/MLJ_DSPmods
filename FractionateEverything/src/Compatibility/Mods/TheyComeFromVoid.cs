@@ -133,21 +133,40 @@ public static class TheyComeFromVoid {
         harmony.Patch(AccessTools.Method(typeof(EventSystem), nameof(EventSystem.RefreshRequestMeetData)),
             transpiler: new(typeof(ItemCountRedirectPatch), nameof(ItemCountRedirectPatch.GetItemCount_Transpiler)));
         //任务链可使用所有来源物品
-        harmony.Patch(AccessTools.Method(typeof(EventSystem), nameof(EventSystem.Decision)),
-            transpiler: new(typeof(PlayerInventoryItemAccessPatches),
-                nameof(PlayerInventoryItemAccessPatches.TakeTailItems_Transpiler)));
+        MethodInfo decisionMethod =
+            AccessTools.Method(typeof(EventSystem), nameof(EventSystem.Decision), [typeof(int), typeof(ushort)])
+            ?? AccessTools.Method(typeof(EventSystem), nameof(EventSystem.Decision), [typeof(int)]);
+        if (decisionMethod != null) {
+            harmony.Patch(decisionMethod,
+                transpiler: new(typeof(PlayerInventoryItemAccessPatches),
+                    nameof(PlayerInventoryItemAccessPatches.TakeTailItems_Transpiler)));
+        }
         //元驱动刷新可使用所有来源物品
-        harmony.Patch(AccessTools.Method(typeof(UIRelic), nameof(UIRelic.RollNewAlternateRelics)),
-            transpiler: new(typeof(PlayerInventoryItemAccessPatches),
-                nameof(PlayerInventoryItemAccessPatches.TakeTailItems_Transpiler)));
+        MethodInfo rollRelicsMethod =
+            AccessTools.Method(typeof(UIRelic), nameof(UIRelic.RollNewAlternateRelics), [typeof(bool), typeof(bool)])
+            ?? AccessTools.Method(typeof(UIRelic), nameof(UIRelic.RollNewAlternateRelics), [typeof(bool)]);
+        if (rollRelicsMethod != null) {
+            harmony.Patch(rollRelicsMethod,
+                transpiler: new(typeof(PlayerInventoryItemAccessPatches),
+                    nameof(PlayerInventoryItemAccessPatches.TakeTailItems_Transpiler)));
+        }
+        // 新版软联机深空将物品扣费收敛到 Transactions.Take，一并重定向到跨来源取物。
+        MethodInfo transactionsTake =
+            AccessTools.Method(assembly?.GetType("DSP_Battle.Transactions"), "Take");
+        if (transactionsTake != null) {
+            harmony.Patch(transactionsTake,
+                transpiler: new(typeof(ItemCountRedirectPatch), nameof(ItemCountRedirectPatch.GetItemCount_Transpiler)));
+            harmony.Patch(transactionsTake,
+                transpiler: new(typeof(PlayerInventoryItemAccessPatches),
+                    nameof(PlayerInventoryItemAccessPatches.TakeTailItems_Transpiler)));
+        }
         // BattleProtos 在原版 DLL 中不是稳定 public 类型，改为运行时反射查找，兼容直接引用 R2 原始 DLL。
+        // DSPCore 版深空已改用 DSPCore 本地化，不再包含 BattleProtos.AddTranslate，缺失时静默跳过。
         MethodInfo battleProtosAddTranslate =
             AccessTools.Method(assembly?.GetType("DSP_Battle.BattleProtos"), "AddTranslate");
         if (battleProtosAddTranslate != null) {
             harmony.Patch(battleProtosAddTranslate,
                 transpiler: new(typeof(TheyComeFromVoid), nameof(BattleProtos_AddTranslate_Transpiler)));
-        } else {
-            CheckPlugins.LogWarning("TheyComeFromVoid: 未找到 BattleProtos.AddTranslate，跳过对应翻译补丁。");
         }
     }
 

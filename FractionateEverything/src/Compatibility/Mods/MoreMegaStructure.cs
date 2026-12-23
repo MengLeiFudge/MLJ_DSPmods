@@ -1,7 +1,9 @@
 ﻿using System;
 using System.Reflection;
 using BepInEx.Bootstrap;
+using DSPCore;
 using FE.Compatibility.Nebula;
+using FE.Lifecycle;
 using FE.Logic.Civilization.Monument;
 using HarmonyLib;
 using UnityEngine;
@@ -11,12 +13,14 @@ using static FE.Utils.Utils;
 namespace FE.Compatibility.Mods;
 
 /// <summary>
-/// MoreMegaStructure 模组检测与软兼容集成：将分馏丰碑无缝并入其戴森球编辑器规划栏，并与 0~6 巨构互斥。
+/// MoreMegaStructure 模组检测与软兼容集成：优先通过 DSPCore.MegaStructures 与 0~6 巨构互斥，同时对旧版 MMS 保留静默反射兼容。
 /// </summary>
 public static class MoreMegaStructure {
     public const string GUID = "Gnimaerd.DSP.plugin.MoreMegaStructure";
     public static bool Enable;
     public static Assembly assembly;
+    private static bool usesDspCoreMegaStructures;
+    private static IDisposable megaAssignedSub;
 
     private static Type mmsType;
     private static Type uiReceiverType;
@@ -42,6 +46,8 @@ public static class MoreMegaStructure {
     private static GameObject monumentButtonObj;
     private static Text monumentButtonText;
 
+    private const BindingFlags StaticAny = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Static;
+
     public static void Compatible() {
         Enable = Chainloader.PluginInfos.TryGetValue(GUID, out BepInEx.PluginInfo pluginInfo);
         if (!Enable || pluginInfo == null) {
@@ -49,42 +55,49 @@ public static class MoreMegaStructure {
         }
         assembly = pluginInfo.Instance.GetType().Assembly;
         mmsType = assembly.GetType("MoreMegaStructure.MoreMegaStructure");
-        uiReceiverType = assembly.GetType("MoreMegaStructure.UIReceiverPatchers");
         if (mmsType == null) {
             CheckPlugins.LogWarning("MoreMegaStructure type not found; skipping soft UI integration.");
             return;
         }
 
-        starMegaTypeField = AccessTools.Field(mmsType, "StarMegaStructureType");
-        curStarField = AccessTools.Field(mmsType, "curStar");
-        setMegaGroupField = AccessTools.Field(mmsType, "setMegaGroupObj");
-        set2DysonButtonObjField = AccessTools.Field(mmsType, "set2DysonButtonObj");
-        set2DysonButtonTextField = AccessTools.Field(mmsType, "set2DysonButtonTextTrans");
-        set2StarCannonButtonObjField = AccessTools.Field(mmsType, "set2StarCannonButtonObj");
-        rightBarObjField = AccessTools.Field(mmsType, "rightBarObj");
-        rightDysonTitleField = AccessTools.Field(mmsType, "RightDysonTitle");
-        normalTextColorField = AccessTools.Field(mmsType, "normalTextColor");
-        currentTextColorField = AccessTools.Field(mmsType, "currentTextColor");
-        disableTextColorField = AccessTools.Field(mmsType, "disableTextColor");
-        onMegaTypeChangedMethod = AccessTools.Method(mmsType, "OnMegaTypeChanged");
-        refreshUILabelsMethod = AccessTools.Method(mmsType, "RefreshUILabels", [typeof(StarData), typeof(bool)]);
+        // 先用静默 Reflection 检测旧版数组字段，避免在新版 DSPCore 巨构上触发 HarmonyX MissingField 警告。
+        starMegaTypeField = mmsType.GetField("StarMegaStructureType", StaticAny);
+        if (starMegaTypeField == null) {
+            usesDspCoreMegaStructures = true;
+            CheckPlugins.LogInfo("MoreMegaStructure Compat finish (DSPCore.MegaStructures mode).");
+            return;
+        }
+
+        uiReceiverType = assembly.GetType("MoreMegaStructure.UIReceiverPatchers");
+        curStarField = mmsType.GetField("curStar", StaticAny);
+        setMegaGroupField = mmsType.GetField("setMegaGroupObj", StaticAny);
+        set2DysonButtonObjField = mmsType.GetField("set2DysonButtonObj", StaticAny);
+        set2DysonButtonTextField = mmsType.GetField("set2DysonButtonTextTrans", StaticAny);
+        set2StarCannonButtonObjField = mmsType.GetField("set2StarCannonButtonObj", StaticAny);
+        rightBarObjField = mmsType.GetField("rightBarObj", StaticAny);
+        rightDysonTitleField = mmsType.GetField("RightDysonTitle", StaticAny);
+        normalTextColorField = mmsType.GetField("normalTextColor", StaticAny);
+        currentTextColorField = mmsType.GetField("currentTextColor", StaticAny);
+        disableTextColorField = mmsType.GetField("disableTextColor", StaticAny);
+        onMegaTypeChangedMethod = mmsType.GetMethod("OnMegaTypeChanged", StaticAny);
+        refreshUILabelsMethod = mmsType.GetMethod("RefreshUILabels", StaticAny, null, [typeof(StarData), typeof(bool)], null);
 
         if (uiReceiverType != null) {
-            oriMode1ButtonObjField = AccessTools.Field(uiReceiverType, "oriMode1ButtonObj");
-            oriMode2ButtonObjField = AccessTools.Field(uiReceiverType, "oriMode2ButtonObj");
-            applyAllObj0Field = AccessTools.Field(uiReceiverType, "applyAllObj0");
-            productSetParentObjField = AccessTools.Field(uiReceiverType, "productSetParentObj");
+            oriMode1ButtonObjField = uiReceiverType.GetField("oriMode1ButtonObj", StaticAny);
+            oriMode2ButtonObjField = uiReceiverType.GetField("oriMode2ButtonObj", StaticAny);
+            applyAllObj0Field = uiReceiverType.GetField("applyAllObj0", StaticAny);
+            productSetParentObjField = uiReceiverType.GetField("productSetParentObj", StaticAny);
         }
 
         var harmony = new Harmony(PluginInfo.PLUGIN_GUID + ".Compatibility.MoreMegaStructure");
-        MethodInfo initMegaUi = AccessTools.Method(mmsType, "InitMegaSetUI");
+        MethodInfo initMegaUi = mmsType.GetMethod("InitMegaSetUI", StaticAny);
         if (initMegaUi != null) {
             harmony.Patch(initMegaUi, postfix: new HarmonyMethod(typeof(MoreMegaStructure), nameof(InitMegaSetUI_Postfix)));
         }
         if (refreshUILabelsMethod != null) {
             harmony.Patch(refreshUILabelsMethod, postfix: new HarmonyMethod(typeof(MoreMegaStructure), nameof(RefreshUILabels_Postfix)));
         }
-        MethodInfo setMega = AccessTools.Method(mmsType, "SetMegaStructure", [typeof(int)]);
+        MethodInfo setMega = mmsType.GetMethod("SetMegaStructure", StaticAny, null, [typeof(int)], null);
         if (setMega != null) {
             harmony.Patch(setMega,
                 prefix: new HarmonyMethod(typeof(MoreMegaStructure), nameof(SetMegaStructure_Prefix)),
@@ -93,10 +106,35 @@ public static class MoreMegaStructure {
         CheckPlugins.LogInfo("MoreMegaStructure Compat finish.");
     }
 
+    internal static void RegisterDspCoreHooks(ModContext mod) {
+        megaAssignedSub?.Dispose();
+        megaAssignedSub = usesDspCoreMegaStructures ? mod.OnMegaStructureAssigned(OnDspCoreMegaStructureAssigned) : null;
+    }
+
+    internal static void UnregisterDspCoreHooks() {
+        megaAssignedSub?.Dispose();
+        megaAssignedSub = null;
+    }
+
+    private static void OnDspCoreMegaStructureAssigned(DysonSphere sphere) {
+        if (sphere?.starData == null) { return; }
+        int starIndex = sphere.starData.index;
+        if (MegaStructures.GetAssignedKey(starIndex) != MegaStructures.VanillaDysonSphereKey) {
+            MonumentManager.ClearMonumentStarFromExternal(sphere.starData.id);
+        }
+    }
+
     /// <summary>规划为分馏丰碑时，将同一星系在更多巨构中的类型归零以保持互斥。</summary>
     internal static void ClearOtherMegaTypeForMonument(int starId) {
-        if (!Enable || starId <= 0 || starMegaTypeField?.GetValue(null) is not int[] types) { return; }
+        if (!Enable || starId <= 0) { return; }
         int idx = starId - 1;
+        if (usesDspCoreMegaStructures) {
+            if (MegaStructures.GetAssignedKey(idx) != MegaStructures.VanillaDysonSphereKey) {
+                FeatureBootstrap.Mod?.AssignMegaStructure(idx, MegaStructures.VanillaDysonSphereKey, force: true);
+            }
+            return;
+        }
+        if (starMegaTypeField?.GetValue(null) is not int[] types) { return; }
         if (idx < 0 || idx >= types.Length || types[idx] == 0) { return; }
         types[idx] = 0;
         onMegaTypeChangedMethod?.Invoke(null, null);
@@ -104,7 +142,12 @@ public static class MoreMegaStructure {
 
     /// <summary>刷新更多巨构的戴森球编辑器规划栏显示。</summary>
     internal static void RefreshDysonEditorUI(StarData star) {
-        if (!Enable || star == null || refreshUILabelsMethod == null) { return; }
+        if (!Enable || star == null) { return; }
+        if (usesDspCoreMegaStructures) {
+            FeatureBootstrap.Mod?.RefreshMegaStructureEditor();
+            return;
+        }
+        if (refreshUILabelsMethod == null) { return; }
         try {
             refreshUILabelsMethod.Invoke(null, [star, false]);
         } catch (Exception ex) {

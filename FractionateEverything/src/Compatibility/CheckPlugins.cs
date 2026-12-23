@@ -1,17 +1,12 @@
 ﻿using System.IO;
-using System.Text;
 using BepInEx;
 using BepInEx.Bootstrap;
 using BepInEx.Configuration;
 using BepInEx.Logging;
-using BuildBarTool;
-using CommonAPI;
-using crecheng.DSPModSave;
+using DSPCore;
 using FE.Compatibility.Mods;
-using FE.Compatibility.Nebula;
 using HarmonyLib;
 using UnityEngine;
-using xiaoye97;
 using static FE.Utils.Utils;
 
 namespace FE.Compatibility;
@@ -20,12 +15,7 @@ namespace FE.Compatibility;
 /// 加载万物分馏主插件前，检测是否使用其他mod，并对其进行适配。
 /// </summary>
 [BepInPlugin(GUID, NAME, VERSION)]
-[BepInDependency(LDBToolPlugin.MODGUID, BepInDependency.DependencyFlags.SoftDependency)]
-[BepInDependency(DSPModSavePlugin.MODGUID, BepInDependency.DependencyFlags.SoftDependency)]
-[BepInDependency(CommonAPIPlugin.GUID, BepInDependency.DependencyFlags.SoftDependency)]
-[BepInDependency(BuildBarToolPlugin.GUID, BepInDependency.DependencyFlags.SoftDependency)]
-[BepInDependency(NebulaMultiplayerModAPI.GUID, BepInDependency.DependencyFlags.SoftDependency)]
-[BepInDependency(AchievementsEnabler.GUID, BepInDependency.DependencyFlags.SoftDependency)]
+[BepInDependency(DSPCorePlugin.PluginGuid)]
 [BepInDependency(Auxilaryfunction.GUID, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(BigTower.GUID, BepInDependency.DependencyFlags.SoftDependency)]
 [BepInDependency(BuildToolOpt.GUID, BepInDependency.DependencyFlags.SoftDependency)]
@@ -49,7 +39,6 @@ public class CheckPlugins : BaseUnityPlugin {
     public const string VERSION = PluginInfo.PLUGIN_VERSION;
 
     private static bool _shown;
-    private static string _missingModsList;
 
     /// <summary>
     /// 是否在游戏加载时禁用提示信息。
@@ -70,41 +59,11 @@ public class CheckPlugins : BaseUnityPlugin {
     public void Awake() {
         logger = Logger;
 
-        LoadTranslationsFromJson();
+        var checkMod = DspCore.Bind(this);
+        LoadTranslationsFromJson(checkMod);
 
-        //缺少模组提示
-        bool dependencyOk = true;
-        StringBuilder sb = new StringBuilder();
-        if (!Chainloader.PluginInfos.ContainsKey(LDBToolPlugin.MODGUID)) {
-            dependencyOk = false;
-            sb.Append($"\nLDBTool ({LDBToolPlugin.MODGUID})");
-        }
-        if (!Chainloader.PluginInfos.ContainsKey(DSPModSavePlugin.MODGUID)) {
-            dependencyOk = false;
-            sb.Append($"\nDSPModSave ({DSPModSavePlugin.MODGUID})");
-        }
-        if (!Chainloader.PluginInfos.ContainsKey(CommonAPIPlugin.GUID)) {
-            dependencyOk = false;
-            sb.Append($"\nCommonAPI ({CommonAPIPlugin.GUID})");
-        }
-        if (!Chainloader.PluginInfos.ContainsKey(BuildBarToolPlugin.GUID)) {
-            dependencyOk = false;
-            sb.Append($"\nBuildBarTool ({BuildBarToolPlugin.GUID})");
-        }
-        if (!Chainloader.PluginInfos.ContainsKey(NebulaMultiplayerModAPI.GUID)) {
-            dependencyOk = false;
-            sb.Append($"\nNebulaMultiplayerModAPI ({NebulaMultiplayerModAPI.GUID})");
-        }
+#if !FE_STANDALONE
         if (!Chainloader.PluginInfos.ContainsKey(TowerFactory.GUID)) {
-            dependencyOk = false;
-            sb.Append($"\nTowerFactory ({TowerFactory.GUID})");
-        }
-        if (!Chainloader.PluginInfos.ContainsKey(AchievementsEnabler.GUID)) {
-            dependencyOk = false;
-            sb.Append($"\nAchievementsEnabler ({AchievementsEnabler.GUID})");
-        }
-        if (!dependencyOk) {
-            _missingModsList = sb.ToString();
             new Harmony(GUID).Patch(
                 AccessTools.Method(typeof(VFPreload), nameof(VFPreload.InvokeOnLoadWorkEnded)),
                 null,
@@ -112,6 +71,7 @@ public class CheckPlugins : BaseUnityPlugin {
             );
             return;
         }
+#endif
 
         // BepInEx版本检查
         var bepInExVersion = typeof(Chainloader).Assembly.GetName().Version;
@@ -124,7 +84,6 @@ public class CheckPlugins : BaseUnityPlugin {
             );
         }
 
-
         Auxilaryfunction.Compatible();
         BuildToolOpt.Compatible();
         CheatEnabler.Compatible();
@@ -135,7 +94,6 @@ public class CheckPlugins : BaseUnityPlugin {
         GenesisBook.Compatible();
         MoreMegaStructure.Compatible();
         Multfunction_mod.Compatible();
-        NebulaMultiplayerModAPI.Compatible();
         OrbitalRing.Compatible();
         PackageLogistic.Compatible();
         SmelterMiner.Compatible();
@@ -150,9 +108,10 @@ public class CheckPlugins : BaseUnityPlugin {
         );
     }
 
+#if !FE_STANDALONE
     private static void ShowMissingModMessage() {
         UIMessageBox.Show("万物分馏缺少模组标题".Translate(),
-            "万物分馏缺少模组内容".Translate() + _missingModsList,
+            "万物分馏缺少模组内容".Translate() + $"\nTowerFactory ({TowerFactory.GUID})",
             "确定".Translate(), "FE日志".Translate(), "FE交流群".Translate(), UIMessageBox.ERROR,
             null,
             () => {
@@ -165,6 +124,7 @@ public class CheckPlugins : BaseUnityPlugin {
             () => Application.OpenURL("FE交流群链接".Translate())
         );
     }
+#endif
 
     private static void ShowBepInExVersionWarning() {
         UIMessageBox.Show("万物分馏BepInEx版本警告标题".Translate(),
