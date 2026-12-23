@@ -158,13 +158,13 @@ FE 3.x keeps top-level save version 10 and restores readable named blocks from e
 
 ## 安装 Installation
 
-推荐使用 [r2modman](https://dsp.thunderstore.io/package/ebkr/r2modman/) 或兼容的Thunderstore管理器安装并启用FractionateEverything。清单已声明BepInEx、LDBTool、DSPModSave、CommonAPI、BuildBarTool、ModFixerOne、ErrorAnalyzer、AchievementsEnabler、TowerFactory和NebulaMultiplayerModApi依赖。成就启用器为必需插件，其平台成就开关仍遵循玩家自己的配置。
+推荐使用 [r2modman](https://dsp.thunderstore.io/package/ebkr/r2modman/) 或兼容的 Thunderstore 管理器安装并启用 FractionateEverything。清单声明了 BepInEx、DSPCore 0.3.0、ModFixerOne、ErrorAnalyzer 和 TowerFactory 依赖。单机无需安装联机组件；联机时，主机和所有客户端都要安装 Nebula 及其依赖（DSPCore 会自动按需加载内置 Nebula 桥接）。读取旧档时请保留同名的 `.moddsv`，首次成功保存后会产生 `.dspcore`，之后复制存档请一起保留它。
 
-Install with r2modman or another Thunderstore-compatible manager. Required dependencies are declared in the package manifest.
+Install with r2modman or another Thunderstore-compatible manager. Required dependencies (including DSPCore 0.3.0) are declared in the package manifest. Single-player requires no multiplayer components; for multiplayer, install Nebula and its dependencies on the host and every client. Keep the matching `.moddsv` for legacy import and carry the `.dspcore` file alongside the game save after saving.
 
-手动安装或更新时，请将发布包内的 `FractionateEverything.dll` 和 `FractionateEverything.Resources.dll` 一起放入同一插件目录。后者提供图标，缺失时模组无法完整加载。旧 `fe` 图标包已不再使用。
+手动安装或更新时，请将发布包内的 `FractionateEverything.dll` 和 `FractionateEverything.Resource.dll` 一起放入同一插件目录。后者提供图标与多语言翻译，缺失时模组无法完整加载。旧 `fe` 图标包与 `FractionateEverything.Resources.dll` 已不再使用。
 
-For manual installation or updates, place both `FractionateEverything.dll` and `FractionateEverything.Resources.dll` from the release package in the same plugin directory. The resource DLL supplies the icons and is required. The old `fe` asset bundle is no longer used.
+For manual installation or updates, place both `FractionateEverything.dll` and `FractionateEverything.Resource.dll` from the release package in the same plugin directory. The resource DLL supplies the icons and localization tables and is required. The old `fe` asset bundle and `FractionateEverything.Resources.dll` are no longer used.
 
 与 DSPCalculator 一起使用时，计算器会跳过 FE 高级塔配方；普通配方照常计算，仅由高级塔生产的物品按外部输入处理。高级塔的实际产率请查看塔窗口。
 

@@ -2,13 +2,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
     <PropertyGroup>
         <OutputType>Library</OutputType>
-        <AssemblyName>FractionateEverything.Resources</AssemblyName>
+        <AssemblyName>FractionateEverything.Resource</AssemblyName>
         <RootNamespace>FE.Resources</RootNamespace>
         <Version>3.0.0</Version>
-        <Description>万物分馏图标资源</Description>
+        <Description>万物分馏图标与本地化资源</Description>
     </PropertyGroup>
     <ItemGroup>
         <PackageReference Include="Microsoft.NETFramework.ReferenceAssemblies" Version="1.0.3" PrivateAssets="all"/>
         <EmbeddedResource Include="Icons\*.png" LogicalName="FE.Icons.%(Filename)%(Extension)"/>
+        <EmbeddedResource Include="Locale\*.json" LogicalName="FE.Locale.%(Filename)%(Extension)"/>
     </ItemGroup>
 </Project>

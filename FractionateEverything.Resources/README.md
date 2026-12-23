@@ -1,6 +1,11 @@
-# 万物分馏图标资源
+# 万物分馏附属资源（图标与本地化）
 
-此项目把 `Icons/` 内的 PNG 嵌入 `FractionateEverything.Resources.dll`，随 FE 一起发布。它不包含插件、游戏逻辑或 Unity 依赖。主项目只声明构建顺序并复制产物，不编译引用此程序集。
+此项目把 `Icons/` 内的 PNG 和 `Locale/` 内的 8 种官方语言扁平 JSON 翻译文件嵌入 `FractionateEverything.Resource.dll`，随 FE 一起发布。它不包含插件、游戏逻辑或 Unity 依赖。主项目只声明构建顺序并复制产物，不编译引用此程序集。
+
+## 本地化约定
+
+- 翻译文件位于 `Locale/`，按 8 种官方语言代码分文件存放（`zh-CN.json`、`en-US.json`、`fr-FR.json`、`de-DE.json`、`ja-JA.json`、`ko-KO.json`、`es-ES.json`、`ru-RU.json`），嵌入资源名为 `FE.Locale.<语言代码>.json`。
+- 运行时由主插件通过 `mod.UseResourceAssembly("FractionateEverything.Resource.dll")` 与 `mod.Localization.SetDefaultLanguage("zh-CN").Load("FE.Locale")` 统一加载。
 
 ## 图标约定
 

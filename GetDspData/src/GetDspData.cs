@@ -3,13 +3,11 @@ using System.IO;
 using BepInEx;
 using BepInEx.Bootstrap;
 using BepInEx.Logging;
-using CommonAPI;
-using crecheng.DSPModSave;
+using DSPCore;
 using GetDspData.Export;
 using HarmonyLib;
 using Newtonsoft.Json.Linq;
 using UnityEngine;
-using xiaoye97;
 using static BepInEx.BepInDependency.DependencyFlags;
 using static GetDspData.Utils.Utils;
 
@@ -27,9 +25,7 @@ namespace GetDspData;
 //name: Assembling Machine Mk.I  name.Translate: Assembling Machine Mk.I  Name: 制造台 Mk.I  Name.Translate: Assembling Machine Mk.I
 
 [BepInPlugin(PluginInfo.PLUGIN_GUID, PluginInfo.PLUGIN_NAME, PluginInfo.PLUGIN_VERSION)]
-[BepInDependency(LDBToolPlugin.MODGUID)]
-[BepInDependency(DSPModSavePlugin.MODGUID)]
-[BepInDependency(CommonAPIPlugin.GUID)]
+[BepInDependency(DSPCore.DSPCorePlugin.PluginGuid)]
 [BepInDependency(MoreMegaStructureGUID, SoftDependency)]
 [BepInDependency(TheyComeFromVoidGUID, SoftDependency)]
 [BepInDependency(GenesisBookGUID, SoftDependency)]
@@ -116,24 +112,10 @@ public class GetDspData : BaseUnityPlugin {
         OrbitalRingEnable = Chainloader.PluginInfos.ContainsKey(OrbitalRingGUID);
         FractionateEverythingEnable = Chainloader.PluginInfos.ContainsKey(FractionateEverythingGUID);
 
-        Harmony harmony = new(PluginInfo.PLUGIN_GUID);
-        harmony.Patch(
-            AccessTools.Method(typeof(VFPreload), nameof(VFPreload.InvokeOnLoadWorkEnded)),
-            null,
-            new(typeof(GetDspData), nameof(WriteDataToFile)) {
-                after = [
-                    LDBToolPlugin.MODGUID,
-                    MoreMegaStructureGUID,
-                    TheyComeFromVoidGUID,
-                    GenesisBookGUID,
-                    GBMSHarmonyPatchID,
-                    OrbitalRingGUID,
-                    ORMSHarmonyPatchID,
-                    FractionateEverythingGUID,
-                ],
-                priority = Priority.Last,
-            }
-        );
+        var mod = DspCore.Bind(this);
+        mod.DataPostLoad(_ => WriteDataToFile(), o => o.After(
+            MoreMegaStructureGUID, TheyComeFromVoidGUID, GenesisBookGUID, GBMSHarmonyPatchID,
+            OrbitalRingGUID, ORMSHarmonyPatchID, FractionateEverythingGUID));
     }
 
     /// <summary>
@@ -238,5 +220,4 @@ public class GetDspData : BaseUnityPlugin {
         }
         return dirCalc;
     }
-
 }

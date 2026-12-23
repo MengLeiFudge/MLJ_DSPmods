@@ -1,6 +1,9 @@
 ﻿<?xml version="1.0" encoding="utf-8"?>
 <Project Sdk="Microsoft.NET.Sdk">
+    <Import Project="..\DefaultPath.props" Condition="Exists('..\DefaultPath.props')"/>
     <PropertyGroup>
+        <DSPGameDir Condition="'$(DSPGameDir)' == ''">D:\Steam\steamapps\common\Dyson Sphere Program</DSPGameDir>
+        <DSPCoreDir Condition="'$(DSPCoreDir)' == ''">..\..\DSPCore\DSPCore\bin\$(Configuration)</DSPCoreDir>
         <OutputType>Library</OutputType>
         <RootNamespace>GetDspData</RootNamespace>
         <AssemblyName>GetDspData</AssemblyName>
@@ -13,8 +16,7 @@
         <PackageReference Include="BepInEx.Core" Version="5.4.17"/>
         <PackageReference Include="BepInEx.PluginInfoProps" Version="1.0.0"/>
         <PackageReference Include="UnityEngine.Modules" Version="2022.3.53" IncludeAssets="compile"/>
-        <PackageReference Include="DysonSphereProgram.Modding.CommonAPI" Version="*-*"/>
-        <PackageReference Include="DysonSphereProgram.Modding.LDBTool" Version="*-*"/>
+        <Reference Include="DSPCore" HintPath="$(DSPCoreDir)\DSPCore.dll" Private="false"/>
         <!--
         DysonSphereProgram.GameLibs缺点是只有定义，没有内容。
         有两种方式将其修改为可见内容，且所有字段、属性、方法全部变为public：
@@ -27,7 +29,8 @@
     </ItemGroup>
     <ItemGroup>
         <Reference Include="Newtonsoft.Json">
-            <HintPath>..\lib\Newtonsoft.Json.dll</HintPath>
+            <HintPath>$(DSPGameDir)\DSPGAME_Data\Managed\Newtonsoft.Json.dll</HintPath>
+            <Private>false</Private>
         </Reference>
     </ItemGroup>
 </Project>
