@@ -392,7 +392,7 @@ public static partial class FractionatorWindow {
         if (picker == null || picker.active) { return; }
         advancedPickerHandle = FeatureBootstrap.Mod.PickRecipe()
             .Anchor(advancedRecipeSlot.button)
-            .InitialTab("FE.Tab")
+            .InitialTab(FractionateEverything.FractionationTab)
             .Filter(proto => AdvancedRecipeCatalog.GetRecipe(proto.ID)?.RecipeType == type)
             .OnSelected(SelectRecipe)
             .Open();

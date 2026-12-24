@@ -31,7 +31,7 @@ public static class InterstellarInteractionStation {
 
     public static void Create() {
         item = FeatureBootstrap.RegisterItem(IFE星际物流交互站, "星际物流交互站", "I星际物流交互站",
-            "Assets/fe/interstellar-interaction-station", TabSlot.GridIndex(tab分馏, 3, 7), 10, EItemType.Production,
+            "Assets/fe/interstellar-interaction-station", FractionationTab.GridIndex(3, 7), 10, EItemType.Production,
             Color.white, color).SetIconTag("xjjhz");
         recipe = FeatureBootstrap.RegisterRecipe(FeatureBootstrap.Content, RFE星际物流交互站,
             ERecipeType.Assemble, 1800, [I星际物流运输站, IFE基础矿物塔, IFE基础解析塔], [1, 4, 4],

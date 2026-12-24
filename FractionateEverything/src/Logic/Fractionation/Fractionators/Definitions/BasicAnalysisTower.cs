@@ -51,7 +51,7 @@ public static class BasicAnalysisTower {
     /// </summary>
     public static void Create() {
         item = FeatureBootstrap.RegisterItem(IFE基础解析塔, "解析塔", "I解析塔",
-            "Assets/fe/deconstruction-tower", TabSlot.GridIndex(tab分馏, 1, 5), 30, EItemType.Production,
+            "Assets/fe/deconstruction-tower", FractionationTab.GridIndex(1, 5), 30, EItemType.Production,
             Color.white, color);
         recipe = FeatureBootstrap.RegisterRecipe(FeatureBootstrap.Content, RFE基础解析塔,
             ERecipeType.Assemble, 240, [I铁块, I棱镜, OrbitalRing.Enable ? IOR电路控制元件 : I电路板],

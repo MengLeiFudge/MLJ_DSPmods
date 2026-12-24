@@ -106,8 +106,9 @@ public static class FeatureBootstrap {
     public static void PreAddData(ProtoPhaseContext data) {
         Content = data;
         try {
-            FractionateEverything.tab分馏 = Mod
-                .RegisterTab("FE.Tab", "分馏页面", data.GetTech(T重氢分馏)?.IconPath ?? "").Value;
+            string tabIcon = data.TryGetTech(T重氢分馏, out TechProto fracTech) ? fracTech.IconPath ?? "" : "";
+            FractionateEverything.FractionationTab = Mod.RegisterTab("FE.Tab", "分馏页面", tabIcon);
+            FractionateEverything.tab分馏 = FractionateEverything.FractionationTab.Value;
             RegisterContent();
         } finally {
             Content = null;

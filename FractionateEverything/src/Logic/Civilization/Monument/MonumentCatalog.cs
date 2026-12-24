@@ -30,10 +30,10 @@ internal static class MonumentCatalog {
     /// <summary>固定物品随预注册添加，来源帆等最终外部矩阵进入LDB后再添加。</summary>
     internal static void PreAdd() {
         FeatureBootstrap.RegisterItem(IFE丰碑火箭, "FE.Monument.Rocket", "FE.Monument.RocketDescription",
-            "Assets/fe/monument-rocket", TabSlot.GridIndex(tab分馏, 1, 12), 100, EItemType.Product,
+            "Assets/fe/monument-rocket", FractionationTab.GridIndex(1, 12), 100, EItemType.Product,
             new Color(0.8f, 0.65f, 1f), Color.gray).UnlockAlways();
         FeatureBootstrap.RegisterItem(IFE丰碑结晶, "FE.Monument.Crystal", "FE.Monument.CrystalDescription",
-            "Assets/fe/monument-crystal", TabSlot.GridIndex(tab分馏, 1, 13), 100, EItemType.Material,
+            "Assets/fe/monument-crystal", FractionationTab.GridIndex(1, 13), 100, EItemType.Material,
             new Color(1f, 0.8f, 0.3f), Color.black).UnlockAlways();
         ItemAvailability.RegisterExternalSource(IFE丰碑结晶);
     }
@@ -103,7 +103,7 @@ internal static class MonumentCatalog {
             Recipes.Add(recipe);
             RecipeSources.Add(recipeId, source.ID);
             AdvancedRecipeCatalog.RegisterPostProto(data, recipe, recipeId,
-                TabSlot.GridIndex(tab分馏, 8 + column / 14, column % 14 + 1));
+                FractionationTab.GridIndex(8 + column / 14, column % 14 + 1));
             column++;
         }
         identityConfig.Value = string.Join(";", saved.OrderBy(pair => pair.Key).Select(pair => $"{pair.Key}:{pair.Value}"));
@@ -114,7 +114,7 @@ internal static class MonumentCatalog {
             [new(IFE实体元数据, 1), new(I小型运载火箭, 1)], [new(IFE丰碑火箭, 1)]) { ResearchStage = 6, AnalysisItemId = IFE实体元数据 };
         Recipes.Add(rocketRecipe);
         if (recipeIds.Contains(1170)) { throw new InvalidOperationException("丰碑火箭配方身份冲突：1170。"); }
-        AdvancedRecipeCatalog.RegisterPostProto(data, rocketRecipe, 1170, TabSlot.GridIndex(tab分馏, 7, 14));
+        AdvancedRecipeCatalog.RegisterPostProto(data, rocketRecipe, 1170, FractionationTab.GridIndex(7, 14));
     }
 
     internal static void FinalizeSails() {

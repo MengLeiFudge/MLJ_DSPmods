@@ -48,7 +48,7 @@ public static class AdvancedRecipeCatalog {
             int scale = recipe.ProductArray.Any(output => output.Count != Math.Floor(output.Count)) ? 2 : 1;
 
             RegisterDisplayRecipe(FeatureBootstrap.Content, recipe, id,
-                TabSlot.GridIndex(tab分馏, row, gridColumn), descriptionKey, scale);
+                FractionationTab.GridIndex(row, gridColumn), descriptionKey, scale);
         }
     }
 

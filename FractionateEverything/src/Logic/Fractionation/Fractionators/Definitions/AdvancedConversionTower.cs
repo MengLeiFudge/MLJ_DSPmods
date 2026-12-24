@@ -50,7 +50,7 @@ public static class AdvancedConversionTower {
     /// </summary>
     public static void Create() {
         item = FeatureBootstrap.RegisterItem(IFE高级转化塔, "转化塔", "I转化塔",
-            "Assets/fe/conversion-tower", TabSlot.GridIndex(tab分馏, 1, 4), 30, EItemType.Production,
+            "Assets/fe/conversion-tower", FractionationTab.GridIndex(1, 4), 30, EItemType.Production,
             Color.white, color);
         // 高级塔由高级交互塔培育，制造来源沿用其物品名的本地化键。
         item.ProduceFrom = "培养塔";

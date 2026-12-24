@@ -23,19 +23,19 @@ public static class ItemManager {
     /// </summary>
     public static void AddCoreItemsAndPrototypes() {
         FeatureBootstrap.RegisterItem(IFE残片, "残片", "I残片", "Assets/fe/fragment",
-            TabSlot.GridIndex(tab分馏, 1, 8), 100, EItemType.DarkFog, Color.gray, Color.black)
+            FractionationTab.GridIndex(1, 8), 100, EItemType.DarkFog, Color.gray, Color.black)
             .UnlockByEnemyDrop().SetIconTag("cp");
 
         FeatureBootstrap.RegisterItem(IFE实体元数据, "FE.Metadata.Item", "FE.Metadata.ItemDescription", "Assets/fe/metadata",
-            TabSlot.GridIndex(tab分馏, 1, 11), 100, EItemType.Material, new Color(0.9f, 0.7f, 1f), new Color(0.16f, 0.05f, 0.24f))
+            FractionationTab.GridIndex(1, 11), 100, EItemType.Material, new Color(0.9f, 0.7f, 1f), new Color(0.16f, 0.05f, 0.24f))
             .UnlockAlways().SetIconTag("ysj");
 
         FeatureBootstrap.RegisterItem(IFE记忆源点, "记忆源点", "I记忆源点", "Assets/fe/memory-core",
-            TabSlot.GridIndex(tab分馏, 1, 9), 100, EItemType.Material, new Color(0.55f, 0.82f, 1f), new Color(0.08f, 0.18f, 0.34f))
+            FractionationTab.GridIndex(1, 9), 100, EItemType.Material, new Color(0.55f, 0.82f, 1f), new Color(0.08f, 0.18f, 0.34f))
             .UnlockAlways().SetIconTag("jyyd");
 
         FeatureBootstrap.RegisterItem(IFE通用原胚, "通用原胚", "I通用原胚", "Assets/fe/frac-proto-directional",
-            TabSlot.GridIndex(tab分馏, 1, 10), 30, EItemType.Material, Color.red, Color.gray)
+            FractionationTab.GridIndex(1, 10), 30, EItemType.Material, Color.red, Color.gray)
             .UnlockAlways().SetIconTag("tyyp");
     }
 

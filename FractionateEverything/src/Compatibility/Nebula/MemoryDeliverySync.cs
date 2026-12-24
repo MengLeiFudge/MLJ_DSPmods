@@ -123,7 +123,7 @@ public static class MemoryDeliverySync {
         if (incoming == null || inventoryProperty.GetValue(incoming) is not StorageComponent inventory) { return; }
         foreach (var pair in AwaitingConfirmation) {
             if (!Multiplayer.TryGetPlayerInventory(pair.Key, out var current)
-                || current.PlayerId != pair.Key || !ReferenceEquals(current.Inventory, inventory)
+                || current.IsLocal || current.PlayerId != pair.Key || !ReferenceEquals(current.Inventory, inventory)
                 || !ReferenceEquals(current.DeliveryPackage, deliveryProperty.GetValue(incoming))) { continue; }
             SetInventory(incoming, pair.Value.Inventory, pair.Value.Delivery);
             return;

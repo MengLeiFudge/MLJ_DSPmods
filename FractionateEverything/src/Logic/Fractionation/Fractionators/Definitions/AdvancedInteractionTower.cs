@@ -50,7 +50,7 @@ public static class AdvancedInteractionTower {
     /// </summary>
     public static void Create() {
         item = FeatureBootstrap.RegisterItem(IFE高级交互塔, "培养塔", "I培养塔",
-            "Assets/fe/interaction-tower", TabSlot.GridIndex(tab分馏, 1, 1), 30, EItemType.Production,
+            "Assets/fe/interaction-tower", FractionationTab.GridIndex(1, 1), 30, EItemType.Production,
             Color.white, color);
         // 高级塔由高级交互塔培育，制造来源沿用其物品名的本地化键。
         item.ProduceFrom = "培养塔";

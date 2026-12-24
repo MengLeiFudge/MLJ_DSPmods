@@ -12,16 +12,17 @@ internal static class RemotePlayers {
         position = default;
         return Multiplayer.IsHost && playerId != 0 && playerId != Multiplayer.LocalPlayerId
             && Multiplayer.TryGetPlayerInventory(playerId, out inventory)
-            && inventory.PlayerId == playerId && inventory.IsConnected
+            && !inventory.IsLocal && inventory.PlayerId == playerId && inventory.IsConnected
             && Multiplayer.TryGetPlayerLocation(playerId, out planet, out position);
     }
 
     internal static void AppendActive(List<(int Id, VectorLF3 Position, int Planet)> result) {
         var players = Multiplayer.Session.Players;
         for (int i = 0; i < players.Count; i++) {
-            ushort id = players[i];
-            if (TryGetActive(id, out _, out int planet, out var position)) {
-                result.Add((id, position, planet));
+            MultiplayerPlayer player = players[i];
+            if (player.IsLocal || !player.IsConnected) { continue; }
+            if (TryGetActive(player.Id, out _, out int planet, out var position)) {
+                result.Add((player.Id, position, planet));
             }
         }
     }

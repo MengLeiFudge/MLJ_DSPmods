@@ -36,6 +36,7 @@ public class FractionateEverything : BaseUnityPlugin {
     /// 指示分馏标签是第几页。新增物品的GridIndex需要根据页面来确定。
     /// </summary>
     public static int tab分馏;
+    internal static TabSlot FractionationTab;
     public static string ModPath;
     public static readonly Harmony harmony = new(PluginInfo.PLUGIN_GUID);
 
@@ -77,7 +78,7 @@ public class FractionateEverything : BaseUnityPlugin {
         LoadTranslationsFromJson(mod);
         LoadConfig(mod);
 
-        mod.Save(Export, Import, options => {
+        mod.Save.Register(Export, Import, options => {
             options.IntoOtherSave = IntoOtherSave;
             options.LegacyDspModSaveImport = new DspModSaveImport(Import) {
                 BeforeGameImport = FE.Compatibility.LegacySave.LegacyProtoMigration.InspectLegacyBlock,

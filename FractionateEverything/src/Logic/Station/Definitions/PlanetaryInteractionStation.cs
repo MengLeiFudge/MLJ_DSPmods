@@ -31,7 +31,7 @@ public static class PlanetaryInteractionStation {
 
     public static void Create() {
         item = FeatureBootstrap.RegisterItem(IFE行星内物流交互站, "行星内物流交互站", "I行星内物流交互站",
-            "Assets/fe/interaction-station", TabSlot.GridIndex(tab分馏, 3, 6), 10, EItemType.Production,
+            "Assets/fe/interaction-station", FractionationTab.GridIndex(3, 6), 10, EItemType.Production,
             Color.white, color).SetIconTag("xxnjhz");
         recipe = FeatureBootstrap.RegisterRecipe(FeatureBootstrap.Content, RFE行星内物流交互站,
             ERecipeType.Assemble, 1200, [I行星内物流运输站, IFE基础矿物塔, IFE基础解析塔], [1, 4, 4],

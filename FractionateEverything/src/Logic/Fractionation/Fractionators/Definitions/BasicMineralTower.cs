@@ -51,7 +51,7 @@ public static class BasicMineralTower {
     /// </summary>
     public static void Create() {
         item = FeatureBootstrap.RegisterItem(IFE基础矿物塔, "复制塔", "I复制塔",
-            "Assets/fe/mineral-copy-tower", TabSlot.GridIndex(tab分馏, 1, 2), 30, EItemType.Production,
+            "Assets/fe/mineral-copy-tower", FractionationTab.GridIndex(1, 2), 30, EItemType.Production,
             Color.white, color);
         recipe = FeatureBootstrap.RegisterRecipe(FeatureBootstrap.Content, RFE基础矿物塔,
             ERecipeType.Assemble, 240, [I石材, I铁块, OrbitalRing.Enable ? IOR电路控制元件 : I电路板],

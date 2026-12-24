@@ -41,7 +41,8 @@ internal static class DspCoreSync {
         if (!Multiplayer.IsHost || ctx.IsLocalEcho || ctx.SenderIsHost || ctx.SenderPlayerId == 0) { return false; }
         var players = Multiplayer.Session.Players;
         for (int i = 0; i < players.Count; i++) {
-            if (players[i] == ctx.SenderPlayerId) { return true; }
+            MultiplayerPlayer player = players[i];
+            if (!player.IsLocal && player.IsConnected && player.Id == ctx.SenderPlayerId) { return true; }
         }
         return false;
     }
